@@ -33,6 +33,7 @@ import com.jetbrains.python.inspections.PyInspectionMessages.ProblemMessage;
 import com.jetbrains.python.psi.AccessDirection;
 import com.jetbrains.python.psi.Property;
 import com.jetbrains.python.psi.PyAugAssignmentStatement;
+import com.jetbrains.python.psi.PyCallExpression;
 import com.jetbrains.python.psi.PyClass;
 import com.jetbrains.python.psi.PyDecorator;
 import com.jetbrains.python.psi.PyDecoratorList;
@@ -45,8 +46,11 @@ import com.jetbrains.python.psi.PyFile;
 import com.jetbrains.python.psi.PyFromImportStatement;
 import com.jetbrains.python.psi.PyFunction;
 import com.jetbrains.python.psi.PyImportElement;
+import com.jetbrains.python.psi.PyKeywordArgument;
+import com.jetbrains.python.psi.PyNamedParameter;
 import com.jetbrains.python.psi.PyQualifiedExpression;
 import com.jetbrains.python.psi.PyReferenceExpression;
+import com.jetbrains.python.psi.PyStarArgument;
 import com.jetbrains.python.psi.PyTargetExpression;
 import com.jetbrains.python.psi.PyTypedElement;
 import com.jetbrains.python.psi.PyUtil;
@@ -54,6 +58,7 @@ import com.jetbrains.python.psi.impl.references.PyImportReference;
 import com.jetbrains.python.psi.impl.references.PyQualifiedReference;
 import com.jetbrains.python.psi.impl.references.PyReferenceImpl;
 import com.jetbrains.python.psi.resolve.ImplicitResolveResult;
+import com.jetbrains.python.psi.resolve.ImportedResolveResult;
 import com.jetbrains.python.psi.resolve.PyResolveContext;
 import com.jetbrains.python.psi.resolve.QualifiedNameFinder;
 import com.jetbrains.python.psi.resolve.QualifiedRatedResolveResult;
@@ -62,10 +67,12 @@ import com.jetbrains.python.psi.resolve.RatedResolveResult;
 import com.jetbrains.python.psi.types.PyAnyType;
 import com.jetbrains.python.psi.types.PyCallableArgument;
 import com.jetbrains.python.psi.types.PyCallableType;
+import com.jetbrains.python.psi.types.PyCallableTypeImpl;
 import com.jetbrains.python.psi.types.PyClassLikeType;
 import com.jetbrains.python.psi.types.PyClassType;
 import com.jetbrains.python.psi.types.PyCompositeType;
 import com.jetbrains.python.psi.types.PyDescriptorTypeUtil;
+import com.jetbrains.python.psi.types.PyFunctionTypeImpl;
 import com.jetbrains.python.psi.types.PyImportedModuleType;
 import com.jetbrains.python.psi.types.PyInstantiableType;
 import com.jetbrains.python.psi.types.PyIntersectionType;
@@ -74,6 +81,7 @@ import com.jetbrains.python.psi.types.PyModuleType;
 import com.jetbrains.python.psi.types.PyNarrowedType;
 import com.jetbrains.python.psi.types.PyOverloadType;
 import com.jetbrains.python.psi.types.PyType;
+import com.jetbrains.python.psi.types.PyTypeChecker;
 import com.jetbrains.python.psi.types.PyTypeUtil;
 import com.jetbrains.python.psi.types.PyTypeVarType;
 import com.jetbrains.python.psi.types.PyUnionType;
@@ -83,10 +91,12 @@ import com.jetbrains.python.psi.types.TypeEvalContextImpl;
 import com.jetbrains.python.pyi.PyiUtil;
 import com.jetbrains.python.refactoring.PyDefUseUtil;
 import one.util.streamex.StreamEx;
+import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedList;
@@ -96,6 +106,7 @@ import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import static com.jetbrains.python.psi.types.PyNoneTypeKt.isNoneType;
 import static com.jetbrains.python.psi.types.PyTypeUtilKt.isAny;
@@ -277,7 +288,15 @@ public class PyReferenceExpressionImpl extends PyElementImpl implements PyRefere
     final PsiFile realFile = FileContextUtil.getContextFile(this);
     if (!(getContainingFile() instanceof PyExpressionCodeFragment) || (realFile != null && context.maySwitchToAST(realFile))) {
       final PyResolveContext resolveContext = PyResolveContext.defaultContext(context);
-      return getTypeFromTargets(PyUtil.multiResolveTopPriority(getReference(resolveContext)), context, this);
+      final List<ResolveResult> resolveResults = Arrays.asList(getReference(resolveContext).multiResolve(false));
+      final List<PsiElement> targets = PyUtil.filterTopPriorityElements(resolveResults);
+      if (targets.isEmpty()) {
+        final Ref<PyType> getAttrType = getTypeOfUnresolvedImport(resolveResults, context);
+        if (getAttrType != null) {
+          return getAttrType.get();
+        }
+      }
+      return getTypeFromTargets(targets, context, this);
     }
 
     return PyAnyType.getAny();
@@ -323,21 +342,38 @@ public class PyReferenceExpressionImpl extends PyElementImpl implements PyRefere
     //   and returns that annotated type if found
     // - If no providers return a type, falls back to returning the type of the assigned value
 
+    final PyType finalQualifierType = qualifierType;
+    return narrowQualifiedReferenceType(
+      refExpr, context, () -> PyTypeUtil.derefOrUnknown(getTypeOfMember(finalQualifierType, null, attrName, refExpr, context, errors)));
+  }
+
+  /**
+   * Returns the type of the qualified reference {@code refExpr} after the control flow narrows {@code declaredType}.
+   * For example, {@code x.attr} has the type {@code str} after {@code if x.attr is not None:}, when its declared type is {@code str | None}.
+   * A type provider that gives the declared type of an attribute in {@link PyTypeProvider#getReferenceExpressionType}
+   * calls this function, because the control flow facts apply only when no type provider gives the type.
+   *
+   * @param declaredType gives the type of the attribute without the control flow facts
+   */
+  @ApiStatus.Internal
+  public static @Nullable PyType narrowQualifiedReferenceType(@NotNull PyReferenceExpression refExpr,
+                                                              @NotNull TypeEvalContext context,
+                                                              @NotNull Supplier<? extends @Nullable PyType> declaredType) {
     final ControlFlowTypeResult controlFlowResult = getQualifiedReferenceTypeByControlFlow(refExpr, context);
     final PyType typeByControlFlow = controlFlowResult.type();
     if (!isUnknown(typeByControlFlow)) {
       if (controlFlowResult.foundPrefixCall()) {
         // A call with prefix as receiver/argument may or may not mutate it, so return UnsafeUnion of narrowed and declared types (PY-88265)
-        PyType declaredType = PyTypeUtil.derefOrUnknown(getTypeOfMember(qualifierType, null, attrName, refExpr, context, errors));
-        if (isNoneType(declaredType)) {
-          declaredType = PyAnyType.getUnknown();
+        PyType type = declaredType.get();
+        if (isNoneType(type)) {
+          type = PyAnyType.getUnknown();
         }
-        return PyUnsafeUnionType.unsafeUnion(typeByControlFlow, declaredType);
+        return PyUnsafeUnionType.unsafeUnion(typeByControlFlow, type);
       }
       return typeByControlFlow;
     }
 
-    return PyTypeUtil.derefOrUnknown(getTypeOfMember(qualifierType, null, attrName, refExpr, context, errors));
+    return declaredType.get();
   }
 
   private static boolean resolvesToProperty(@Nullable PyType type,
@@ -501,7 +537,23 @@ public class PyReferenceExpressionImpl extends PyElementImpl implements PyRefere
     if (isAny(type)) {
       return Ref.create(PyAnyType.getAny());
     }
+    // A function or a method has the attributes of its runtime class, such as `types.MethodType` for a bound method.
+    // Its resolveMember takes the method reference as the location, which is the qualifier of `anchor`.
+    final PyExpression qualifier = anchor.getQualifier();
+    if ((type instanceof PyFunctionTypeImpl || type instanceof PyCallableTypeImpl) && qualifier != null &&
+        !ContainerUtil.isEmpty(type.resolveMember(attrName, qualifier, AccessDirection.READ, PyResolveContext.defaultContext(context)))) {
+      PyClassType runtimeClass = PyUtil.selectCallableTypeRuntimeClass((PyCallableType)type, qualifier, context);
+      if (runtimeClass != null) {
+        return getTypeOfClassMember(runtimeClass, runtimeClass, attrName, anchor, context, errors);
+      }
+    }
     var resolveResults = type.resolveMember(attrName, anchor, AccessDirection.READ, PyResolveContext.defaultContext(context));
+    if (ContainerUtil.isEmpty(resolveResults)) {
+      final Ref<PyType> getAttrType = PyCallExpressionHelper.getModuleGetAttrType(type, attrName, context);
+      if (getAttrType != null) {
+        return getAttrType;
+      }
+    }
     if (resolveResults != null) {
       List<PsiElement> resolvedElements = PyUtil.filterTopPriorityElements(resolveResults);
       return Ref.create(getTypeFromTargets(resolvedElements, context, anchor));
@@ -531,7 +583,11 @@ public class PyReferenceExpressionImpl extends PyElementImpl implements PyRefere
     }
 
     PyType memberType = PyTypeUtil.getTypeOfMember(resolveResults, context, anchor);
-    PyType specializedMemberType = PyTypeUtil.specializeMemberType(classType, selfType, memberType, context);
+    PyInstantiableType<?> newClsType = selfType == classType && PyNames.NEW.equals(name)
+                                       ? getNewClsArgumentType(classType, memberType, resolveResults, anchor, context)
+                                       : null;
+    PyType specializedMemberType =
+      PyTypeUtil.specializeMemberType(classType, ObjectUtils.chooseNotNull(newClsType, selfType), memberType, context);
 
     boolean isFunction = specializedMemberType instanceof PyCallableType && !(specializedMemberType instanceof PyClassLikeType) ||
                          specializedMemberType instanceof PyOverloadType;
@@ -553,6 +609,44 @@ public class PyReferenceExpressionImpl extends PyElementImpl implements PyRefere
     return Ref.create(noneType == null
                       ? specializedMemberType
                       : PyDescriptorTypeUtil.applyDescriptorGet(selfType, specializedMemberType, noneType, context));
+  }
+
+  /**
+   * `__new__` is an implicit static method, so in a call `C.__new__(cls)` its `Self` comes from the `cls` argument.
+   * Returns the type of that argument when it is a class object or a `type[T]` that is assignable to `C`, otherwise `null`.
+   * With `null`, `Self` stays `C`, and a wrong argument is reported against `type[C]`.
+   * A member type without generics also gives `null`, because `Self` cannot change it.
+   */
+  private static @Nullable PyInstantiableType<?> getNewClsArgumentType(@NotNull PyClassType classType,
+                                                                      @Nullable PyType memberType,
+                                                                      @NotNull List<? extends RatedResolveResult> resolveResults,
+                                                                      @NotNull PyQualifiedExpression anchor,
+                                                                      @NotNull TypeEvalContext context) {
+    if (!classType.isDefinition() || !(anchor.getParent() instanceof PyCallExpression call) || call.getCallee() != anchor) {
+      return null;
+    }
+    if (!PyTypeChecker.hasGenerics(memberType, context) ||
+        !ContainerUtil.and(resolveResults, result -> PyUtil.isNewMethod(result.getElement()))) {
+      return null;
+    }
+    PyExpression[] arguments = call.getArguments();
+    if (arguments.length == 0 || arguments[0] instanceof PyKeywordArgument || arguments[0] instanceof PyStarArgument) {
+      return null;
+    }
+    // The type of an unannotated parameter can come from its usages.
+    // This call is one of them, so the evaluation would enter this callee again.
+    if (arguments[0] instanceof PyReferenceExpression reference && !reference.isQualified() &&
+        reference.getReference(PyResolveContext.defaultContext(context)).resolve() instanceof PyNamedParameter parameter &&
+        !parameter.isSelf() && parameter.getAnnotationValue() == null && parameter.getTypeCommentAnnotation() == null) {
+      return null;
+    }
+    if (context.getType(arguments[0]) instanceof PyInstantiableType<?> clsType &&
+        (clsType instanceof PyClassType || clsType instanceof PyTypeVarType) &&
+        clsType.isDefinition() &&
+        PyTypeChecker.match(classType.toInstance(), clsType.toInstance(), context)) {
+      return clsType;
+    }
+    return null;
   }
 
   private static @Nullable Ref<PyType> getTypeFromTarget(@NotNull PsiElement target,
@@ -580,10 +674,18 @@ public class PyReferenceExpressionImpl extends PyElementImpl implements PyRefere
       }
       var overloads = PyiUtil.getOverloads(function, context);
       if (!overloads.isEmpty()) {
-        return Ref.create(new PyOverloadType(
-          ContainerUtil.mapNotNull(overloads, overload -> (PyCallableType)context.getType(overload)),
-          PyiUtil.isOverload(function, context) ? null : Ref.create(context.getType(function))
-        ));
+        final List<PyCallableType> items = new ArrayList<>();
+        for (var overload : overloads) {
+          final PyType overloadType = context.getType(overload);
+          // A type engine gives an overload the type of the whole overloaded function
+          if (overloadType instanceof PyOverloadType overloadedType) {
+            return Ref.create(overloadedType);
+          }
+          if (overloadType instanceof PyCallableType callableType) {
+            items.add(callableType);
+          }
+        }
+        return Ref.create(new PyOverloadType(items, PyiUtil.isOverload(function, context) ? null : Ref.create(context.getType(function))));
       }
     }
     if (target instanceof PyTypedElement) {
@@ -591,11 +693,8 @@ public class PyReferenceExpressionImpl extends PyElementImpl implements PyRefere
       // Widen literal types for non-Final instance attributes in cross-method access.
       // Same-function flow-sensitive access takes an early return via getQualifiedReferenceTypeByControlFlow
       // and never reaches this code, so widening here only applies to cross-scope resolution.
-      if (anchor.isQualified()
-          && target instanceof PyTargetExpression targetExpr
-          && targetExpr.isQualified()
-          && !PyTypingTypeProvider.isFinal(targetExpr, context)) {
-        type = PyLiteralType.upcastLiteralToClass(type);
+      if (anchor.isQualified() && target instanceof PyTargetExpression targetExpr && targetExpr.isQualified()) {
+        type = PyTypeUtil.upcastAttributeLiteral(targetExpr, type, context);
       }
       return Ref.create(type);
     }
@@ -611,6 +710,36 @@ public class PyReferenceExpressionImpl extends PyElementImpl implements PyRefere
           if (qualifiedName != null) {
             final PyImportedModule module = new PyImportedModule(null, (PyFile)containingFile, qualifiedName);
             return Ref.create(new PyImportedModuleType(module));
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Returns the type that the module-level {@code __getattr__} of the source module gives to an unresolved name of
+   * {@code from module import name}. The resolve results of such a name have no element, only the import element as the definer.
+   */
+  private static @Nullable Ref<PyType> getTypeOfUnresolvedImport(@NotNull List<ResolveResult> resolveResults,
+                                                                 @NotNull TypeEvalContext context) {
+    for (ResolveResult result : resolveResults) {
+      if (result instanceof ImportedResolveResult importedResult &&
+          importedResult.getElement() == null &&
+          importedResult.getDefiner() instanceof PyImportElement importElement &&
+          importElement.getContainingImportStatement() instanceof PyFromImportStatement fromImport) {
+        final QualifiedName importedQName = importElement.getImportedQName();
+        if (importedQName == null) continue;
+        for (PsiElement source : fromImport.resolveImportSourceCandidates()) {
+          if (PyUtil.turnDirIntoInit(source) instanceof PyFile module) {
+            String lastComponent = importedQName.getLastComponent();
+            if (lastComponent == null) {
+              return Ref.create(PyAnyType.getUnknown());
+            }
+            final Ref<PyType> getAttrType = PyCallExpressionHelper.getModuleGetAttrType(module, lastComponent, context);
+            if (getAttrType != null) {
+              return getAttrType;
+            }
           }
         }
       }

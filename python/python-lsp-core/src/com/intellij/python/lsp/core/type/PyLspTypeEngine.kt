@@ -51,6 +51,17 @@ interface PyLspTypeEngine : PyTypeEngine {
    * state of the server, so it is the same before and after the server starts.
    */
   fun isVisibleToServer(pyTypedElement: PyTypedElement): Boolean {
+    // A light element such as `PyImportedModule` belongs to a file but has no text in it, so it has no
+    // position to send to the server.
+    if (pyTypedElement.textRange == null)
+      return false
+
+    // A wrapper such as a custom member of `PyCustomMemberProviderImpl` wraps the node of another element.
+    // The position of that node does not give the type of the wrapper. The node of a file is always the
+    // file, and the check skips it because `getNode` of a file parses the whole file.
+    if (pyTypedElement !is PsiFile && pyTypedElement.node?.psi !== pyTypedElement)
+      return false
+
     val realFile = pyTypedElement.containingFile?.originalFile ?: return false
     if (realFile is PyExpressionCodeFragment)
       return false

@@ -3,6 +3,7 @@
 package org.jetbrains.kotlin.idea.codeinsight.intentions
 
 import com.intellij.openapi.util.TextRange
+import org.jetbrains.kotlin.idea.base.psi.isEffectivelyActual
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtClassOrObject
@@ -13,6 +14,7 @@ import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.psiUtil.allChildren
 import org.jetbrains.kotlin.psi.psiUtil.containingClassOrObject
 import org.jetbrains.kotlin.psi.psiUtil.endOffset
+import org.jetbrains.kotlin.psi.psiUtil.isExpectDeclaration
 import org.jetbrains.kotlin.psi.psiUtil.startOffset
 
 /**
@@ -22,11 +24,16 @@ internal fun isApplicableForMoveMember(element: KtNamedDeclaration): Boolean {
     if (element !is KtNamedFunction && element !is KtProperty && element !is KtClassOrObject) return false
     if (element is KtEnumEntry) return false
     if (element is KtNamedFunction && element.bodyExpression == null) return false
+    if (element.isEffectivelyActual(checkConstructor = false)) return false
+    if (element.isExpectDeclaration()) return false
     if (element is KtNamedFunction && element.valueParameterList == null) return false
     if ((element is KtNamedFunction || element is KtProperty) && element.hasModifier(KtTokens.ABSTRACT_KEYWORD)) return false
     if (element.hasModifier(KtTokens.OVERRIDE_KEYWORD)) return false
+    if (element.hasModifier(KtTokens.INFIX_KEYWORD)) return false
+    if (element.hasModifier(KtTokens.OPERATOR_KEYWORD)) return false
     val containingClass = element.containingClassOrObject ?: return false
     if (containingClass.isLocal) return false
+    if (containingClass is KtEnumEntry) return false
     if (containingClass is KtClass && containingClass.isInner()) return false
 
     return true

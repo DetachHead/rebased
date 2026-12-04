@@ -78,7 +78,7 @@ class PyUnionTypeTest : PyCodeInsightTestCase() {
       
       def g(c):
           for expr in f(c):
-      #       │       ^^^^ WARNING Expected type 'collections.Iterable', got 'list[int] | float | Literal["foo"]' instead
+      #       │       ^^^^ WARNING Expected type 'Iterable', got 'list[int] | float | Literal["foo"]' instead
       #       └ TYPE int | LiteralString | Unknown
               pass
       """.trimIndent())
@@ -250,7 +250,7 @@ class PyUnionTypeTest : PyCodeInsightTestCase() {
 
       x = f()
       expr = x.bit_length()
-      # │      ^^^^^^^^^^ WEAK-WARNING Member 'slice' of 'int | slice' does not have attribute 'bit_length'
+      # │      ^^^^^^^^^^ WEAK_WARNING Member 'slice' of 'int | slice' does not have attribute 'bit_length'
       # └ TYPE int | Unknown
       """.trimIndent())
 
@@ -258,7 +258,7 @@ class PyUnionTypeTest : PyCodeInsightTestCase() {
     fun `undefined property of union type`() = test("""
       x = 42 if True else 'spam'
       expr = x.foo
-      #│       ^^^ WEAK-WARNING Member 'Literal[42]' of 'Literal[42, "spam"]' does not have attribute 'foo'
+      #│       ^^^ WEAK_WARNING Member 'Literal[42]' of 'Literal[42, "spam"]' does not have attribute 'foo'
       #└ TYPE Unknown
       """.trimIndent())
 
@@ -359,6 +359,91 @@ class PyUnionTypeTest : PyCodeInsightTestCase() {
       #       └ TYPE int | None
           pass
       """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93623"])
+    fun `default None keeps Any`() = test("""
+      from typing import Any
+
+      def foo(expr: Any = None):
+      #       └ TYPE Any
+          pass
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93623"])
+    fun `default None keeps object`() = test("""
+      def foo(expr: object = None):
+      #       └ TYPE object
+          pass
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93623"])
+    fun `default None keeps a protocol that None implements`() = test("""
+      from collections.abc import Hashable
+
+      def foo(expr: Hashable = None):
+      #       └ TYPE Hashable
+          pass
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93623"])
+    fun `default None widens a protocol that None does not implement`() = test("""
+      from collections.abc import Iterable
+
+      def foo(expr: Iterable[int] = None):
+      #       │                     ^^^^ WARNING Expected type 'Iterable[int]', got 'None' instead
+      #       └ TYPE Iterable[int] | None
+          pass
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93623"])
+    fun `default None widens type of a type parameter`() = test("""
+      def foo[T](expr: type[T] = None) -> T:
+      #          │               ^^^^ WARNING Expected type 'type[T]', got 'None' instead
+      #          └ TYPE type[T] | None
+          pass
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93623"])
+    fun `default None in a protocol method with a parameter of the same protocol`() = test("""
+      from typing import Protocol
+
+      class P(Protocol):
+          def method(self, expr: "P" = None) -> str: ...
+      #                    │           ^^^^ WARNING Expected type 'P', got 'None' instead
+      #                    └ TYPE P | None
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93623"])
+    fun `default None keeps a union with None`() = test("""
+      def foo(expr: int | None = None):
+      #       └ TYPE int | None
+          pass
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93623"])
+    fun `default None widens a union that does not accept None`() = test("""
+      def foo(expr: int | str = None):
+      #       │                 ^^^^ WARNING Expected type 'int | str', got 'None' instead
+      #       └ TYPE int | str | None
+          pass
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93623"])
+    fun `default None widens an unresolved type`() = test("""
+      def foo(expr: Unresolved = None):
+      #       │     ^^^^^^^^^^ ERROR Unresolved reference 'Unresolved'
+      #       └ TYPE Unknown | None
+          pass
+      """.trimIndent())
   }
 
   @Nested
@@ -392,6 +477,29 @@ class PyUnionTypeTest : PyCodeInsightTestCase() {
 
   @Nested
   inner class BitwiseOrUnions {
+    @Test
+    @TestFor(issues = ["PY-92882"])
+    @TestCaseOptions(testFileName = "aaa.pyi")
+    fun `string operand of union in stub`() = test("""
+      class A: ...
+
+      def f(x: "A" | None) -> "A" | int: ...
+      #            └ WARNING Class 'Literal["A"]' does not define '__or__', so the '|' operator cannot be used on its instances FIXME # PY-92882
+      y: "A" | None
+      #      └ WARNING Class 'Literal["A"]' does not define '__or__', so the '|' operator cannot be used on its instances FIXME # PY-92882
+      """)
+
+    @Test
+    @TestFor(issues = ["PY-92883"])
+    @TestCaseOptions(languageLevel = LanguageLevel.PYTHON314)
+    fun `isinstance with bare Union since 314`() = test("""
+      from typing import Union
+
+      def f(x: object) -> bool:
+          return isinstance(x, Union)
+      #                        ^^^^^ WARNING Expected type 'type | UnionType | tuple[Unknown, ...]', got '_SpecialForm' instead FIXME # PY-92883
+      """)
+
     @Test
     @TestFor(issues = ["PY-44974"])
     @TestCaseOptions(languageLevel = LanguageLevel.PYTHON39, assertRecursionPrevention = false)
@@ -464,7 +572,6 @@ class PyUnionTypeTest : PyCodeInsightTestCase() {
       
       Alias = Foo | None
       expr: Alias
-      #│    ^^^^^ WARNING Invalid type annotation
       #└ TYPE Unknown
       """.trimIndent())
 
@@ -481,7 +588,6 @@ class PyUnionTypeTest : PyCodeInsightTestCase() {
           ...
       
       expr: Foo | None
-      # │   ^^^^^^^^^^ WARNING Invalid type annotation
       # └ TYPE Unknown
       """.trimIndent())
 
@@ -498,13 +604,13 @@ class PyUnionTypeTest : PyCodeInsightTestCase() {
       """.trimIndent())
 
     @Test
-    fun `union with LiteralString collapses on string concatenation`() = test("""
+    fun `union with LiteralString preserves string members on concatenation`() = test("""
       from typing import LiteralString
       
       x: LiteralString | str | int
       expr = x + "foo"
       #│       └ WARNING '+' is not supported between 'int' and 'Literal["foo"]'
-      #└ TYPE LiteralString FIXME LiteralString | str | Any # PY-90517
+      #└ TYPE LiteralString | str FIXME LiteralString | str | Any # PY-90517
       """.trimIndent())
   }
 
@@ -658,6 +764,25 @@ class PyUnionTypeTest : PyCodeInsightTestCase() {
 
   @Nested
   inner class StrictUnionOperators {
+    @Test
+    @TestFor(issues = ["PY-93097"])
+    fun `subscription of union with member that does not take it`() = test("""
+      def f(x: list[int] | int, cls: type[list[int]] | None, classes: type[int] | type[str]):
+          x[0]
+      #    └ WEAK_WARNING Member 'int' of 'list[int] | int' does not have attribute '__getitem__'
+          cls[0]
+      #      └ WEAK_WARNING Member 'None' of 'type[list[int]] | None' does not have attribute '__getitem__'
+          classes[0]
+      #          └ WEAK_WARNING Member 'type[int]' of 'type[int | str]' does not have attribute '__getitem__'
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93097"])
+    fun `subscription of union of generic class objects`() = test("""
+      def f(cls: type[list] | type[set]):
+          cls[int]
+      """.trimIndent())
+
     @Test
     @TestFor(issues = ["PY-90532"])
     fun `binary operator member rejects the operand`() = test("""
@@ -913,7 +1038,7 @@ class PyUnionTypeTest : PyCodeInsightTestCase() {
       def f(x: Empty | None):
           x += Rhs()
       #     ^^ WARNING '+=' is not supported between 'Empty | None' and 'Rhs'
-      #     ^^ WEAK-WARNING Member 'Empty' of 'Empty | None' does not have attribute '__iadd__'
+      #     ^^ WEAK_WARNING Member 'Empty' of 'Empty | None' does not have attribute '__iadd__'
       """)
 
     @Test
@@ -928,7 +1053,7 @@ class PyUnionTypeTest : PyCodeInsightTestCase() {
       def f(x: Empty | None):
           _ = x + Rhs()
       #         └ WARNING '+' is not supported between 'Empty | None' and 'Rhs'
-      #         └ WEAK-WARNING Member 'Empty' of 'Empty | None' does not have attribute '__add__'
+      #         └ WEAK_WARNING Member 'Empty' of 'Empty | None' does not have attribute '__add__'
       """)
 
     @Test
@@ -946,7 +1071,7 @@ class PyUnionTypeTest : PyCodeInsightTestCase() {
       def f(x: Empty | AlsoEmpty, y: Rhs):
           _ = x + y
       #         └ WARNING '+' is not supported between 'Empty | AlsoEmpty' and 'Rhs'
-      #         └ WEAK-WARNING Member 'Empty' of 'Empty | AlsoEmpty' does not have attribute '__add__' FIXME # duplicates the type checker warning
+      #         └ WEAK_WARNING Member 'Empty' of 'Empty | AlsoEmpty' does not have attribute '__add__' FIXME # duplicates the type checker warning
       """)
 
     @Test
@@ -964,7 +1089,7 @@ class PyUnionTypeTest : PyCodeInsightTestCase() {
       def f(x: Empty | AlsoEmpty, y: Rhs):
           x += y
       #     ^^ WARNING '+=' is not supported between 'Empty | AlsoEmpty' and 'Rhs'
-      #     ^^ WEAK-WARNING Member 'Empty' of 'Empty | AlsoEmpty' does not have attribute '__iadd__' FIXME # duplicates the type checker warning
+      #     ^^ WEAK_WARNING Member 'Empty' of 'Empty | AlsoEmpty' does not have attribute '__iadd__' FIXME # duplicates the type checker warning
       """)
 
     @Test
@@ -1323,6 +1448,16 @@ class PyUnionTypeTest : PyCodeInsightTestCase() {
           def __init__(self): self.foo = None
       expr = C().foo
       # └ TYPE Unknown | None
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94326"])
+    fun `and of comparisons with an unknown operand keeps the weak type`() = test("""
+      def f(x):
+          expr = x >= 0
+      #   └ TYPE bool | Unknown
+          expr = x >= 0 and x <= 9
+      #   └ TYPE bool | Unknown
       """.trimIndent())
   }
 

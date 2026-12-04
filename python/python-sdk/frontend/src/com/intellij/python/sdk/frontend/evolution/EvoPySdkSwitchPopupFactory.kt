@@ -141,6 +141,13 @@ class EvoPySdkSwitchPopupFactory(
   val expandTools: () -> Unit,
   /** The package-manager rows the backend admitted for the current interpreter — see [packageManagerRows]. */
   val packageManagerActions: List<EvoLeafDto>,
+  /**
+   * Whether the tools and their actions are offered here — the backend's answer, see [EvoPyProjectDto.toolsEnabled].
+   *
+   * Asked of the backend and not of this process: the gate is about the project's machine, and this one is the user's
+   * laptop even when the project lives on an SSH host (PY-94224).
+   */
+  val toolsEnabled: Boolean,
 ) {
   /** The tool's own name for [nodeId], as the popup writes it, falling back to the id when no node claims it. */
   private fun nodeLabel(nodeId: String): @NlsSafe String = nodes.firstOrNull { it.id == nodeId }?.label ?: nodeId
@@ -248,7 +255,8 @@ class EvoPySdkSwitchPopupFactory(
    * It wears its tool's own icon, like the environments beside it. What tells the two apart is the version column: an
    * environment that exists reports the version it has, and this one names the Python it would be built on.
    *
-   * The Python it names is the first option, which every provider sorts newest first.
+   * The Python it names is the first option that is not a pre-release, see [EvoAddNewOptionDto.preRelease]. Every
+   * provider sorts the options newest first. When all options are pre-releases, the row names the first one.
    */
   private fun createEnvRow(
     nodeId: String,
@@ -265,7 +273,7 @@ class EvoPySdkSwitchPopupFactory(
     // otherwise the same row — same tool icon, same name — and only the version column separates them: one reports the
     // version it has, this one names the Python it would get.
     val fadedIcon = IconLoader.getTransparentIcon(icon, CREATE_ROW_ICON_ALPHA)
-    val best = options.first()
+    val best = options.firstOrNull { !it.preRelease } ?: options.first()
     fun create(token: String, source: PyEvoWidgetCollector.Source, installVersion: String? = null) =
       createEnv(nodeId, traceId, token, path, defaultName, source, installVersion)
     val action = object : AnAction({ name }, { "" }, fadedIcon), DumbAware, EvoBasePythonPanel {
@@ -480,8 +488,10 @@ class EvoPySdkSwitchPopupFactory(
       // The rebuild leads, because it acts on the environment itself while the rows under it act on its packages. It
       // opens a list of Pythons rather than doing anything, and the confirmation is behind that, so leading costs a
       // mis-click nothing.
+      // A rebuild runs a tool, so it is left out where the tools are (PY-93438). The backend leaves out the
+      // package-manager rows there by itself.
       elements = buildList {
-        add(recreateCurrentEnvNode(traceId))
+        if (toolsEnabled) add(recreateCurrentEnvNode(traceId))
         addAll(packageManagerRows())
         add(EvoTreeLeafElement(managePackagesAction))
       },

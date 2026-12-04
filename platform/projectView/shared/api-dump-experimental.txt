@@ -50,6 +50,10 @@
 - a:extractPsiElements(java.util.List):java.util.List
 - a:extractSingleModule(com.intellij.platform.projectView.pane.BackendProjectViewNodeModel):com.intellij.openapi.module.Module
 - a:extractUnloadedModules(java.util.List):java.util.List
+*:com.intellij.platform.projectView.impl.ProjectViewPsiSelectTarget
+- com.intellij.platform.projectView.impl.ProjectViewSelectTarget
+- a:getElementPointer():com.intellij.psi.SmartPsiElementPointer
+- a:getFile():com.intellij.openapi.vfs.VirtualFile
 *a:com.intellij.platform.projectView.impl.ProjectViewSelectNodeVisitor
 - <init>(com.intellij.psi.SmartPsiElementPointer,com.intellij.openapi.vfs.VirtualFile):V
 - pf:getElementPointer():com.intellij.psi.SmartPsiElementPointer
@@ -57,9 +61,12 @@
 - a:visitNodeForSelect(com.intellij.platform.projectView.pane.BackendProjectViewNodeModel,kotlin.coroutines.Continuation):java.lang.Object
 *:com.intellij.platform.projectView.impl.ProjectViewSelectNodeVisitorProvider
 - a:createSelectNodeVisitor(com.intellij.psi.SmartPsiElementPointer,com.intellij.openapi.vfs.VirtualFile):com.intellij.platform.projectView.impl.ProjectViewSelectNodeVisitor
+*:com.intellij.platform.projectView.impl.ProjectViewSelectTarget
+*f:com.intellij.platform.projectView.impl.ProjectViewSelectTargetKt
+- sf:createProjectViewPsiSelectTarget(com.intellij.psi.SmartPsiElementPointer,com.intellij.openapi.vfs.VirtualFile):com.intellij.platform.projectView.impl.ProjectViewPsiSelectTarget
 *:com.intellij.platform.projectView.impl.ProjectViewTreeNodeProvider
-- a:getChildren(java.lang.Object,kotlin.coroutines.Continuation):java.lang.Object
-- a:getNodeModelFlow(J,java.lang.Object,kotlin.coroutines.Continuation):java.lang.Object
+- a:getChildren(com.intellij.platform.projectView.pane.ProjectViewNodeUserObject,kotlin.coroutines.Continuation):java.lang.Object
+- a:getNodeModelFlow(J,com.intellij.platform.projectView.pane.ProjectViewNodeUserObject,kotlin.coroutines.Continuation):java.lang.Object
 *:com.intellij.platform.projectView.impl.ProjectViewUpdater
 - a:continuouslyUpdatePane(com.intellij.platform.projectView.pane.ProjectViewPaneModel,com.intellij.platform.projectView.impl.ProjectViewUpdaterProgressReporter,kotlin.coroutines.Continuation):java.lang.Object
 *:com.intellij.platform.projectView.impl.ProjectViewUpdaterProgressReporter
@@ -68,12 +75,14 @@
 *a:com.intellij.platform.projectView.impl.TreeBasedProjectViewPaneModel
 - com.intellij.platform.projectView.pane.ProjectViewPaneModel
 - <init>(com.intellij.openapi.project.Project):V
+- p:computeSelectTarget(com.intellij.platform.projectView.pane.SelectInRequest,kotlin.coroutines.Continuation):java.lang.Object
 - pa:createNodeProvider(com.intellij.platform.projectView.settings.ProjectViewPaneSettingsAccessor,kotlin.coroutines.Continuation):java.lang.Object
 - pa:createSelectNodeVisitorProvider():com.intellij.platform.projectView.impl.ProjectViewSelectNodeVisitorProvider
 - pa:createUpdater(kotlin.coroutines.Continuation):java.lang.Object
 - describe(com.intellij.platform.projectView.pane.ProjectViewPaneDescriptorBuilder,kotlin.coroutines.Continuation):java.lang.Object
 - p:describeSelectInTargets(com.intellij.platform.projectView.pane.ProjectViewPaneDescriptorBuilder,kotlin.coroutines.Continuation):java.lang.Object
 - findNodeForSelectIn(com.intellij.platform.projectView.pane.SelectInRequest,kotlin.coroutines.Continuation):java.lang.Object
+- p:findNodeForSelectTarget(com.intellij.platform.projectView.impl.ProjectViewSelectTarget,kotlin.coroutines.Continuation):java.lang.Object
 - p:flushExternalUpdates(kotlin.coroutines.Continuation):java.lang.Object
 - getCutCopyPasteDeleteHandler():com.intellij.platform.projectView.pane.ProjectViewPaneCutCopyPasteDeleteHandler
 - getDataContext(java.util.List):com.intellij.openapi.actionSystem.DataContext
@@ -111,12 +120,14 @@
 - pa:createTreeStructure(com.intellij.ide.projectView.ViewSettings):com.intellij.ide.projectView.impl.AbstractProjectTreeStructure
 - p:createTreeStructureViewSettings(com.intellij.platform.projectView.settings.ProjectViewPaneSettingsAccessor):com.intellij.platform.projectView.impl.ProjectViewPaneViewSettings
 - p:createUpdater(kotlin.coroutines.Continuation):java.lang.Object
-- navigate(J,com.intellij.platform.projectView.pane.ProjectViewPaneNavigateOptions,kotlin.coroutines.Continuation):java.lang.Object
+- navigate(java.util.List,com.intellij.platform.projectView.pane.ProjectViewPaneNavigateOptions,kotlin.coroutines.Continuation):java.lang.Object
 - p:supportsOption(com.intellij.platform.projectView.settings.ProjectViewPaneOption):Z
 *f:com.intellij.platform.projectView.impl.TreeStructureBasedProjectViewPaneModelKt
-- *sf:navigateToTreeStructureNode(com.intellij.openapi.project.Project,com.intellij.platform.projectView.pane.BackendProjectViewNodeModel,com.intellij.platform.projectView.pane.ProjectViewPaneNavigateOptions,kotlin.coroutines.Continuation):java.lang.Object
+- *sf:navigateToTreeStructureNodes(com.intellij.openapi.project.Project,java.util.List,com.intellij.platform.projectView.pane.ProjectViewPaneNavigateOptions,kotlin.coroutines.Continuation):java.lang.Object
 *:com.intellij.platform.projectView.impl.TreeStructureProjectViewNode
+- com.intellij.platform.projectView.pane.ProjectViewNodeUserObject
 - a:getElementDescriptor():com.intellij.ide.util.treeView.NodeDescriptor
+- getVirtualFile():com.intellij.openapi.vfs.VirtualFile
 *f:com.intellij.platform.projectView.impl.TreeStructureProjectViewNodeProvider
 - com.intellij.platform.projectView.impl.ProjectViewTreeNodeProvider
 - <init>(com.intellij.openapi.project.Project,com.intellij.ide.projectView.impl.AbstractProjectTreeStructure,com.intellij.platform.projectView.settings.ProjectViewPaneSettingsAccessor):V
@@ -124,12 +135,19 @@
 - getNodeModelFlow(J,com.intellij.platform.projectView.impl.TreeStructureProjectViewNode,kotlin.coroutines.Continuation):java.lang.Object
 *:com.intellij.platform.projectView.pane.BackendProjectViewNodeModel
 - com.intellij.platform.projectView.pane.ProjectViewNodeModel
-- a:getUserObject():java.lang.Object
+- a:getUserObject():com.intellij.platform.projectView.pane.ProjectViewNodeUserObject
 *:com.intellij.platform.projectView.pane.BackendProjectViewPaneStateAccessor
 - a:getNodeById(J):com.intellij.platform.projectView.pane.BackendProjectViewNodeModel
 - a:getParentByChildId(J):com.intellij.platform.projectView.pane.BackendProjectViewNodeModel
 *:com.intellij.platform.projectView.pane.ProjectViewDnDOptions
 - a:getAction():com.intellij.ide.dnd.DnDAction
+*:com.intellij.platform.projectView.pane.ProjectViewExternalFile
+*:com.intellij.platform.projectView.pane.ProjectViewExternalFile$FromClient
+- com.intellij.platform.projectView.pane.ProjectViewExternalFile
+- a:getFile():com.intellij.ide.projectView.impl.ProjectViewTransferableFile
+*:com.intellij.platform.projectView.pane.ProjectViewExternalFile$Local
+- com.intellij.platform.projectView.pane.ProjectViewExternalFile
+- a:getPath():java.nio.file.Path
 *:com.intellij.platform.projectView.pane.ProjectViewNodeModel
 - com.intellij.ide.util.treeView.ExpandOnDoubleClickSupport
 - com.intellij.openapi.ui.Queryable
@@ -139,6 +157,7 @@
 - a:getId():J
 - a:isDirectory():Z
 - a:isIncludedInExpandAll():Z
+- a:isSynthetic():Z
 - a:shouldBeInitiallyExpanded():Z
 *:com.intellij.platform.projectView.pane.ProjectViewNodeModelBuilder
 - a:buildPresentation(kotlin.jvm.functions.Function1):V
@@ -147,15 +166,19 @@
 - a:setExpandOnDoubleClick(Z):V
 - a:setIncludedInExpandAll(Z):V
 - a:setIsDirectory(Z):V
+- a:setIsSynthetic(Z):V
 - a:setModel(com.intellij.platform.projectView.pane.BackendProjectViewNodeModel):V
 - a:setPathElementId(java.lang.String):V
 - a:setPathElementType(java.lang.String):V
 - a:setShouldBeInitiallyExpanded(Z):V
 *f:com.intellij.platform.projectView.pane.ProjectViewNodeModelKt
-- *sf:buildProjectViewNodeModel(J,java.lang.Object,kotlin.jvm.functions.Function1):com.intellij.platform.projectView.pane.BackendProjectViewNodeModel
+- *sf:buildProjectViewNodeModel(J,com.intellij.platform.projectView.pane.ProjectViewNodeUserObject,kotlin.jvm.functions.Function1):com.intellij.platform.projectView.pane.BackendProjectViewNodeModel
 *:com.intellij.platform.projectView.pane.ProjectViewNodePath
 - a:getNodeIds():java.util.List
 - a:getPaneId():com.intellij.platform.projectView.pane.ProjectViewPaneId
+*:com.intellij.platform.projectView.pane.ProjectViewNodeUserObject
+- a:getName():java.lang.String
+- getVirtualFile():com.intellij.openapi.vfs.VirtualFile
 *:com.intellij.platform.projectView.pane.ProjectViewPaneCutCopyPasteDeleteHandler
 - a:performCopy(java.util.List,kotlin.coroutines.Continuation):java.lang.Object
 - a:performCut(java.util.List,kotlin.coroutines.Continuation):java.lang.Object
@@ -171,6 +194,8 @@
 - *sf:projectViewPaneId(java.lang.String):com.intellij.platform.projectView.pane.ProjectViewPaneId
 *:com.intellij.platform.projectView.pane.ProjectViewPaneDnDHandler
 - a:performInternalDnD(java.util.List,J,com.intellij.platform.projectView.pane.ProjectViewDnDOptions,kotlin.coroutines.Continuation):java.lang.Object
+- receiveExternalDrop(java.util.List,J,com.intellij.platform.projectView.pane.ProjectViewDnDOptions,kotlin.coroutines.Continuation):java.lang.Object
+- sendDropToClient(java.util.List,kotlin.coroutines.Continuation):java.lang.Object
 *:com.intellij.platform.projectView.pane.ProjectViewPaneId
 - java.lang.Comparable
 - *sf:Companion:com.intellij.platform.projectView.pane.ProjectViewPaneId$Companion
@@ -189,7 +214,7 @@
 - a:getProject():com.intellij.openapi.project.Project
 - a:loadChildren(J,com.intellij.platform.projectView.pane.ProjectViewPaneLoadChildrenOptions,kotlin.coroutines.Continuation):java.lang.Object
 - a:manageState(com.intellij.platform.projectView.pane.ProjectViewPaneStateBuilder,kotlin.coroutines.Continuation):java.lang.Object
-- a:navigate(J,com.intellij.platform.projectView.pane.ProjectViewPaneNavigateOptions,kotlin.coroutines.Continuation):java.lang.Object
+- a:navigate(java.util.List,com.intellij.platform.projectView.pane.ProjectViewPaneNavigateOptions,kotlin.coroutines.Continuation):java.lang.Object
 - refreshSettings(kotlin.coroutines.Continuation):java.lang.Object
 - a:setFileNesting(com.intellij.platform.projectView.settings.ProjectViewPaneFileNestingValue,kotlin.coroutines.Continuation):java.lang.Object
 - a:setOptionValue(com.intellij.platform.projectView.settings.ProjectViewPaneOption,Z,kotlin.coroutines.Continuation):java.lang.Object
@@ -197,6 +222,7 @@
 - a:setSortKey(com.intellij.platform.projectView.settings.ProjectViewPaneSortKey,kotlin.coroutines.Continuation):java.lang.Object
 - a:uiDataSnapshot(com.intellij.openapi.actionSystem.DataSink,com.intellij.openapi.actionSystem.DataSnapshot):V
 *:com.intellij.platform.projectView.pane.ProjectViewPaneNavigateOptions
+- a:getOpenInRightSplit():Z
 - a:getRequestFocus():Z
 *:com.intellij.platform.projectView.pane.ProjectViewPaneSelectionOptions
 *:com.intellij.platform.projectView.pane.ProjectViewPaneStateBuilder
@@ -228,7 +254,6 @@
 *:com.intellij.platform.projectView.pane.SuspendingBackendProjectViewPaneStateAccessor
 - a:getChildren(com.intellij.platform.projectView.pane.BackendProjectViewNodeModel,kotlin.coroutines.Continuation):java.lang.Object
 - a:getNodeById(J,kotlin.coroutines.Continuation):java.lang.Object
-- a:getNodeByUserObject(java.lang.Object,kotlin.coroutines.Continuation):java.lang.Object
 - a:getNodePathById(J,kotlin.coroutines.Continuation):java.lang.Object
 - a:getParentByChildId(J,kotlin.coroutines.Continuation):java.lang.Object
 *:com.intellij.platform.projectView.settings.ProjectViewPaneFileNestingValue
@@ -336,6 +361,7 @@
 - f:isOptionAlwaysVisible(com.intellij.platform.projectView.settings.ProjectViewPaneOption):Z
 - f:isOptionEnabled(com.intellij.platform.projectView.settings.ProjectViewPaneOption):Z
 - f:isOptionSelected(com.intellij.platform.projectView.settings.ProjectViewPaneOption):Z
+- f:setFileNesting(com.intellij.platform.projectView.settings.ProjectViewPaneFileNestingValue):V
 - f:setOptionSelected(com.intellij.platform.projectView.settings.ProjectViewPaneOption,Z):V
 - f:setSortKey(com.intellij.platform.projectView.settings.ProjectViewPaneSortKey):V
 *f:com.intellij.platform.projectView.settings.ProjectViewPaneSettingsService$Companion

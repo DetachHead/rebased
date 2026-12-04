@@ -867,6 +867,8 @@
       </group>
       <reference ref="EditorToggleColumnMode"/>
       <separator/>
+      <group id="EditorPopupMenu0" searchable="false"/>
+      <separator/>
       <group id="EditorPopupMenu1" searchable="false">
         <reference ref="FindSelectionInPath"/>
       </group>
@@ -1019,6 +1021,7 @@
 
     <group id="WelcomeScreenRecentProjectActionGroup" searchable="false">
       <reference ref="WelcomeScreen.OpenSelected"/>
+      <reference ref="WelcomeScreen.OpenInTerminal"/>
       <reference ref="WelcomeScreen.RevealIn"/>
       <reference ref="WelcomeScreen.CopyProjectPath"/>
       <separator/>

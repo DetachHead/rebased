@@ -5,13 +5,19 @@ use pretty_assertions::assert_eq;
 use super::*;
 use crate::daemon::fixture::Fixture;
 
-// The daemon's account is used only when it is the daemon this controller launched, unquiesced; every other answer
+/// A fixture, and the record of the daemon double as this controller launched it.
+async fn launched() -> (Fixture, HostState) {
+    let fixture = Fixture::new().await;
+    let state = fixture.daemon.host_state("run-1", "launch-1");
+    (fixture, state)
+}
+
+// The daemon's account is used only when it is the daemon this controller launched; every other answer
 // is "start a fresh one" - except a protocol this controller cannot read, which refuses by name.
 #[tokio::test]
 async fn daemon_status_answers_only_the_daemon_this_controller_launched() {
-    let fixture = Fixture::new().await;
+    let (fixture, state) = launched().await;
     let ctx = Ctx::background();
-    let state = fixture.daemon.host_state("run-1", "launch-1");
     let daemon = fixture.host.daemon();
     let status = daemon.status(&ctx, &state).await.unwrap().expect("a healthy daemon");
     assert_eq!(status.controller_launch_digest, "launch-1");
@@ -26,10 +32,6 @@ async fn daemon_status_answers_only_the_daemon_this_controller_launched() {
     let mut forged = state.clone();
     forged.token = "wrong".to_owned();
     assert_eq!(daemon.status(&ctx, &forged).await.unwrap(), None, "a 403");
-
-    fixture.daemon.script().mount_quiesced = true;
-    assert_eq!(daemon.status(&ctx, &state).await.unwrap(), None, "quiesced");
-    fixture.daemon.script().mount_quiesced = false;
 
     fixture.daemon.script().protocol_version = 99;
     let failure = daemon.status(&ctx, &state).await.expect_err("a stale protocol");
@@ -48,9 +50,8 @@ async fn daemon_status_answers_only_the_daemon_this_controller_launched() {
 // route, the worker and the port.
 #[tokio::test]
 async fn daemon_http_answers_the_status_and_refuses_a_dead_port() {
-    let fixture = Fixture::new().await;
+    let (fixture, state) = launched().await;
     let ctx = Ctx::background();
-    let state = fixture.daemon.host_state("run-1", "launch-1");
     let daemon = fixture.host.daemon();
     fixture.daemon.script().results_xml = b"<testsuites/>".to_vec();
     let (status, body) = daemon.http(&ctx, &state, &wire::iteration_result("it-1"), None).await.unwrap();
@@ -90,9 +91,8 @@ async fn daemon_http_answers_the_status_and_refuses_a_dead_port() {
 // never opened is the path's.
 #[tokio::test]
 async fn probe_status_names_what_it_saw() {
-    let fixture = Fixture::new().await;
+    let (fixture, state) = launched().await;
     let ctx = Ctx::background();
-    let state = fixture.daemon.host_state("run-1", "launch-1");
     let daemon = fixture.host.daemon();
     let probe = async |state: &HostState| daemon.probe_status(&ctx, state).await.unwrap();
 
@@ -118,10 +118,6 @@ async fn probe_status_names_what_it_saw() {
     assert_eq!(seen.reason(), "other_daemon");
     assert!(seen.detail().contains("launch digest"), "{}", seen.detail());
 
-    fixture.daemon.script().mount_quiesced = true;
-    assert!(matches!(probe(&state).await, StatusProbe::Quiesced));
-    fixture.daemon.script().mount_quiesced = false;
-
     let mut unreachable = state.clone();
     unreachable.port = 1;
     let seen = probe(&unreachable).await;
@@ -142,6 +138,24 @@ async fn probe_status_names_what_it_saw() {
     );
 }
 
+// A guest can still hold the JVM daemon of a controller before this one, which speaks protocol 5. This controller
+// starts no JVM daemon, so that daemon is another daemon to retire, never a protocol refusal.
+#[tokio::test]
+async fn a_leftover_jvm_daemon_is_another_daemon() {
+    let (fixture, state) = launched().await;
+    let ctx = Ctx::background();
+    let daemon = fixture.host.daemon();
+    fixture.daemon.script().protocol_version = RETIRED_JVM_PROTOCOL_VERSION;
+    let seen = daemon.probe_status(&ctx, &state).await.unwrap();
+    assert_eq!(seen.reason(), "other_daemon");
+    assert!(
+        seen.detail().contains("a JVM daemon of an older controller (protocol 5)"),
+        "{}",
+        seen.detail()
+    );
+    assert_eq!(daemon.status(&ctx, &state).await.unwrap(), None);
+}
+
 // A relay that opens and never answers is no reply rather than no connection: the classifier puts a timeout after
 // the connect on the daemon's side of the line.
 #[tokio::test]
@@ -159,6 +173,45 @@ async fn a_relay_that_never_answers_is_no_reply() {
     let answered = fixture.host.daemon().exchange(&Ctx::background(), &silent, &endpoint, None).await;
     assert!(matches!(answered, Err(Transport::NoReply)), "{answered:?}");
     assert_eq!(held.lock().unwrap().len(), 1, "one relay opened");
+}
+
+// A relay that drops the connection fails a `GET` only after the connection was opened again, since a `GET` changes
+// nothing in the daemon. Any other method opens one connection, because a second run could repeat what the first did.
+#[tokio::test]
+async fn a_dropped_connection_runs_a_get_again_and_no_other_method() {
+    let fixture = Fixture::new().await;
+    let opened = Arc::new(Mutex::new(0_u32));
+    let counter = Arc::clone(&opened);
+    fixture.ports.listen(7, move |server_end| {
+        *counter.lock().unwrap() += 1;
+        drop(server_end);
+    });
+    let mut dropping = fixture.daemon.host_state("run-1", "launch-1");
+    dropping.port = 7;
+
+    let status = fixture
+        .host
+        .daemon()
+        .exchange(&Ctx::background(), &dropping, &wire::STATUS, None)
+        .await;
+    assert!(matches!(status, Err(Transport::Broken(_) | Transport::Connect(_))), "{status:?}");
+    assert_eq!(
+        *opened.lock().unwrap(),
+        u32::from(IDEMPOTENT_EXCHANGE_ATTEMPTS),
+        "a GET opens the connection again"
+    );
+
+    *opened.lock().unwrap() = 0;
+    let shutdown = fixture
+        .host
+        .daemon()
+        .exchange(&Ctx::background(), &dropping, &wire::SHUTDOWN, None)
+        .await;
+    assert!(
+        matches!(shutdown, Err(Transport::Broken(_) | Transport::Connect(_))),
+        "{shutdown:?}"
+    );
+    assert_eq!(*opened.lock().unwrap(), 1, "a POST opens one connection");
 }
 
 // An interrupted operation stops waiting on the daemon.

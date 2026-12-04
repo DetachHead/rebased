@@ -28,7 +28,7 @@ use avl_affected::{air_area, air_areas};
 use avl_base::sync::lock;
 use avl_trace_tools::discover::{Bundle, Root, RootState, Scanner, Summary};
 use bt_core::catalog::{SuiteDocument, SuiteProfile};
-use bt_core::{OsRuntime, ResolutionInputs};
+use bt_core::{OsRuntime, ResolutionInputs, Runtime};
 use catalog::{Catalog, lane_of, read_catalog};
 
 use crate::Refusal;
@@ -318,7 +318,7 @@ pub(crate) type ListFiles<'r> = Box<dyn Fn(&Path, &str) -> Result<Vec<String>, R
 pub(crate) struct Planner<'r> {
     repo_root: PathBuf,
     list_files: ListFiles<'r>,
-    runtime: &'r OsRuntime,
+    runtime: &'r dyn Runtime,
     selectors: &'r ResolutionInputs<'r>,
     bt_notes: BtNotes,
     loaded: Option<Result<Arc<Catalog>, Refusal>>,
@@ -332,6 +332,9 @@ pub(crate) struct Planner<'r> {
     class_lanes: HashMap<String, String>,
     /// Every repository path to join through `bt`, in the order given.
     paths: Vec<String>,
+    /// Every class to resolve through `bt`, as its name and the input that named it, in the order given. The plan
+    /// resolves them after the last input, with one `symbol` call of accio for all of them.
+    pending_classes: Vec<(String, String)>,
     /// The paths that reached a suite, and the classes they reached per lane: what one `run --changed` line covers.
     changed: Vec<String>,
     changed_classes: HashMap<String, BTreeSet<String>>,
@@ -341,7 +344,7 @@ pub(crate) struct Planner<'r> {
 impl<'r> Planner<'r> {
     pub(crate) fn new(
         repo_root: &Path,
-        runtime: &'r OsRuntime,
+        runtime: &'r dyn Runtime,
         selectors: &'r ResolutionInputs<'r>,
         bt_notes: BtNotes,
         list_files: ListFiles<'r>,
@@ -358,6 +361,7 @@ impl<'r> Planner<'r> {
             scenario_rank: HashMap::new(),
             class_lanes: HashMap::new(),
             paths: Vec::new(),
+            pending_classes: Vec::new(),
             changed: Vec::new(),
             changed_classes: HashMap::new(),
             changed_lanes: 0,
@@ -389,9 +393,22 @@ impl<'r> Planner<'r> {
                 self.read_text(&input.text)?;
             }
         }
+        self.resolve_pending_classes();
         self.join_paths()?;
         self.finish();
         Ok(self.result)
+    }
+
+    /// Resolves the queued classes in their order, after one prefetch of all their names, so a plan of many classes
+    /// costs one `symbol` call of accio. A failed prefetch is the refusal of each name, which [`Planner::resolve_class`]
+    /// plans as unmapped without a second call.
+    fn resolve_pending_classes(&mut self) {
+        let pending = std::mem::take(&mut self.pending_classes);
+        let names: Vec<&str> = pending.iter().map(|(class_name, _)| class_name.as_str()).collect();
+        self.selectors.prefetch_symbols(&names);
+        for (class_name, given) in &pending {
+            self.resolve_class(class_name, given);
+        }
     }
 
     // --- what the readers add ------------------------------------------------------------------------------
@@ -474,7 +491,7 @@ impl<'r> Planner<'r> {
             return Ok(());
         }
         let loaded = self.catalog()?;
-        let affected = avl_affected::affected_suites(self.runtime, air_area(), &self.paths)?;
+        let affected = avl_affected::affected_suites(self.runtime, air_area(), &self.paths, avl_affected::Baseline::Upstream)?;
         let mut unmapped_paths = BTreeSet::new();
         for entry in &affected.unmapped {
             unmapped_paths.insert(entry.path.clone());
@@ -486,16 +503,7 @@ impl<'r> Planner<'r> {
                 detail: None,
             });
         }
-        let mut authored = Vec::new();
         for reached in &affected.suites {
-            if reached.authored {
-                // An authored suite has no scenario document, so it is planned as a class, the way a name that
-                // reaches an authored journey is. Its command is its own `run <Class>`, because the class is left
-                // out of what the `run --changed` line covers.
-                self.add_class(&reached.class, &reached.lane);
-                authored.push(reached.class.clone());
-                continue;
-            }
             let Some(owner) = loaded.suite_by_id(&reached.suite) else {
                 // `bt` read the same directory a moment ago, so this is a document that changed in between.
                 anyhow::bail!(
@@ -511,13 +519,6 @@ impl<'r> Planner<'r> {
                 .entry(reached.lane.clone())
                 .or_default()
                 .insert(reached.class.clone());
-        }
-        if !authored.is_empty() {
-            self.note(format!(
-                "the paths also reach the authored suite class(es) {}, which have no generated profile; each one is \
-                 planned as a class with its own run",
-                authored.join(", ")
-            ));
         }
         self.changed_lanes = affected.lanes.len();
         for path in &self.paths {
@@ -562,7 +563,8 @@ impl<'r> Planner<'r> {
             .collect();
         self.result.classes = classes;
         self.note_wider_classes();
-        self.result.commands = self.commands();
+        let inputs = self.guest_inputs();
+        self.result.commands = self.commands(&inputs);
         for line in self.bt_notes.lines() {
             self.note(line);
         }

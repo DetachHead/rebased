@@ -469,7 +469,7 @@ class PyProtocolTypeTest : PyCodeInsightTestCase() {
       """.trimIndent())
 
     @Test
-    @TestFor(issues = ["PY-26628"])
+    @TestFor(issues = ["PY-26628", "PY-75477"])
     fun `against generic typing protocol`() = test("""
       from typing import Generic, Protocol, TypeVar
 
@@ -479,7 +479,6 @@ class PyProtocolTypeTest : PyCodeInsightTestCase() {
           attr: T
 
       class Box2(Protocol, Generic[T]):
-      #     ^^^^ WARNING All bases of a protocol must be protocols FIXME
           attr: T
 
       class BoxImpl(Generic[T]):
@@ -628,6 +627,24 @@ class PyProtocolTypeTest : PyCodeInsightTestCase() {
       expr = shift(Colour.RED)
       # └ TYPE Colour
       """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-92229"])
+    fun `type parameter solved by an earlier argument constrains a protocol method parameter`() = test("""
+      from typing import Protocol
+
+      class SupportsRMod[T_contra, T_co](Protocol):
+          def __rmod__(self, other: T_contra, /) -> T_co: ...
+
+      class IntOnly:
+          def __rmod__(self, other: int, /) -> str: ...
+
+      def mod[T_contra, T_co](a: T_contra, b: SupportsRMod[T_contra, T_co], /) -> T_co: ...
+
+      mod(1, IntOnly())
+      mod("", IntOnly())
+      #       ^^^^^^^^^ WARNING Expected type 'SupportsRMod[str, T_co]' (matched generic type 'SupportsRMod[T_contra, T_co]'), got 'IntOnly' instead
+      """.trimIndent())
   }
 
   @Nested
@@ -655,6 +672,31 @@ class PyProtocolTypeTest : PyCodeInsightTestCase() {
 
       obj = MyClass()
       accepts_protocol(obj)
+      """.trimIndent())
+
+    @TestFor(issues = ["PY-93429"])
+    @Test
+    fun `TypedDict matches a protocol with the class variables of the TypedDict fallback`() = test("""
+      from typing import ClassVar, Protocol, TypedDict
+
+
+      class TypedDictLike(Protocol):
+          __required_keys__: ClassVar[frozenset[str]]
+          __optional_keys__: ClassVar[frozenset[str]]
+
+
+      class TypedDictInstanceLike(Protocol):
+          __required_keys__: frozenset[str]
+
+
+      class Movie(TypedDict):
+          name: str
+
+
+      instance: TypedDictLike = Movie(name="")
+      definition: type[TypedDictLike] = Movie
+      not_class_variable: TypedDictInstanceLike = Movie(name="")
+      #                                           ^^^^^^^^^^^^^^ WARNING Expected type 'TypedDictInstanceLike', got 'Movie' instead
       """.trimIndent())
 
     @TestFor(issues = ["PY-53104"])
@@ -1106,6 +1148,210 @@ class PyProtocolTypeTest : PyCodeInsightTestCase() {
       use(Bad())
       #   ^^^^^ WARNING Expected type 'Mergeable', got 'Bad' instead
       """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93247"])
+    fun `an attribute that a method of a base protocol assigns through self is not a protocol member`() = test("""
+      from typing import Protocol
+
+      class Base(Protocol):
+          def meth(self) -> None:
+              self.y = 1
+
+      class Derived(Base, Protocol):
+          def other(self) -> None: ...
+
+      class Impl:
+          def meth(self) -> None: ...
+          def other(self) -> None: ...
+
+      x: Derived = Impl()
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93247"])
+    fun `a protocol declared in a method keeps its members`() = test("""
+      from typing import Protocol
+
+      class Outer:
+          def test_it(self) -> None:
+              class HasName(Protocol):
+                  name: str
+                  def meth(self) -> int: ...
+
+              class Impl:
+                  pass
+
+              class Wrong(HasName):
+                  name: int
+      #           │     ^^^ WARNING Type 'int' of the overridden attribute is not compatible with the inherited type 'str'
+      #           ^^^^ WARNING Type of 'name' is incompatible with 'HasName'
+                  def meth(self) -> int: ...
+
+              x: HasName = Impl()
+      #                    ^^^^^^ WARNING Expected type 'HasName', got 'Impl' instead
+      """.trimIndent())
+  }
+
+  @Nested
+  @TestFor(issues = ["PY-94149"])
+  inner class ProtocolMetaClassMembers {
+
+    @Test
+    fun `user protocol has the ABCMeta register method`() = test("""
+      from typing import Protocol
+
+      class P(Protocol):
+          def meth(self) -> int: ...
+
+      @P.register
+      class C:
+          def meth(self) -> int:
+              return 0
+
+      P.register(int)
+      """.trimIndent())
+
+    @Test
+    fun `collections abc MutableSet has the register method`() = test("""
+      from collections.abc import MutableSet, Iterable
+
+      @MutableSet.register
+      class MyClass[T]:
+          pass
+
+      Iterable.register(MyClass)
+      """.trimIndent())
+
+    @Test
+    fun `generic protocol and typing_extensions protocol have the register method`() = test("""
+      from typing import Protocol
+      from typing_extensions import Protocol as ExtProtocol
+
+      class GenericProto[T](Protocol):
+          def get(self) -> T: ...
+
+      class Ext(ExtProtocol):
+          def meth(self) -> None: ...
+
+      GenericProto.register(int)
+      Ext.register(int)
+      """.trimIndent())
+
+    @Test
+    fun `subclass of a protocol has the register method`() = test("""
+      from typing import Protocol
+
+      class P(Protocol):
+          def meth(self) -> int: ...
+
+      class Impl(P):
+          def meth(self) -> int:
+              return 0
+
+      Impl.register(int)
+      """.trimIndent())
+
+    @Test
+    fun `subclass of a built-in class and a protocol has the register method`() = test("""
+      from typing import Protocol
+
+      class P(Protocol):
+          pass
+
+      class E(Exception, P):
+          pass
+
+      E.register(int)
+      """.trimIndent())
+
+    @Test
+    fun `built-in classes do not have the register method`() = test("""
+      class MyList(list[int]):
+          pass
+
+      _ = str.register
+      #       ^^^^^^^^ WARNING Unresolved attribute reference 'register' for class 'str'
+      _ = MyList.register
+      #          ^^^^^^^^ WARNING Unresolved attribute reference 'register' for class 'MyList'
+      """.trimIndent())
+
+    @Test
+    fun `protocol with an explicit ABCMeta metaclass has the register method`() = test("""
+      from typing import Sized
+
+      Sized.register(int)
+      """.trimIndent())
+
+    @Test
+    fun `explicit metaclass derived from ABCMeta stays the metaclass`() = test("""
+      from abc import ABCMeta
+      from collections.abc import Iterator, Mapping
+
+      class MyMeta(ABCMeta):
+          def my_meta_method(cls) -> int: ...
+
+      class Cfg(Mapping[str, int], metaclass=MyMeta):
+          def __getitem__(self, key: str) -> int: ...
+          def __iter__(self) -> Iterator[str]: ...
+          def __len__(self) -> int: ...
+
+      Cfg.my_meta_method()
+      Cfg.register(int)
+      """.trimIndent())
+
+    @Test
+    fun `enum derived from str keeps the enum metaclass`() = test("""
+      from enum import Enum, StrEnum
+
+      class Color(str, Enum):
+          RED = "red"
+
+      class Shape(StrEnum):
+          SQUARE = "square"
+
+      for c in Color:
+          expr = c
+          # └ TYPE Color
+      for s in Shape:
+          expr = s
+          # └ TYPE Shape
+      """.trimIndent())
+
+    @Test
+    fun `subclass of a protocol checks the arguments of __init_subclass__`() = test("""
+      from typing import Protocol
+
+      class P(Protocol):
+          def __init_subclass__(cls, a: int) -> None: ...
+
+      class Impl(P, a="str"):
+      #             ^^^^^^^ WARNING Expected type 'int', got 'Literal["str"]' instead
+          pass
+      """.trimIndent())
+
+    @Test
+    fun `instance of a protocol does not have the register method`() = test("""
+      from typing import Protocol
+
+      class P(Protocol):
+          def meth(self) -> int: ...
+
+      def f(p: P) -> None:
+          p.register(int)
+          # ^^^^^^^^ WARNING Unresolved attribute reference 'register' for class 'P'
+      """.trimIndent())
+
+    @Test
+    fun `unknown attribute of a protocol class is unresolved`() = test("""
+      from typing import Protocol
+
+      class P(Protocol):
+          def meth(self) -> int: ...
+
+      _ = P.unknown
+      #     ^^^^^^^ WARNING Unresolved attribute reference 'unknown' for class 'P'
+      """.trimIndent())
   }
 
   @Nested
@@ -1394,6 +1640,455 @@ class PyProtocolTypeTest : PyCodeInsightTestCase() {
       """.trimIndent())
 
     @Test
+    @TestFor(issues=["PY-87917"])
+    fun justInt() = test("""
+      from typing import Protocol
+
+      class JustInt(Protocol):
+          @property
+          def __class__(self) -> type[int]: ...
+      #                          ^^^^^^^^^ WARNING Return type of method 'JustInt.__class__()' does not match return type the base method in class 'object'
+          @__class__.setter
+          def __class__(self, t: type[int]) -> None: ...
+
+      def assert_int(x: JustInt) -> int:
+          assert isinstance(x, int)  # should not be needed
+          return x
+
+      assert_int(42)
+      assert_int(False)
+      #          ^^^^^ WARNING Expected type 'JustInt', got 'Literal[False]' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `asymmetric property getter and setter types match structurally`() = test("""
+      from typing import Protocol
+
+      class B(Protocol):
+          @property
+          def p(self) -> int: ...
+          @p.setter
+          def p(self, value: str | int): ...
+
+      class C:
+          @property
+          def p(self) -> bool:
+              return True
+          @p.setter
+          def p(self, value: object):
+              pass
+
+      class D:
+          @property
+          def p(self) -> object:
+              return True
+          @p.setter
+          def p(self, value: str):
+              pass
+
+      ok: B = C()
+      bad: B = D()
+      #        ^^^ WARNING Expected type 'B', got 'D' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `literal setter write type is invariant not widened to its class`() = test("""
+      from typing import Protocol, Literal
+
+      class B(Protocol):
+          @property
+          def p(self) -> object: ...
+          @p.setter
+          def p(self, value: int): ...
+
+      class C:
+          @property
+          def p(self) -> object:
+              return True
+          @p.setter
+          def p(self, value: Literal[32]):
+              pass
+
+      class D:
+          @property
+          def p(self) -> object:
+              return True
+          @p.setter
+          def p(self, value: object):
+              pass
+
+      ok: B = D()
+      bad: B = C()
+      #        ^^^ WARNING Expected type 'B', got 'C' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `mutable attribute is invariant and matches exact type`() = test("""
+      from typing import Protocol
+
+      class B(Protocol):
+          x: int
+
+      class C:
+          x: int
+
+      b: B = C()
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `mutable attribute is invariant and rejects a subtype value`() = test("""
+      from typing import Protocol
+
+      class B(Protocol):
+          x: int
+
+      class C:
+          x: bool
+
+      b: B = C()
+      #      ^^^ WARNING Expected type 'B', got 'C' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `mutable attribute is invariant and rejects a supertype value`() = test("""
+      from typing import Protocol
+
+      class B(Protocol):
+          x: int
+
+      class C:
+          x: object
+
+      b: B = C()
+      #      ^^^ WARNING Expected type 'B', got 'C' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-90858"])
+    fun `mutable attribute rejects a bool value against int protocol`() = test("""
+      from typing import Protocol
+
+      class A(Protocol):
+          a: int
+
+      class B:
+          a = True
+
+      a: A = B()
+      #      ^^^ WARNING Expected type 'A', got 'B' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-90858"])
+    fun `mutable attribute rejects a widened value against a Literal protocol`() = test("""
+      from typing import Literal, Protocol
+
+      class A(Protocol):
+          a: Literal[3]
+
+      class B:
+          def __init__(self):
+              self.a = 3
+
+      class C:
+          a = 3
+
+      b: A = B()
+      #      ^^^ WARNING Expected type 'A', got 'B' instead
+      c: A = C()
+      #      ^^^ WARNING Expected type 'A', got 'C' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-90858"])
+    fun `mutable attribute matches an exact Literal value`() = test("""
+      from typing import Literal, Protocol
+
+      class A(Protocol):
+          a: Literal[3]
+
+      class B:
+          a: Literal[3] = 3
+
+      a: A = B()
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `read only property is covariant and allows a subtype`() = test("""
+      from typing import Protocol
+
+      class B(Protocol):
+          @property
+          def p(self) -> int: ...
+
+      class C:
+          @property
+          def p(self) -> bool:
+              return True
+
+      b: B = C()
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `symmetric property is invariant and matches exact type`() = test("""
+      from typing import Protocol
+
+      class B(Protocol):
+          @property
+          def p(self) -> int: ...
+          @p.setter
+          def p(self, value: int): ...
+
+      class C:
+          @property
+          def p(self) -> int:
+              return 1
+          @p.setter
+          def p(self, value: int):
+              pass
+
+      b: B = C()
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `symmetric property is invariant and rejects a subtype`() = test("""
+      from typing import Protocol
+
+      class B(Protocol):
+          @property
+          def p(self) -> int: ...
+          @p.setter
+          def p(self, value: int): ...
+
+      class C:
+          @property
+          def p(self) -> bool:
+              return True
+          @p.setter
+          def p(self, value: bool):
+              pass
+
+      b: B = C()
+      #      ^^^ WARNING Expected type 'B', got 'C' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `read only property does not match a mutable attribute`() = test("""
+      from typing import Protocol
+
+      class B(Protocol):
+          x: int
+
+      class C:
+          @property
+          def x(self) -> int:
+              return 1
+
+      b: B = C()
+      #      ^^^ WARNING Expected type 'B', got 'C' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `frozen dataclass field does not match a mutable attribute`() = test("""
+      from dataclasses import dataclass
+      from typing import Protocol
+
+      class B(Protocol):
+          x: int
+
+      @dataclass(frozen=True)
+      class C:
+          x: int
+
+      b: B = C(1)
+      #      ^^^^ WARNING Expected type 'B', got 'C' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `field of a dataclass_transform class with frozen_default does not match a mutable attribute`() = test("""
+      from typing import Protocol, dataclass_transform
+
+      class B(Protocol):
+          x: int
+
+      @dataclass_transform(frozen_default=True)
+      def model(cls): ...
+
+      @model
+      class C:
+          x: int
+
+      b: B = C(1)
+      #      ^^^^ WARNING Expected type 'B', got 'C' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `attribute of a subclass of a frozen dataclass does not match a mutable attribute`() = test("""
+      from dataclasses import dataclass
+      from typing import Protocol
+
+      class B(Protocol):
+          y: int
+
+      @dataclass(frozen=True)
+      class C:
+          x: int
+
+      class D(C):
+          y: int
+
+      b: B = D(1)
+      #      ^^^^ WARNING Expected type 'B', got 'D' instead
+      """.trimIndent())
+
+    @TestFor(issues = ["PY-87917"])
+    fun `class variable of a frozen dataclass matches a mutable class variable`() = test("""
+      from dataclasses import dataclass
+      from typing import ClassVar, Protocol
+
+      class B(Protocol):
+          x: ClassVar[int]
+
+      @dataclass(frozen=True)
+      class C:
+          x: ClassVar[int] = 1
+
+      b: B = C()
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `named tuple field does not match a mutable attribute`() = test("""
+      from typing import NamedTuple, Protocol
+
+      class B(Protocol):
+          x: int
+
+      class C(NamedTuple):
+          x: int
+
+      b: B = C(1)
+      #      ^^^^ WARNING Expected type 'B', got 'C' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `named tuple field of an annotated value does not match a mutable attribute`() = test("""
+      from typing import NamedTuple, Protocol
+
+      class B(Protocol):
+          x: int
+
+      class C(NamedTuple):
+          x: int
+
+      def f(c: C) -> None:
+          b: B = c
+      #          └ WARNING Expected type 'B', got 'C' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `imported read only attributes do not match a mutable attribute`() {
+      test("""
+        from typing import Protocol
+        from mod import Frozen, Pair
+
+        class B(Protocol):
+            x: int
+
+        def f(frozen: Frozen, pair: Pair) -> None:
+            b1: B = frozen
+        #           ^^^^^^ WARNING Expected type 'B', got 'Frozen' instead
+            b2: B = pair
+        #           ^^^^ WARNING Expected type 'B', got 'Pair' instead
+        """.trimIndent(),
+        "mod.py" to """
+          from dataclasses import dataclass
+          from typing import NamedTuple
+
+          @dataclass(frozen=True)
+          class Frozen:
+              x: int
+
+          class Pair(NamedTuple):
+              x: int
+          """)
+      assertFileNotParsed("mod.py")
+    }
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `final attribute of an explicit protocol subclass is not writable`() = test("""
+      from typing import Final, Protocol
+
+      class Template(Protocol):
+          val: int
+
+      class Concrete(Template):
+          val: Final[int] = 0
+      #   ^^^ WARNING 'val' is writable in protocol 'Template'
+      #   ^^^ WARNING Cannot override non-final attribute 'val' (previously declared in base class 'Template') with a final attribute
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `frozen dataclass field of an explicit protocol subclass is not writable`() = test("""
+      from dataclasses import dataclass
+      from typing import Protocol
+
+      class Template(Protocol):
+          val: int
+
+      @dataclass(frozen=True)
+      class Concrete(Template):
+          val: int = 0
+      #   ^^^ WARNING 'val' is writable in protocol 'Template'
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `named tuple field matches a read only property`() = test("""
+      from typing import NamedTuple, Protocol
+
+      class B(Protocol):
+          @property
+          def x(self) -> int: ...
+
+      class C(NamedTuple):
+          x: int
+
+      b: B = C(1)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-87917"])
+    fun `mutable attribute matches a read only property`() = test("""
+      from typing import Protocol
+
+      class B(Protocol):
+          @property
+          def x(self) -> int: ...
+
+      class C:
+          x: int
+
+      b: B = C()
+      """.trimIndent())
+
+    @Test
     @TestFor(issues = ["PY-76822"])
     fun `protocol property with setter rejects concrete with deleter`() = test("""
       from typing import Protocol
@@ -1417,7 +2112,7 @@ class PyProtocolTypeTest : PyCodeInsightTestCase() {
           def val1(self, val: int) -> None:
               ...
 
-      var: Template = Concrete() # WARNING FIXME Expected type 'Template', got 'Concrete' instead # PY-91385
+      var: Template = Concrete() # WARNING Expected type 'Template', got 'Concrete' instead
       """.trimIndent())
 
     @Test
@@ -1440,7 +2135,7 @@ class PyProtocolTypeTest : PyCodeInsightTestCase() {
       class Concrete:
           val: int = 0
 
-      var: Template = Concrete() # WARNING FIXME Expected type 'Template', got 'Concrete' instead # PY-91385
+      var: Template = Concrete() # WARNING Expected type 'Template', got 'Concrete' instead
       """.trimIndent())
 
     @Test
@@ -1582,7 +2277,7 @@ class PyProtocolTypeTest : PyCodeInsightTestCase() {
           pass
 
 
-      v: Proto = f # WARNING Expected type 'Proto', got '(x: int) -> None' instead
+      v: Proto = f # WARNING Expected type 'Proto', got 'def f(x: int) -> None' instead
       """.trimIndent())
 
     @Test
@@ -1656,7 +2351,7 @@ class PyProtocolTypeTest : PyCodeInsightTestCase() {
       class FinalX:
           x: Final[int] = 1
 
-      val: HasX = FinalX() # WARNING FIXME Expected type 'HasX', got 'FinalX' instead
+      val: HasX = FinalX() # WARNING Expected type 'HasX', got 'FinalX' instead
       """.trimIndent())
 
     @Test
@@ -1730,11 +2425,11 @@ class PyProtocolTypeTest : PyCodeInsightTestCase() {
       class Narrower:
           val: list[int] = []
 
-      res: Proto = Narrower() # WARNING FIXME Expected type 'Proto', got 'Narrower' instead
+      res: Proto = Narrower() # WARNING Expected type 'Proto', got 'Narrower' instead
       """.trimIndent())
 
     @Test
-    @TestFor(classes = [PyTypeChecker::class])
+    @TestFor(classes = [PyTypeChecker::class], issues = ["PY-91385"])
     fun `protocol property with a setter rejects a getter only class`() = test("""
       from typing import Protocol
 
@@ -1748,7 +2443,7 @@ class PyProtocolTypeTest : PyCodeInsightTestCase() {
           @property
           def v(self) -> int: return 1
 
-      res: RW = OnlyGetter() # WARNING FIXME Expected type 'RW', got 'OnlyGetter' instead # PY-91385
+      res: RW = OnlyGetter() # WARNING Expected type 'RW', got 'OnlyGetter' instead
       """.trimIndent())
 
     @Test
@@ -1801,12 +2496,12 @@ class PyProtocolTypeTest : PyCodeInsightTestCase() {
 
 
       def some_union_members_match_no_any(iterable: A | B | None):
-          for _ in iterable: # WARNING Expected type 'collections.Iterable', got 'A | B | None' instead
+          for _ in iterable: # WARNING Expected type 'Iterable', got 'A | B | None' instead
               pass
 
 
       def all_union_members_dont_match_no_any(iterable: C | None):
-          for _ in iterable: # WARNING Expected type 'collections.Iterable', got 'C | None' instead
+          for _ in iterable: # WARNING Expected type 'Iterable', got 'C | None' instead
               pass
 
 
@@ -1816,12 +2511,12 @@ class PyProtocolTypeTest : PyCodeInsightTestCase() {
 
 
       def some_union_members_match_with_any(iterable: A | B | None | Any):
-          for _ in iterable: # WARNING Expected type 'collections.Iterable', got 'A | B | None | Any' instead
+          for _ in iterable: # WARNING Expected type 'Iterable', got 'A | B | None | Any' instead
               pass
 
 
       def all_union_members_dont_match_with_any(iterable: C | None | Any):
-          for _ in iterable: # WARNING Expected type 'collections.Iterable', got 'C | None | Any' instead
+          for _ in iterable: # WARNING Expected type 'Iterable', got 'C | None | Any' instead
               pass
       """.trimIndent())
 
@@ -1865,7 +2560,7 @@ class PyProtocolTypeTest : PyCodeInsightTestCase() {
 
       def all_intersection_members_dont_match_no_any(iterable: "C & None"):
       #                                                           └ WARNING Class 'type' does not define '__and__', so the '&' operator cannot be used on its instances
-          for _ in iterable: # WARNING Expected type 'collections.Iterable', got 'C & None' instead
+          for _ in iterable: # WARNING Expected type 'Iterable', got 'C & None' instead
               pass
 
 

@@ -4,7 +4,8 @@ use serde_json::json;
 use super::*;
 use crate::bep::parse_bep;
 use crate::fake::{
-    AttemptSpec, BUCKETING_XML, FakeRuntime, attempt, bep_lines, case, failing, suite, suite_xml, test_result_event, wrapper_xml,
+    AttemptSpec, BUCKETING_XML, FakeRuntime, attempt, bep_lines, case, failing, loading_failure_events, suite, suite_xml,
+    test_result_event, wrapper_xml,
 };
 
 #[test]
@@ -64,6 +65,7 @@ fn classified(bazel_exit: i32, bep: &BepSummary, targets: &[TargetResult], build
         targets,
         build_errors,
         degraded,
+        mixed_shard_plans: &[],
     })
 }
 
@@ -165,10 +167,18 @@ fn classify_run_maps_every_outcome_to_its_status_and_exit() {
     for (what, got, want) in cases {
         assert_eq!(got, want, "{what}");
     }
+    // An exit code that is no verdict is INFRA, also with a test result or a build error.
+    for code in [2, 7, 8, 33, 36, 37, 127, -1, 130] {
+        assert_eq!(
+            classified(code, &empty_bep(), &[plain_target()], &["a.kt:1:1: error: nope".to_owned()], false),
+            (RunStatus::Infra, exit::INFRA),
+            "{code}"
+        );
+    }
 }
 
-/// 8 is bazel's own command failure, 33 out of memory, 127 a wrapper that is not there. None of them says anything
-/// about the tests.
+/// 8 is an interrupt of bazel, 33 out of memory, 127 a wrapper that is not there. None of them says anything about the
+/// tests.
 #[test]
 fn bazels_own_failure_exits_are_infrastructure() {
     for bazel_exit in [8, 33, 127] {
@@ -189,6 +199,22 @@ fn bep_of(fake: &FakeRuntime, events: &[serde_json::Value]) -> BepSummary {
 
 fn at(label: &'static str, xml: &'static str) -> AttemptSpec {
     AttemptSpec { xml, ..attempt(label) }
+}
+
+/// A failed attempt of `//p:t` with its test.xml.
+fn failed_attempt() -> AttemptSpec {
+    AttemptSpec {
+        status: "FAILED",
+        ..at("//p:t", "/exec/testlogs/p/t/test.xml")
+    }
+}
+
+/// Collects one attempt with `xml` as its test.xml. Bazel ends the run with 3, its code for a failed test.
+fn collect_failed(xml: &str, attempt: &AttemptSpec) -> RunResult {
+    let fake = FakeRuntime::new([]);
+    fake.put_absolute(attempt.xml, xml);
+    let bep = bep_of(&fake, &[test_result_event(attempt)]);
+    collect_results(&fake, &bep, 5000, 3, "")
 }
 
 fn target_completed_failure(label: &str) -> serde_json::Value {
@@ -262,9 +288,7 @@ fn an_all_bucketing_run_is_no_tests() {
 
 #[test]
 fn failures_are_collected_and_the_log_path_is_relativized() {
-    let fake = FakeRuntime::new([]);
-    fake.put_absolute(
-        "/exec/testlogs/p/t/test.xml",
+    let result = collect_failed(
         &suite_xml(&crate::fake::SuiteSpec {
             // The body the digest must never read: 50 KB of captured platform log.
             system_out: "x".repeat(50_000),
@@ -273,16 +297,11 @@ fn failures_are_collected_and_the_log_path_is_relativized() {
                 vec![case("a"), failing("b", "E", "boom", "at com.intellij.air.F.m(F.kt:1)")],
             )
         }),
-    );
-    let bep = bep_of(
-        &fake,
-        &[test_result_event(&AttemptSpec {
-            status: "FAILED",
+        &AttemptSpec {
             log: "/cache/execroot/_main/bazel-out/darwin_arm64-fastbuild/testlogs/plugins/air/x/t/test.log",
-            ..at("//p:t", "/exec/testlogs/p/t/test.xml")
-        })],
+            ..failed_attempt()
+        },
     );
-    let result = collect_results(&fake, &bep, 5000, 3, "");
     assert_eq!((result.status, result.exit_code), (RunStatus::Fail, exit::TEST_FAILED));
     assert_eq!(
         result.failures.iter().map(|failure| failure.name.as_str()).collect::<Vec<_>>(),
@@ -375,6 +394,41 @@ fn only_the_final_attempt_counts_and_the_retry_is_reported_as_flaky() {
     );
 }
 
+// The Air lane-run reruns a failed scenario once and writes both attempts as cases of the same name. A failure that a
+// later pass follows is flaky: the run is green, and the case is no failure. A case that fails both attempts stays a
+// failure of the run.
+#[test]
+fn a_failed_case_that_a_later_case_of_its_name_passed_is_flaky() {
+    let fake = FakeRuntime::new([]);
+    fake.put_absolute(
+        "/exec/testlogs/p/t/test.xml",
+        &suite_xml(&suite("FooTest", vec![failing("a", "E", "boom", ""), case("b"), case("a")])),
+    );
+    let bep = bep_of(&fake, &[test_result_event(&at("//p:t", "/exec/testlogs/p/t/test.xml"))]);
+    let result = collect_results(&fake, &bep, 5000, 0, "");
+    assert_eq!(result.status, RunStatus::Pass);
+    assert!(result.failures.is_empty(), "{:?}", result.failures);
+    assert_eq!((result.targets[0].failed, result.targets[0].flaky), (0, 1));
+    assert_eq!(
+        result.flaky,
+        [FlakyRun {
+            id: "//p:t FooTest.a".to_owned(),
+            attempts: 2
+        }]
+    );
+
+    let result = collect_failed(
+        &suite_xml(&suite(
+            "FooTest",
+            vec![failing("a", "E", "boom", ""), failing("a", "E", "boom again", "")],
+        )),
+        &failed_attempt(),
+    );
+    assert_eq!(result.status, RunStatus::Fail);
+    assert_eq!(result.failures.len(), 2);
+    assert_eq!((result.targets[0].failed, result.targets[0].flaky), (2, 0));
+}
+
 /// A cache hit still has a test.xml, and reading it is what keeps a cached lane from reporting zero tests.
 #[test]
 fn a_cached_replay_still_reports_the_real_test_count() {
@@ -398,23 +452,14 @@ fn a_cached_replay_still_reports_the_real_test_count() {
 /// a test failure would print the runner's stack dump instead of naming the real cause.
 #[test]
 fn the_synthesized_wrapper_suite_becomes_no_tests() {
-    let fake = FakeRuntime::new([]);
-    fake.put_absolute(
-        "/exec/testlogs/p/t/test.xml",
+    let result = collect_failed(
         &wrapper_xml(
             "plugins/air/shared/core/ai-agent-core-tests_test",
             42,
             &format!("No tests found\n{}", "noise ".repeat(5000)),
         ),
+        &failed_attempt(),
     );
-    let bep = bep_of(
-        &fake,
-        &[test_result_event(&AttemptSpec {
-            status: "FAILED",
-            ..at("//p:t", "/exec/testlogs/p/t/test.xml")
-        })],
-    );
-    let result = collect_results(&fake, &bep, 5000, 3, "");
     assert_eq!((result.status, result.exit_code), (RunStatus::NoTests, exit::NO_TESTS));
     assert!(result.failures.is_empty(), "{:?}", result.failures);
     assert_eq!(result.targets[0].wrapper_exit_code, Some(42));
@@ -426,24 +471,15 @@ fn the_synthesized_wrapper_suite_becomes_no_tests() {
 #[test]
 fn a_discovery_failure_is_no_tests_rather_than_green() {
     for wrapper_code in [2, 1, 255] {
-        let fake = FakeRuntime::new([]);
-        fake.put_absolute(
-            "/exec/testlogs/p/t/test.xml",
+        // The bazel exit 3 of a failed test is how the runner's own code reaches the result.
+        let result = collect_failed(
             &wrapper_xml(
                 "plugins/air/shared/session/air-shared-session-tests_test",
                 wrapper_code,
                 "Could not find method with name [no such method]",
             ),
+            &failed_attempt(),
         );
-        let bep = bep_of(
-            &fake,
-            &[test_result_event(&AttemptSpec {
-                status: "FAILED",
-                ..at("//p:t", "/exec/testlogs/p/t/test.xml")
-            })],
-        );
-        // 3 is what bazel reports for a test that failed, which is how the runner's own code reaches it.
-        let result = collect_results(&fake, &bep, 5000, 3, "");
         assert_eq!(
             (result.status, result.exit_code),
             (RunStatus::NoTests, exit::NO_TESTS),
@@ -493,6 +529,27 @@ fn the_action_stderr_file_is_the_fallback() {
     );
 }
 
+/// A label that bazel cannot load fails the run before its first test, with no compile error and no test result. The
+/// words of bazel in the BEP are then the build error.
+#[test]
+fn a_loading_failure_is_a_build_error_after_the_compile_errors() {
+    let fake = FakeRuntime::new([]);
+    let no_such_package = "no such package 'p/gone': BUILD file not found in any of the following directories.\n - p/gone";
+    let bep = bep_of(&fake, &loading_failure_events("//p/gone:t", no_such_package));
+    let result = collect_results(&fake, &bep, 5000, 1, "");
+    assert_eq!((result.status, result.exit_code), (RunStatus::BuildFailed, exit::BUILD_FAILED));
+    assert_eq!(result.build_errors, [no_such_package]);
+
+    let output = "plugins/air/x/testSrc/FooTest.kt:41:15: error: unresolved reference: nope\n";
+    assert_eq!(
+        collect_results(&fake, &bep, 5000, 1, output).build_errors,
+        [
+            "plugins/air/x/testSrc/FooTest.kt:41:15: error: unresolved reference: nope",
+            no_such_package
+        ]
+    );
+}
+
 /// A failed attempt with no report means the counts are a guess, and a guess must never be reported as green.
 #[test]
 fn a_missing_test_xml_on_a_failed_attempt_degrades_rather_than_reporting_green() {
@@ -527,19 +584,10 @@ fn a_target_that_failed_to_build_still_appears() {
 /// A runner that reported counts in the suite header without per-case failure elements still failed.
 #[test]
 fn the_suite_header_is_trusted_when_there_are_no_per_case_failures() {
-    let fake = FakeRuntime::new([]);
-    fake.put_absolute(
-        "/exec/testlogs/p/t/test.xml",
+    let result = collect_failed(
         r#"<testsuites><testsuite name="FooTest" tests="2" failures="1" errors="1" skipped="0"><testcase name="a" classname="FooTest"/></testsuite></testsuites>"#,
+        &failed_attempt(),
     );
-    let bep = bep_of(
-        &fake,
-        &[test_result_event(&AttemptSpec {
-            status: "FAILED",
-            ..at("//p:t", "/exec/testlogs/p/t/test.xml")
-        })],
-    );
-    let result = collect_results(&fake, &bep, 5000, 3, "");
     assert_eq!((result.targets[0].failed, result.status), (2, RunStatus::Fail));
 }
 
@@ -577,5 +625,237 @@ fn parse_compile_errors_reads_the_worker_and_the_inline_forms() {
         ]
     );
 
-    assert!(parse_compile_errors("INFO: Build completed successfully, 2 total actions\n").is_empty());
+    assert_eq!(
+        parse_compile_errors("INFO: Build completed successfully, 2 total actions\n"),
+        Vec::<String>::new()
+    );
+}
+
+/// A compiler that crashed reports no located diagnostic: the build error is the failed action, its target and its kind,
+/// with the message of the crash. The fixture is the output of bazel of a real crash on the Studio, 2026-11-19, with the
+/// paths of the slot and the cache replaced.
+#[test]
+fn a_compiler_crash_is_named_by_its_failed_action_and_its_message() {
+    let output = include_str!("../../testdata/bazel-output-compiler-crash.txt");
+    assert_eq!(
+        parse_compile_errors(output),
+        Vec::<String>::new(),
+        "the crash has no located diagnostic"
+    );
+    let failures = parse_action_failures(output, "/repo");
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    let failure = &failures[0];
+    assert!(
+        failure.starts_with(
+            "plugins/air/tests/integration/bridge/BUILD.bazel:74:12: compile //plugins/air/tests/integration/bridge:bridge_test_lib \
+             (kt: 463, java: 0) failed: (Exit -1): [Internal Error] java.lang.RuntimeException: Error generating class file \
+             com/intellij/air/integration/bridge/authored/AirAuthoredBodies.class (compiled from \
+             [plugins/air/tests/integration/bridge/testGen/AirAuthoredBodies.generated.kt]): Method too large: "
+        ),
+        "{failure}"
+    );
+    assert!(failure.ends_with('…'), "the message is cut: {failure}");
+
+    // A build that failed with that output is BUILD FAILED, with the action as its error.
+    let fake = FakeRuntime::new([]);
+    let bep = BepSummary {
+        failed_to_build: vec!["//plugins/air/tests/integration/contract:contract_test".to_owned()],
+        saw_any_event: true,
+        ..BepSummary::default()
+    };
+    let result = collect_results(
+        &fake,
+        &bep,
+        1000,
+        1,
+        &output.replace("/repo/", &format!("{}/", fake.repo_root().display())),
+    );
+    assert_eq!(result.status, RunStatus::BuildFailed);
+    assert_eq!(result.build_errors.len(), 1, "{:?}", result.build_errors);
+    assert!(
+        result.build_errors[0].starts_with("plugins/air/tests/integration/bridge/BUILD.bazel:74:12: compile "),
+        "{:?}",
+        result.build_errors
+    );
+}
+
+/// An action line without its message, a later `ERROR:` line that ends the action, and a run without a failed action.
+#[test]
+fn a_failed_action_takes_only_its_own_message() {
+    let output = [
+        "ERROR: /repo/a/BUILD.bazel:3:14: Clippy //a:a failed: (Exit 1): process_wrapper failed: error executing Clippy command",
+        "ERROR: Build did NOT complete successfully",
+        "error: this message belongs to no action",
+    ]
+    .join("\n");
+    assert_eq!(
+        parse_action_failures(&output, "/repo"),
+        ["a/BUILD.bazel:3:14: Clippy //a:a failed: (Exit 1)"]
+    );
+    assert_eq!(
+        parse_action_failures("INFO: Build completed successfully\n", "/repo"),
+        Vec::<String>::new()
+    );
+}
+
+/// Two shards that read different plans can have split the classes differently, so a class can have run in no shard.
+/// A cached shard keeps the report of the run that cached it, which is how two plans meet in one run.
+#[test]
+fn the_shards_of_a_target_that_read_different_shard_plans_make_the_run_infra() {
+    let fake = FakeRuntime::new([]);
+    let report = |digest: &str, name: &str| {
+        format!(r#"<testsuites shardPlan="{digest}"><testsuite name="{name}" tests="1" time="5"/></testsuites>"#)
+    };
+    fake.put_absolute("/exec/mixed/shard_1/test.xml", &report("aaaa", "com.A"));
+    fake.put_absolute("/exec/mixed/shard_2/test.xml", &report("bbbb", "com.B"));
+    fake.put_absolute("/exec/same/shard_1/test.xml", &report("cccc", "com.C"));
+    fake.put_absolute("/exec/same/shard_2/test.xml", &report("cccc", "com.D"));
+    let shard = |label: &'static str, shard: i64, xml: &'static str| test_result_event(&AttemptSpec { shard, ..at(label, xml) });
+    let bep = bep_of(
+        &fake,
+        &[
+            shard("//p:mixed", 1, "/exec/mixed/shard_1/test.xml"),
+            test_result_event(&AttemptSpec {
+                shard: 2,
+                cached: true,
+                ..at("//p:mixed", "/exec/mixed/shard_2/test.xml")
+            }),
+            shard("//p:same", 1, "/exec/same/shard_1/test.xml"),
+            shard("//p:same", 2, "/exec/same/shard_2/test.xml"),
+        ],
+    );
+    let result = collect_results(&fake, &bep, 5000, 0, "");
+
+    assert_eq!(result.mixed_shard_plans, ["//p:mixed"]);
+    assert_eq!((result.status, result.exit_code), (RunStatus::Infra, exit::INFRA));
+    assert_eq!(
+        result.timings.iter().map(|timing| timing.label.as_str()).collect::<Vec<_>>(),
+        ["//p:same"]
+    );
+}
+
+/// A report without the digest and one with it differ too: a shard that read no plan hashed its tests.
+#[test]
+fn a_shard_without_a_plan_digest_differs_from_a_shard_with_one() {
+    let fake = FakeRuntime::new([]);
+    fake.put_absolute(
+        "/exec/t/shard_1/test.xml",
+        r#"<testsuites shardPlan="aaaa"><testsuite name="com.A" tests="1"/></testsuites>"#,
+    );
+    fake.put_absolute(
+        "/exec/t/shard_2/test.xml",
+        r#"<testsuites><testsuite name="com.B" tests="1"/></testsuites>"#,
+    );
+    let bep = bep_of(
+        &fake,
+        &[
+            test_result_event(&AttemptSpec {
+                shard: 1,
+                ..at("//p:t", "/exec/t/shard_1/test.xml")
+            }),
+            test_result_event(&AttemptSpec {
+                shard: 2,
+                ..at("//p:t", "/exec/t/shard_2/test.xml")
+            }),
+        ],
+    );
+
+    assert_eq!(collect_results(&fake, &bep, 5000, 0, "").mixed_shard_plans, ["//p:t"]);
+}
+
+/// The test.xml of a shard that Bazel stopped at its timeout, as the JUnit runner writes it: the test that had not
+/// ended fails with [`INTERRUPTED_DETAIL`], and no message.
+fn timed_out_xml(real_failure: bool) -> String {
+    let real = if real_failure {
+        r#"<testcase name="b" classname="com.a.BarTest" time="0.2"><failure message="expected: 14" type="E">at x</failure></testcase>"#
+    } else {
+        ""
+    };
+    format!(
+        r#"<testsuites><testsuite name="com.a.BarTest" tests="3" time="250" failures="0" errors="0" skipped="0">
+<testcase name="a" classname="com.a.BarTest" time="0.1"/>{real}
+<testcase name="a close stops the row" classname="com.a.BarTest" time="0.4"><failure><![CDATA[{INTERRUPTED_DETAIL}]]></failure></testcase>
+</testsuite></testsuites>"#
+    )
+}
+
+/// A timeout is the verdict of a shard, not of the test that ran when it came. The run is FAIL with the shard named,
+/// and a real failure of the same shard stays a failure.
+#[test]
+fn a_shard_that_timed_out_is_a_shard_timeout_and_not_a_failure_of_its_last_test() {
+    let fake = FakeRuntime::new([]);
+    fake.put_absolute("/exec/testlogs/p/t/s1/test.xml", &timed_out_xml(true));
+    fake.put_absolute(
+        "/exec/testlogs/p/t/s2/test.xml",
+        &suite_xml(&suite("com.a.FooTest", vec![case("c")])),
+    );
+    let bep = bep_of(
+        &fake,
+        &[
+            test_result_event(&AttemptSpec {
+                shard: 1,
+                status: "TIMEOUT",
+                duration_ms: 300_000,
+                ..at("//p:t", "/exec/testlogs/p/t/s1/test.xml")
+            }),
+            test_result_event(&AttemptSpec {
+                shard: 2,
+                ..at("//p:t", "/exec/testlogs/p/t/s2/test.xml")
+            }),
+        ],
+    );
+    let result = collect_results(&fake, &bep, 5000, 3, "");
+
+    assert_eq!((result.status, result.exit_code), (RunStatus::Fail, exit::TEST_FAILED));
+    assert_eq!(
+        result.timeouts,
+        [ShardTimeout {
+            label: "//p:t".to_owned(),
+            shard: 1,
+            shards: 2,
+            duration_ms: 300_000,
+            interrupted: vec!["com.a.BarTest#a close stops the row".to_owned()],
+        }]
+    );
+    assert_eq!(
+        result.failures.iter().map(|failure| failure.name.as_str()).collect::<Vec<_>>(),
+        ["b"]
+    );
+    assert_eq!((result.targets[0].tests, result.targets[0].failed), (4, 1));
+    assert!(result.timings.is_empty(), "a timed out target has no whole record");
+    assert_eq!(
+        result.lower_bounds,
+        [TargetTiming {
+            label: "//p:t".to_owned(),
+            class_seconds: [("com.a.BarTest".to_owned(), 250.0), ("com.a.FooTest".to_owned(), 0.5)].into(),
+        }]
+    );
+}
+
+/// The marker alone is no timeout: only a shard that Bazel reports as TIMEOUT turns it into one.
+#[test]
+fn an_interrupted_test_of_a_shard_that_did_not_time_out_is_a_failure() {
+    let result = collect_failed(&timed_out_xml(false), &failed_attempt());
+    assert_eq!((result.status, result.exit_code), (RunStatus::Fail, exit::TEST_FAILED));
+    assert_eq!(result.timeouts, []);
+    assert_eq!(
+        result.failures.iter().map(|failure| failure.name.as_str()).collect::<Vec<_>>(),
+        ["a close stops the row"]
+    );
+}
+
+/// A timeout whose shard stopped between two tests interrupts no test, and Bazel's exit still makes the run FAIL.
+#[test]
+fn a_shard_timeout_without_an_interrupted_test_still_fails_the_run() {
+    let result = collect_failed(
+        &suite_xml(&suite("com.a.FooTest", vec![case("c")])),
+        &AttemptSpec {
+            status: "TIMEOUT",
+            ..failed_attempt()
+        },
+    );
+    assert_eq!((result.status, result.exit_code), (RunStatus::Fail, exit::TEST_FAILED));
+    assert_eq!(result.timeouts.len(), 1);
+    assert_eq!(result.timeouts[0].interrupted, Vec::<String>::new());
+    assert_eq!(result.failures, []);
 }

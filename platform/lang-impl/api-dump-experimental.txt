@@ -296,6 +296,22 @@ com.intellij.codeInsight.editorActions.CopyPastePreProcessor
 - startPaste(com.intellij.openapi.project.Project,com.intellij.openapi.editor.Editor):V
 f:com.intellij.codeInsight.highlighting.HighlightUsagesHandler
 - *s:highlightUsages(com.intellij.openapi.project.Project,com.intellij.openapi.editor.Editor,java.util.List,java.util.List,Z):V
+*f:com.intellij.codeInsight.highlighting.HighlightUsagesKt
+- *sf:getUsageRanges(com.intellij.psi.PsiFile,com.intellij.model.Symbol):com.intellij.codeInsight.highlighting.UsageRanges
+*f:com.intellij.codeInsight.highlighting.UsageRanges
+- <init>(java.util.Collection,java.util.Collection,java.util.Collection,java.util.Collection):V
+- f:component1():java.util.Collection
+- f:component2():java.util.Collection
+- f:component3():java.util.Collection
+- f:component4():java.util.Collection
+- f:copy(java.util.Collection,java.util.Collection,java.util.Collection,java.util.Collection):com.intellij.codeInsight.highlighting.UsageRanges
+- bs:copy$default(com.intellij.codeInsight.highlighting.UsageRanges,java.util.Collection,java.util.Collection,java.util.Collection,java.util.Collection,I,java.lang.Object):com.intellij.codeInsight.highlighting.UsageRanges
+- equals(java.lang.Object):Z
+- f:getReadDeclarationRanges():java.util.Collection
+- f:getReadRanges():java.util.Collection
+- f:getWriteDeclarationRanges():java.util.Collection
+- f:getWriteRanges():java.util.Collection
+- hashCode():I
 *f:com.intellij.codeInsight.hints.BlockInlayRenderer
 - com.intellij.codeInsight.hints.LinearOrderInlayRenderer
 - <init>(com.intellij.codeInsight.hints.presentation.PresentationFactory,java.util.Collection):V
@@ -665,8 +681,15 @@ f:com.intellij.ide.actions.searcheverywhere.SearchEverywhereUI
 - s:commitModel(com.intellij.openapi.module.Module,com.intellij.openapi.roots.ModifiableRootModel):V
 - s:findContentEntry(com.intellij.openapi.roots.ModuleRootModel,com.intellij.openapi.vfs.VirtualFile):com.intellij.openapi.roots.ContentEntry
 - s:modifyRoots(com.intellij.openapi.module.Module,com.intellij.openapi.vfs.VirtualFile[],java.util.function.BiConsumer):V
+*:com.intellij.ide.projectView.impl.BackendProjectViewFileTransfer
+- *sf:Companion:com.intellij.ide.projectView.impl.BackendProjectViewFileTransfer$Companion
+- a:copyFromClient(java.util.List,com.intellij.openapi.vfs.VirtualFile,com.intellij.openapi.project.Project):V
+- a:sendToClient(java.util.List,com.intellij.openapi.project.Project,kotlin.coroutines.Continuation):java.lang.Object
+*f:com.intellij.ide.projectView.impl.BackendProjectViewFileTransfer$Companion
+- f:getInstanceOrNull():com.intellij.ide.projectView.impl.BackendProjectViewFileTransfer
 com.intellij.ide.projectView.impl.ProjectViewListener
 - *:paneUpdateScheduled(com.intellij.ide.projectView.impl.AbstractProjectViewPane):V
+*:com.intellij.ide.projectView.impl.ProjectViewTransferableFile
 *:com.intellij.ide.projectView.impl.nodes.ExternalLibrariesWorkspaceModelNodesProvider
 - sf:EP:com.intellij.openapi.extensions.ExtensionPointName
 - a:createNode(com.intellij.platform.workspace.storage.WorkspaceEntity,com.intellij.openapi.project.Project,com.intellij.ide.projectView.ViewSettings):com.intellij.ide.util.treeView.AbstractTreeNode
@@ -713,6 +736,9 @@ com.intellij.ide.projectView.impl.ProjectViewListener
 *f:com.intellij.microservices.utils.UsagesNavigationGutterIconBuilder$Companion
 - f:create(javax.swing.Icon,com.intellij.util.NotNullFunction):com.intellij.microservices.utils.UsagesNavigationGutterIconBuilder
 - f:create(javax.swing.Icon,com.intellij.util.NotNullFunction,com.intellij.util.NotNullFunction):com.intellij.microservices.utils.UsagesNavigationGutterIconBuilder
+*f:com.intellij.model.psi.impl.TargetsKt
+- *sf:targetDeclarationAndReferenceSymbols(com.intellij.psi.PsiFile,I):kotlin.Pair
+- *sf:targetSymbols(com.intellij.psi.PsiFile,I):java.util.Collection
 *:com.intellij.openapi.editor.actions.lists.ListSplitJoinContext
 - *sf:Companion:com.intellij.openapi.editor.actions.lists.ListSplitJoinContext$Companion
 - a:extractData(com.intellij.psi.PsiElement):com.intellij.openapi.editor.actions.lists.ListWithElements

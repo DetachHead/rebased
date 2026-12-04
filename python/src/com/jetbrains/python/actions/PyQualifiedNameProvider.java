@@ -53,14 +53,44 @@ public final class PyQualifiedNameProvider implements QualifiedNameProvider {
     if (!functions.isEmpty()) {
       return functions.get(0);
     }
-    return qualifiedNameToModule(fqn, project);
+    PyFile module = qualifiedNameToModule(fqn, project);
+    if (module != null) return module;
+    PsiElement moduleAttribute = qualifiedNameToModuleAttribute(fqn, project);
+    return moduleAttribute != null ? moduleAttribute : qualifiedNameToClassAttribute(fqn, project);
+  }
+
+  /**
+   * Resolves the qualified name of a class attribute, for example {@code mod.C.x}, to its target expression.
+   * A class attribute takes precedence over an instance attribute of the same name.
+   */
+  private static @Nullable PsiElement qualifiedNameToClassAttribute(@NotNull String fqn, @NotNull Project project) {
+    QualifiedName qualifiedName = QualifiedName.fromDottedString(fqn);
+    if (qualifiedName.getComponentCount() < 2) return null;
+    String name = qualifiedName.getLastComponent();
+    String className = qualifiedName.removeLastComponent().toString();
+    for (PyClass cls : PyClassNameIndex.findByQualifiedName(className, project, GlobalSearchScope.allScope(project))) {
+      PsiElement attribute = cls.findClassAttribute(name, false, null);
+      if (attribute == null) attribute = cls.findInstanceAttribute(name, false);
+      if (attribute != null) return attribute;
+    }
+    return null;
+  }
+
+  /**
+   * Resolves the qualified name of a module-level variable, for example {@code typing.Never}, to its target expression.
+   */
+  private static @Nullable PsiElement qualifiedNameToModuleAttribute(@NotNull String fqn, @NotNull Project project) {
+    QualifiedName qualifiedName = QualifiedName.fromDottedString(fqn);
+    if (qualifiedName.getComponentCount() < 2) return null;
+    PyFile module = qualifiedNameToModule(qualifiedName.removeLastComponent().toString(), project);
+    return module != null ? module.findTopLevelAttribute(qualifiedName.getLastComponent()) : null;
   }
 
   /**
    * Resolves a module/package qualified name (e.g. {@code collections}) to its file, turning a package
    * directory into its {@code __init__} file so navigation lands on the module rather than the directory.
    */
-  private static @Nullable PsiElement qualifiedNameToModule(@NotNull String fqn, @NotNull Project project) {
+  private static @Nullable PyFile qualifiedNameToModule(@NotNull String fqn, @NotNull Project project) {
     QualifiedName qualifiedName = QualifiedName.fromDottedString(fqn);
     for (Module module : ModuleManager.getInstance(project).getModules()) {
       PyQualifiedNameResolveContext context = PyResolveImportUtil.fromModule(module);

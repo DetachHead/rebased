@@ -8,11 +8,16 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.Key
 import com.intellij.ui.ClientProperty
-import com.intellij.util.ui.components.BorderLayoutPanel
-import kotlinx.coroutines.DisposableHandle
+import com.intellij.ui.JBColor
+import com.intellij.ui.WidthBasedLayout
 import org.jetbrains.annotations.ApiStatus
-import org.jetbrains.compose.swing.setContent
-import java.awt.BorderLayout
+import org.jetbrains.compose.swing.annotations.InternalSwingUiApi
+import org.jetbrains.compose.swing.core.SwingRecomposer
+import org.jetbrains.compose.swing.foundation.layout.ConstrainedPanel
+import org.jetbrains.compose.swing.foundation.layout.ConstrainedScope
+import org.jetbrains.compose.swing.foundation.layout.Constraints
+import org.jetbrains.compose.swing.foundation.layout.MeasurePolicy
+import org.jetbrains.compose.swing.foundation.layout.setContent
 import javax.swing.JComponent
 
 /**
@@ -37,6 +42,11 @@ import javax.swing.JComponent
  *
  * Must be called on the EDT, and [parentDisposable] must be disposed on the EDT.
  *
+ * The host is the root of the content's layout, as the root of an androidx Compose window is: each top-level
+ * composable is measured under the host's size and placed at its top-start corner, so layout modifiers such as
+ * `fillMaxWidth` or `width` apply at the top level. The host implements [WidthBasedLayout], so an IDE layout that
+ * asks for the height at a given width gets the content's height at that width.
+ *
  * This is the Swing-Compose analogue of the Jewel `JewelComposePanel`.
  *
  * @see org.jetbrains.jewel.bridge.JewelComposePanel
@@ -44,7 +54,7 @@ import javax.swing.JComponent
 @ApiStatus.Experimental
 public fun composeSwingPanel(
   parentDisposable: Disposable,
-  content: @Composable () -> Unit,
+  content: @Composable ConstrainedScope.() -> Unit,
 ): JComponent {
   val panel = ComposeSwingPanel()
   val handle = panel.setContent(content = content)
@@ -52,11 +62,45 @@ public fun composeSwingPanel(
   return panel
 }
 
+/**
+ * Sets [content] as [setContent] does, on a recomposer of this panel's own, so the content composes on this call and
+ * needs no window: a host whose size or components are read before it shows, such as a Settings page that settings
+ * search walks, or a popup that reads its size before it opens. Disposing the result ends the content and the
+ * recomposer.
+ */
+@OptIn(InternalSwingUiApi::class)
+internal fun ConstrainedPanel.setContentWithOwnRecomposer(content: @Composable ConstrainedScope.() -> Unit): Disposable {
+  val recomposer = SwingRecomposer.create(this)
+  val composition = try {
+    setContent(recomposer.compositionContext, content)
+  }
+  catch (e: Throwable) {
+    recomposer.dispose()
+    throw e
+  }
+  return Disposable {
+    composition.dispose()
+    recomposer.dispose()
+  }
+}
+
 @ApiStatus.Internal
-public class ComposeSwingPanel : BorderLayoutPanel() {
+public open class ComposeSwingPanel : ConstrainedPanel, WidthBasedLayout {
+  public constructor() : super()
+
+  /** A host whose top-level composables [measurePolicy] measures and places. */
+  internal constructor(measurePolicy: MeasurePolicy) : super(measurePolicy)
+
   init {
+    // The panel paints the panel background, as the JPanel the host replaces did.
+    isOpaque = true
+    background = JBColor.PanelBackground
     registerCreationStacktrace()
   }
+
+  override fun getPreferredWidth(): Int = maxIntrinsicWidth(Constraints.Infinity)
+
+  override fun getPreferredHeight(width: Int): Int = maxIntrinsicHeight(width)
 
   private fun registerCreationStacktrace() {
     if (ApplicationManager.getApplication()?.isInternal == true && UiInspectorUtil.isSaveStacktraces()) {

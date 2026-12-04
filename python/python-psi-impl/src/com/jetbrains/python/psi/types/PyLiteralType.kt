@@ -32,6 +32,7 @@ import com.jetbrains.python.psi.PyPrefixExpression
 import com.jetbrains.python.psi.PyReferenceExpression
 import com.jetbrains.python.psi.PySetCompExpression
 import com.jetbrains.python.psi.PySetLiteralExpression
+import com.jetbrains.python.psi.PyDoubleStarExpression
 import com.jetbrains.python.psi.PyStarExpression
 import com.jetbrains.python.psi.PyStringLiteralExpression
 import com.jetbrains.python.psi.PySubscriptionExpression
@@ -114,10 +115,13 @@ class PyLiteralType private constructor(
   override fun toString(): String = "PyLiteralType: $expressionText"
 
   override fun equals(other: Any?): Boolean {
-    return this === other || javaClass == other?.javaClass && pyClass == (other as PyLiteralType).pyClass && value == other.value
+    if (this === other) return true
+    if (javaClass != other?.javaClass) return false
+    other as PyLiteralType
+    return myIsDefinition == other.myIsDefinition && pyClass == other.pyClass && value == other.value
   }
 
-  override fun hashCode(): Int = 31 * pyClass.hashCode() + value.hashCode()
+  override fun hashCode(): Int = 31 * (31 * pyClass.hashCode() + value.hashCode()) + if (myIsDefinition) 1 else 0
 
   override fun <T> acceptTypeVisitor(visitor: PyTypeVisitor<T>): T? {
     if (visitor is PyTypeVisitorExt) {
@@ -219,6 +223,17 @@ class PyLiteralType private constructor(
       PyLiteralKind.FLOAT, PyLiteralKind.NONE -> null
     }
 
+    /**
+     * Builds a `Literal[b"..."]` type from the decoded [value]. The builtin cache of [anchor] gives the `bytes` class.
+     * Returns `null` when `bytes` does not resolve.
+     */
+    @ApiStatus.Internal
+    @JvmStatic
+    fun bytesLiteral(anchor: PsiElement, value: String): PyLiteralType? {
+      val bytesClass = PyBuiltinCache.getInstance(anchor).getObjectType(PyNames.TYPE_BYTES)?.pyClass
+      return bytesClass?.let { PyLiteralType(it, PyLiteralValue.StringValue(value, "b\"$value\"")) }
+    }
+
     @ApiStatus.Internal
     @JvmStatic
     fun upcastLiteralToClass(type: PyType?): PyType? {
@@ -288,6 +303,10 @@ class PyLiteralType private constructor(
           else if (candidate is PyClassType && !candidate.isDefinition && acceptsDictLiteral(candidate, dictLiteral)) {
             return candidate
           }
+        }
+        // Per-entry promotion would drop the `**` entries, so defer to regular inference, as for a starred tuple.
+        if (dictLiteral.children.any { it is PyDoubleStarExpression }) {
+          return context.getType(dictLiteral)
         }
         return promoteDictLiteralOrDictComprehension(expectedType, dictLiteral, dictLiteral.elements.asList())
       }
@@ -400,7 +419,7 @@ class PyLiteralType private constructor(
 
       if (expression is PyReferenceExpression || expression is PySubscriptionExpression) {
         val subLiteralType = Ref.deref(PyTypingTypeProvider.getType(expression, context, typeRepresentation))
-        if (subLiteralType.toStream().all { it is PyLiteralType }) return subLiteralType
+        if (subLiteralType.toStream().all { it is PyLiteralType || it.isNoneType }) return subLiteralType
       }
 
       return literalType(expression, context, true, typeRepresentation)

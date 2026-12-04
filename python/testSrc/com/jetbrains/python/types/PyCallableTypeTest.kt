@@ -38,7 +38,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
       dd = spam if random.randint != 42 else Eggs2()
       var = dd if random.randint != 42 else dd
       expr = var()
-      # │    ^^^^^ WARNING Member 'Eggs2' of '() -> Literal["D"] | Eggs2' is not callable
+      # │    ^^^^^ WARNING Member 'Eggs2' of '(def spam() -> Literal["D"]) | Eggs2' is not callable
       # └ TYPE Literal["D"] | Unknown
       """.trimIndent())
 
@@ -100,7 +100,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
       def func(x: int, /, s: str, *, k: bytes) -> None:
           pass
       expr = func
-      #└ TYPE (x: int, /, s: str, *, k: bytes) -> None
+      #└ TYPE def func(x: int, /, s: str, *, k: bytes) -> None
       """.trimIndent())
 
     @Test
@@ -212,7 +212,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
           return 'foo'
 
       print(foo + 3) # we know type at least
-      #     ^^^ WARNING Expected type 'int', got '() -> Literal["foo"]' instead
+      #     ^^^ WARNING Expected type 'int', got 'def foo() -> Literal["foo"]' instead
       """.trimIndent())
 
     @Test
@@ -284,6 +284,170 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
           pass
 
       C().method(foo)
+      """.trimIndent())
+  }
+
+  /**
+   * A callable renders as `(...) -> R`, so it gets parentheses as a member of a `|` union or a `&` intersection.
+   * Without them, `((int) -> str) | None` and `(int) -> str | None` render the same.
+   */
+  @Nested
+  inner class CallableTypeRendering {
+    @Test
+    @TestFor(issues = ["PY-65518"])
+    fun `optional callable renders apart from callable returning optional`() = test("""
+      from typing import Callable
+
+      def f(optional_callable: Callable[[int], str] | None, callable_returning_optional: Callable[[int], str | None]):
+          expr1 = optional_callable
+      #   └ TYPE ((int) -> str) | None
+          expr2 = callable_returning_optional
+      #   └ TYPE (int) -> str | None
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-65518"])
+    fun `callable in union with class is parenthesized`() = test("""
+      from typing import Callable
+
+      def f(x: Callable[[int], str] | int):
+          expr = x
+      #   └ TYPE ((int) -> str) | int
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-65518"])
+    fun `callable in union with literals is parenthesized`() = test("""
+      from typing import Callable, Literal
+
+      def f(x: Callable[[], int] | Literal[1, 2]):
+          expr = x
+      #   └ TYPE Literal[1, 2] | (() -> int)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-65518"])
+    fun `callable in union with Unknown is parenthesized`() = test("""
+      from typing import Callable
+
+      def f(x: Callable[[int], str], y, flag: bool):
+          expr = x if flag else y
+      #   └ TYPE ((int) -> str) | Unknown
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-65518"])
+    fun `callable in intersection is parenthesized`() = test("""
+      from typing import Callable
+
+      class A: ...
+
+      def f(x: Callable[[], int] & A):
+          expr = x
+      #   └ TYPE (() -> int) & A
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-65518"])
+    fun `callable class instance and class object in union are not parenthesized`() = test("""
+      from typing import Callable
+
+      class C:
+          def __call__(self) -> int: ...
+
+      def f(x: C | type[C] | Callable[[], int]):
+          expr = x
+      #   └ TYPE C | type[C] | (() -> int)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-65518"])
+    @TestCaseOptions(languageLevel = LanguageLevel.PYTHON39)
+    fun `callable in Union and Optional syntax is not parenthesized`() = test("""
+      from typing import Callable, Optional, Union
+
+      def f(x: Optional[Callable[[int], str]], y: Union[Callable[[int], str], int]):
+          expr1 = x
+      #   └ TYPE Optional[(int) -> str]
+          expr2 = y
+      #   └ TYPE Union[(int) -> str, int]
+      """.trimIndent())
+  }
+
+  /**
+   * A function renders with its name: `def f(x: int) -> None`.
+   * A lambda has no name, so it keeps the `(...) -> R` form.
+   * A parameter with a default value renders as `x: int = ...`.
+   */
+  @Nested
+  inner class FunctionTypeRendering {
+    @Test
+    @TestFor(issues = ["PY-88620"])
+    fun `function renders with its name`() = test("""
+      def f(): ...
+
+      expr = f
+      #└ TYPE def f() -> None
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-88620"])
+    fun `bound method renders without its name`() = test("""
+      class C:
+          def m(self, x: int) -> str: ...
+
+      expr = C().m
+      #└ TYPE (x: int) -> str FIXME def m(x: int) -> str
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-88620"])
+    fun `lambda renders without a name`() = test("""
+      expr = lambda x: int(x)
+      #└ TYPE (x: Unknown) -> int
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-89078"])
+    fun `default values render as ellipsis`() = test("""
+      def f(a: int = 1, b: str = "s", c: None = None, d: tuple[int, ...] = ()): ...
+
+      expr = f
+      #└ TYPE def f(a: int = ..., b: str = ..., c: None = ..., d: tuple[int, ...] = ...) -> None
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-89078"])
+    fun `default value of a lambda parameter renders as ellipsis`() = test("""
+      expr = lambda a=1: None
+      #└ TYPE (a: Unknown = ...) -> None
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-89078"])
+    fun `default value of a bound method renders as ellipsis`() = test("""
+      class C:
+          def m(self, a: int = 1) -> None: ...
+
+      expr = C().m
+      #└ TYPE (a: int = ...) -> None
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-89078"])
+    fun `default value of an SDK function renders without parsing its stub`() = test("""
+      expr = input
+      #└ TYPE def input(prompt: object = ..., /) -> str
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-88620", "PY-65518"])
+    fun `functions in union render with their names and parentheses`() = test("""
+      def f() -> int: ...
+      def g() -> str: ...
+
+      expr = f or g
+      #└ TYPE (def f() -> int) | (def g() -> str)
       """.trimIndent())
   }
 
@@ -385,7 +549,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
 
       def test():
           for item in func(f, []):
-      #                    └ WARNING Expected type '(Unknown) -> str', got '(x: Unknown) -> int' instead
+      #                    └ WARNING Expected type '(Unknown) -> str', got 'def f(x: Unknown) -> int' instead
               pass
 
           for item in func(int, []):
@@ -431,6 +595,164 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
       # │    │    └ WARNING Unexpected argument
       # │    ^^^ WARNING Expected type 'int', got 'Literal["b"]' instead
       # ^^^ WARNING Expected type 'int', got 'Literal["a"]' instead
+      """)
+  }
+
+  @Nested
+  inner class ArgumentsAfterSpreadOfUnknownLength {
+    @Test
+    @TestFor(issues = ["PY-94140"])
+    fun `argument after a spread of unknown length matches the last parameter`() = test("""
+      def f(a: int, b: int, c: str): ...
+      def xs() -> list[int]: ...
+
+      f(*xs(), 1)
+      #        └ WARNING Expected type 'str', got 'Literal[1]' instead
+      f(*xs(), "s")
+      f(0, *xs(), 1)
+      #           └ WARNING Expected type 'str', got 'Literal[1]' instead
+      """)
+
+    @Test
+    @TestFor(issues = ["PY-94140"])
+    fun `default value makes the position of a trailing argument uncertain`() = test("""
+      def f(a: int, b: int, c: str = ""): ...
+      def xs() -> list[int]: ...
+
+      f(*xs(), 1)
+      """)
+
+    @Test
+    @TestFor(issues = ["PY-94140"])
+    fun `args parameter makes the position of a trailing argument uncertain`() = test("""
+      def f(a: str, *args: int): ...
+      def xs() -> list[str]: ...
+
+      f(*xs(), 1)
+      f(*xs(), "s")
+      """)
+
+    @Test
+    @TestFor(issues = ["PY-94140"])
+    fun `keyword argument ends the positional parameters`() = test("""
+      def f(a: int, b: str, c: int): ...
+      def xs() -> list[int]: ...
+
+      f(*xs(), 1, c=0)
+      #        └ WARNING Expected type 'str', got 'Literal[1]' instead
+      f(*xs(), "s", c=0)
+      """)
+
+    @Test
+    @TestFor(issues = ["PY-94140"])
+    fun `keyword argument for a positional-only parameter does not end the positional parameters`() = test("""
+      def f(a: int, b: str, /, **kwargs: int): ...
+      def xs() -> list[int]: ...
+
+      f(*xs(), 1, b=0)
+      #        └ WARNING Expected type 'str', got 'Literal[1]' instead
+      f(*xs(), "s", b=0)
+      """)
+
+    @Test
+    @TestFor(issues = ["PY-94140"])
+    fun `arguments between two spreads of unknown length match no parameter`() = test("""
+      def f(a: int, b: int, c: str): ...
+      def xs() -> list[int]: ...
+
+      f(*xs(), 1, *xs(), "s")
+      f(*xs(), "s", *xs(), 1)
+      #                    └ WARNING Expected type 'str', got 'Literal[1]' instead
+      """)
+
+    @Test
+    @TestFor(issues = ["PY-94140"])
+    fun `spread of a fixed length after a spread of unknown length matches the last parameters`() = test("""
+      def f(a: int, b: int, c: str): ...
+      def xs() -> list[int]: ...
+
+      f(*xs(), *(1, "s"))
+      f(*xs(), *("s", 1))
+      #          │    └ WARNING Expected type 'str', got 'Literal[1]' instead
+      #          ^^^ WARNING Expected type 'int', got 'Literal["s"]' instead
+
+      pair: tuple[int, int] = (1, 2)
+      f(*xs(), *pair, "s")
+      f(*xs(), *pair, 1)
+      #               └ WARNING Expected type 'str', got 'Literal[1]' instead
+      """)
+
+    @Test
+    @TestFor(issues = ["PY-94140"])
+    fun `spread that gets no parameter is not reported because it can be empty`() = test("""
+      def f(a: int, b: str): ...
+      def xs() -> list[int]: ...
+
+      f(*xs(), 1, "s")
+      f(*xs(), 1, 2)
+      #           └ WARNING Expected type 'str', got 'Literal[2]' instead
+      """)
+
+    @Test
+    @TestFor(issues = ["PY-94140"])
+    fun `keyword spread makes the position of a trailing argument uncertain`() = test("""
+      def f(a: int, b: int, c: str): ...
+      def xs() -> list[int]: ...
+      def kw() -> dict[str, str]: ...
+
+      f(*xs(), 1, **kw())
+      """)
+
+    @Test
+    @TestFor(issues = ["PY-94140"])
+    fun `legacy positional-only name after a regular parameter can be a keyword argument`() = test("""
+      def f(a: int, __b: str, c: str): ...
+      #             ^^^^^^^^ WARNING Positional-only parameter follows parameter that is not positional-only
+      def xs() -> list[int]: ...
+
+      f(*xs(), 1, __b="x", c="y")
+      """)
+
+    @Test
+    @TestFor(issues = ["PY-94140"])
+    fun `surplus argument after a spread of unknown length is reported`() = test("""
+      def f(a: int, b: int, c: int): ...
+      def xs() -> list[int]: ...
+
+      f(*xs(), 1, 2, 3, 4)
+      #                 └ WARNING Unexpected argument
+      f(*xs(), 1, c=3)
+      f(*xs(), 1, 2, c=3)
+      f(*xs(), 1, 2, 3, c=4)
+      #              └ WARNING Unexpected argument
+      """)
+
+    @Test
+    @TestFor(issues = ["PY-94140"])
+    fun `overload is selected by the arguments after a spread of unknown length`() = test("""
+      from typing import Any, overload
+
+      @overload
+      def g(a: str, b: str) -> str: ...
+      @overload
+      def g(a: int, b: int) -> int: ...
+      def g(a: int | str, b: int | str) -> int | str: ...
+
+      def xs() -> list[Any]: ...
+
+      expr = g(*xs(), 1)
+      #└ TYPE int
+      """)
+
+    @Test
+    @TestFor(issues = ["PY-94140"])
+    fun `method call matches the argument after a spread of unknown length`() = test("""
+      class C:
+          def m(self, a: int, b: str): ...
+      def xs() -> list[int]: ...
+
+      C().m(*xs(), 1)
+      #            └ WARNING Expected type 'str', got 'Literal[1]' instead
       """)
   }
 
@@ -712,7 +1034,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
 
       def foo(a: A[str]):
           f = a.f
-      #   └ TYPE () -> int
+      #   └ TYPE def f() -> int
           expr = f()
       #   └ TYPE int
       """.trimIndent())
@@ -750,7 +1072,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
 
       a = A[str]()
       func = a.f
-      #└ TYPE (*args: A[str]) -> int
+      #└ TYPE def f(*args: A[str]) -> int
       expr = a.f()
       #└ TYPE int
       """.trimIndent())
@@ -776,7 +1098,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
 
       def foo[T: (Box[int], Box[str])](x: T):
           get = x.get
-      #   └ TYPE () -> int | () -> str
+      #   └ TYPE (() -> int) | (() -> str)
           expr = get()
       #   └ TYPE int | str
       """.trimIndent())
@@ -909,23 +1231,23 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
       """.trimIndent())
 
     @Test
-    @TestFor(classes = [PyFunctionTypeImpl::class])
+    @TestFor(issues = ["PY-92646"], classes = [PyFunctionTypeImpl::class])
     fun `bound method has __self__`() = test("""
       class Cls:
           def meth(self) -> int: return 1
 
       res = Cls().meth.__self__
-      #                ^^^^^^^^ WARNING Cannot find reference '__self__' in '() -> int' FIXME
+      # └ TYPE Cls
       """.trimIndent())
 
     @Test
-    @TestFor(classes = [PyFunctionTypeImpl::class])
+    @TestFor(issues = ["PY-92646"], classes = [PyFunctionTypeImpl::class])
     fun `bound method has __func__`() = test("""
       class Cls:
           def meth(self) -> int: return 1
 
       res = Cls().meth.__func__
-      #                ^^^^^^^^ WARNING Cannot find reference '__func__' in '() -> int' FIXME
+      # └ TYPE (...) -> Any
       """.trimIndent())
 
     @Test
@@ -936,6 +1258,66 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
 
       res = Cls().meth.__name__
       # └ TYPE str
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-92646"])
+    fun `bound method of a variable has __self__ and __func__`() = test("""
+      class Cls:
+          def meth(self) -> int: return 1
+
+      def f(c: Cls):
+          m = c.meth
+          s = m.__self__
+      #   └ TYPE Cls
+          fn = m.__func__
+      #   └ TYPE (...) -> Any
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-92646"])
+    fun `class method is bound to its class`() = test("""
+      class Cls:
+          @classmethod
+          def meth(cls) -> int: return 1
+
+      via_class = Cls.meth.__self__
+      # └ TYPE type[Cls]
+      func = Cls.meth.__func__
+      # └ TYPE (...) -> Any
+      via_instance = Cls().meth.__self__
+      # └ TYPE type[Cls]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-92646"])
+    fun `function stored on an instance of another class is not bound`() = test("""
+      class Other:
+          def meth(self) -> int: return 1
+
+      class Holder:
+          def __init__(self) -> None:
+              self.plain = Other.meth
+
+      Holder().plain.__self__
+      #              ^^^^^^^^ WARNING Cannot find reference '__self__' in '(self: Other) -> int'
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-92646"])
+    fun `function accessed through its class and static method have no __self__`() = test("""
+      class Cls:
+          def meth(self) -> int: return 1
+
+          @staticmethod
+          def static() -> int: return 1
+
+      Cls.meth.__self__
+      #        ^^^^^^^^ WARNING Cannot find reference '__self__' in '(self: Cls) -> int'
+      Cls.static.__self__
+      #          ^^^^^^^^ WARNING Cannot find reference '__self__' in '() -> int'
+      Cls().static.__self__
+      #            ^^^^^^^^ WARNING Cannot find reference '__self__' in '() -> int'
       """.trimIndent())
   }
 
@@ -1393,7 +1775,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
           ...
 
       expr = func
-      #└ TYPE (c: (**P) -> int, *args: **P, **kwargs: **P) -> None
+      #└ TYPE def func(c: (**P) -> int, *args: **P, **kwargs: **P) -> None
       """.trimIndent())
 
     @Test
@@ -1410,7 +1792,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
           ...
 
       expr = func
-      #└ TYPE (c: (**P) -> int, *args: **P, **kwargs: **P) -> None
+      #└ TYPE def func(c: (**P) -> int, *args: **P, **kwargs: **P) -> None
       """.trimIndent())
 
     @Test
@@ -1424,7 +1806,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
           ...
 
       expr = func
-      #└ TYPE (c: (**P) -> int, *args: **P, **kwargs: **P) -> None
+      #└ TYPE def func(c: (**P) -> int, *args: **P, **kwargs: **P) -> None
       """.trimIndent())
 
     @Test
@@ -1432,7 +1814,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
       from mod import func
 
       expr = func
-      #└ TYPE (c: (**P) -> int, *args: **P, **kwargs: **P) -> None
+      #└ TYPE def func(c: (**P) -> int, *args: **P, **kwargs: **P) -> None
       """.trimIndent(),
       "mod.py" to """
         from typing import Callable, ParamSpec
@@ -2062,6 +2444,76 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
       c: Callable[[...], int]
       #            ^^^ ERROR '...' is not allowed in a parameter list
       """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-88038"])
+    fun `call with arguments forwarded to ParamSpec args and kwargs`() = test("""
+      from typing import Callable
+
+      def add[**P, T](cls: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T: ...
+
+      class User:
+          def __init__(self, name: str, age: int): ...
+
+      def greet(greeting: str, *, loud: bool = False) -> str: ...
+
+      expr = add(User, "Alice", age=30)
+      #└ TYPE User
+
+      expr = add(greet, "Hello", loud=True)
+      #└ TYPE str
+
+      add(User, 1, 2)
+      #         └ WARNING Expected type 'str', got 'Literal[1]' instead
+
+      add(User, name=1, age=2)
+      #         ^^^^^^ WARNING Expected type 'str', got 'Literal[1]' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-88038"])
+    fun `call with arguments forwarded to a Concatenate`() = test("""
+      from typing import Callable, Concatenate
+
+      def call_with_int[**P, T](f: Callable[Concatenate[int, P], T], *args: P.args, **kwargs: P.kwargs) -> T: ...
+
+      def describe(count: int, label: str) -> str: ...
+
+      expr = call_with_int(describe, "apples")
+      #└ TYPE str
+
+      call_with_int(describe, 1)
+      #                       └ WARNING Expected type 'str', got 'Literal[1]' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-88038"])
+    fun `overload chosen by the arguments forwarded to ParamSpec args and kwargs`() = test("""
+      from typing import Callable, Concatenate, overload
+
+      @overload
+      def run[**P](f: Callable[Concatenate[int, P], None], *args: P.args, **kwargs: P.kwargs) -> int: ...
+      @overload
+      def run(f: Callable[..., None], *args: object, **kwargs: object) -> int | str: ...
+      def run(f, *args, **kwargs): ...
+
+      def handle(count: int, label: str = "") -> None: ...
+
+      expr = run(handle, "apples")
+      #└ TYPE int
+
+      expr = run(handle, label="apples")
+      #└ TYPE int
+
+      expr = run(handle, 1)
+      #└ TYPE int | str
+
+      expr = run(handle, "apples", "pears")
+      #└ TYPE int | str
+
+      expr = run(handle, title="apples")
+      #└ TYPE int | str
+      """.trimIndent())
   }
 
   @Nested
@@ -2179,7 +2631,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
       def wrapper(func: PAlias) -> None:
           pass
       expr = wrapper
-      #└ TYPE (func: (str, int) -> str) -> None
+      #└ TYPE def wrapper(func: (str, int) -> str) -> None
       """.trimIndent())
 
     @Test
@@ -2190,7 +2642,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
       def wrapper(func: PAlias[bool, [str, str]]) -> None:
           pass
       expr = wrapper
-      #└ TYPE (func: (str, str) -> bool) -> None
+      #└ TYPE def wrapper(func: (str, str) -> bool) -> None
       """.trimIndent())
 
     @Test
@@ -2236,7 +2688,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
               self.x = x
               ...
       expr = ClassA().x
-      #└ TYPE (int, str, str) -> None | None
+      #└ TYPE ((int, str, str) -> None) | None
       """.trimIndent())
 
     @Test
@@ -2453,12 +2905,12 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
           callback(1, 'abc', 2)
 
 
-      foo(too_few_arguments__correct_types) # WARNING Expected type '(int, str, int) -> bool', got '(a: int, b: str) -> bool' instead
-      foo(too_few_arguments__wrong_types) # WARNING Expected type '(int, str, int) -> bool', got '(a: int, b: int) -> bool' instead
+      foo(too_few_arguments__correct_types) # WARNING Expected type '(int, str, int) -> bool', got 'def too_few_arguments__correct_types(a: int, b: str) -> bool' instead
+      foo(too_few_arguments__wrong_types) # WARNING Expected type '(int, str, int) -> bool', got 'def too_few_arguments__wrong_types(a: int, b: int) -> bool' instead
       foo(matching_number_arguments__correct_types)
-      foo(matching_number_arguments__wrong_types) # WARNING Expected type '(int, str, int) -> bool', got '(a: int, b: str, c: str) -> bool' instead
-      foo(too_many_arguments__correct_types) # WARNING Expected type '(int, str, int) -> bool', got '(a: int, b: str, c: int, d: str) -> bool' instead
-      foo(too_many_arguments__wrong_types) # WARNING Expected type '(int, str, int) -> bool', got '(a: int, b: str, c: str, d: str) -> bool' instead
+      foo(matching_number_arguments__wrong_types) # WARNING Expected type '(int, str, int) -> bool', got 'def matching_number_arguments__wrong_types(a: int, b: str, c: str) -> bool' instead
+      foo(too_many_arguments__correct_types) # WARNING Expected type '(int, str, int) -> bool', got 'def too_many_arguments__correct_types(a: int, b: str, c: int, d: str) -> bool' instead
+      foo(too_many_arguments__wrong_types) # WARNING Expected type '(int, str, int) -> bool', got 'def too_many_arguments__wrong_types(a: int, b: str, c: str, d: str) -> bool' instead
       """.trimIndent())
 
     @Test
@@ -2472,7 +2924,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
       def is_str(x: Any) -> TypeIs[str]:
          ...
 
-      foo(is_str) # WARNING Expected type '(Any) -> TypeIs[int]', got '(x: Any) -> TypeIs[str]' instead
+      foo(is_str) # WARNING Expected type '(Any) -> TypeIs[int]', got 'def is_str(x: Any) -> TypeIs[str]' instead
       """.trimIndent())
 
     @Test
@@ -2506,7 +2958,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
       def is_str(x: Any) -> TypeIs[B]:
          ...
 
-      foo(is_str) # WARNING Expected type '(Any) -> TypeIs[D]', got '(x: Any) -> TypeIs[B]' instead
+      foo(is_str) # WARNING Expected type '(Any) -> TypeIs[D]', got 'def is_str(x: Any) -> TypeIs[B]' instead
       """.trimIndent())
 
     @Test
@@ -2525,7 +2977,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
 
       def is_str(x: Any) -> TypeIs[D]:
          ...
-      foo(is_str) # WARNING Expected type '(Any) -> TypeIs[B]', got '(x: Any) -> TypeIs[D]' instead
+      foo(is_str) # WARNING Expected type '(Any) -> TypeIs[B]', got 'def is_str(x: Any) -> TypeIs[D]' instead
       """.trimIndent())
 
     @Test
@@ -2545,8 +2997,8 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
           return isinstance(val, int)
 
       takes_typeguard(is_int_typeguard)
-      takes_typeguard(is_int_typeis) # WARNING Expected type '(object) -> TypeGuard[int]', got '(val: object) -> TypeIs[int]' instead
-      takes_typeis(is_int_typeguard) # WARNING Expected type '(object) -> TypeIs[int]', got '(val: object) -> TypeGuard[int]' instead
+      takes_typeguard(is_int_typeis) # WARNING Expected type '(object) -> TypeGuard[int]', got 'def is_int_typeis(val: object) -> TypeIs[int]' instead
+      takes_typeis(is_int_typeguard) # WARNING Expected type '(object) -> TypeIs[int]', got 'def is_int_typeguard(val: object) -> TypeGuard[int]' instead
       takes_typeis(is_int_typeis)
       """.trimIndent())
 
@@ -2565,7 +3017,51 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
       def is_bool(x: object) -> TypeIs[bool]:
           return isinstance(x, bool)
 
-      takes_narrower(42, is_bool) # WARNING Expected type '(object) -> TypeIs[int]', got '(x: object) -> TypeIs[bool]' instead
+      takes_narrower(42, is_bool) # WARNING Expected type '(object) -> TypeIs[int]', got 'def is_bool(x: object) -> TypeIs[bool]' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-89124"])
+    fun `type parameter is solved from the narrowed type of a callable argument`() = test("""
+      from typing import Any, Callable, TypeGuard, TypeIs
+
+      class Order: ...
+      class PaidOrder(Order): ...
+
+      def is_paid(order: Order) -> TypeIs[PaidOrder]: ...
+      def is_paid_guard(order: Order) -> TypeGuard[PaidOrder]: ...
+
+      def narrow[U](value: object, guard: Callable[[Any], TypeIs[U]]) -> U: ...
+      def narrow_guard[U](value: object, guard: Callable[[Any], TypeGuard[U]]) -> U: ...
+
+      expr = narrow(Order(), is_paid)
+      # └ TYPE PaidOrder
+      expr = narrow_guard(Order(), is_paid_guard)
+      # └ TYPE PaidOrder
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-89124"])
+    fun `function that returns bool is not assignable to a narrowing callable`() = test("""
+      from typing import Callable, TypeGuard, TypeIs
+
+      def takes_typeis(f: Callable[[object], TypeIs[int]]) -> None: ...
+      def takes_typeguard(f: Callable[[object], TypeGuard[int]]) -> None: ...
+
+      def plain(x: object) -> bool: ...
+      def is_int(x: object) -> TypeIs[int]: ...
+
+      takes_typeis(plain) # WARNING Expected type '(object) -> TypeIs[int]', got 'def plain(x: object) -> bool' instead
+      takes_typeguard(plain) # WARNING Expected type '(object) -> TypeGuard[int]', got 'def plain(x: object) -> bool' instead
+      takes_typeis(lambda x: True) # WARNING Expected type '(object) -> TypeIs[int]', got '(x: object) -> Literal[True]' instead
+      takes_typeis(lambda x: not is_int(x)) # WARNING Expected type '(object) -> TypeIs[int]', got '(x: object) -> bool' instead
+      takes_typeis(lambda x: isinstance(x, str)) # WARNING Expected type '(object) -> TypeIs[int]', got '(x: object) -> bool' instead
+      takes_typeis(lambda x: isinstance(x, int)) # WARNING Expected type '(object) -> TypeIs[int]', got '(x: object) -> bool' instead
+      takes_typeguard(lambda x: isinstance(x, str)) # WARNING Expected type '(object) -> TypeGuard[int]', got '(x: object) -> bool' instead
+      takes_typeguard(lambda x: isinstance(x, int)) # WARNING Expected type '(object) -> TypeGuard[int]', got '(x: object) -> bool' instead
+      takes_typeis(is_int)
+      takes_typeis(lambda x: is_int(x))
+      f: Callable[[object], bool] = is_int
       """.trimIndent())
 
     @Test
@@ -2766,7 +3262,6 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
 
       type TypeAliasWithP[**P] = Callable[P, None]
       #                          ^^^^^^^^ ERROR Unresolved reference 'Callable'
-      #                          ^^^^^^^^^^^^^^^^^ WARNING Invalid type annotation
 
       def func[**P](proto: ProtocolWithP[P], ta: TypeAliasWithP[P]):
         # These two types are equivalent
@@ -2858,9 +3353,9 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
       call = single_int
       call = int_bool
       call = single_str
-      #      ^^^^^^^^^^ WARNING Expected type '(Concatenate(int, ...)) -> str', got '(x: str) -> str' instead
+      #      ^^^^^^^^^^ WARNING Expected type '(Concatenate(int, ...)) -> str', got 'def single_str(x: str) -> str' instead
       call = empty
-      #      ^^^^^ WARNING Expected type '(Concatenate(int, ...)) -> str', got '() -> str' instead
+      #      ^^^^^ WARNING Expected type '(Concatenate(int, ...)) -> str', got 'def empty() -> str' instead
       """.trimIndent())
 
     @TestFor(issues = ["PY-89912"])
@@ -2882,7 +3377,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
 
       shape = Shape()
       shape.apply(accept_circle)
-      #           ^^^^^^^^^^^^^ WARNING Expected type '(Shape) -> None', got '(c: Circle) -> None' instead
+      #           ^^^^^^^^^^^^^ WARNING Expected type '(Shape) -> None', got 'def accept_circle(c: Circle) -> None' instead
       """.trimIndent())
 
     @Test
@@ -2947,7 +3442,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
           pass
 
       func(accepts_str)
-      #    ^^^^^^^^^^^ WARNING Expected type '(T ≤: int) -> None', got '(x: str) -> None' instead
+      #    ^^^^^^^^^^^ WARNING Expected type '(T ≤: int) -> None', got 'def accepts_str(x: str) -> None' instead
       """.trimIndent())
 
     @Test
@@ -2988,7 +3483,7 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
           pass
 
       func(returns_str)
-      #    ^^^^^^^^^^^ WARNING Expected type '() -> T ≤: int', got '() -> str' instead
+      #    ^^^^^^^^^^^ WARNING Expected type '() -> T ≤: int', got 'def returns_str() -> str' instead
       """.trimIndent())
 
     @Test
@@ -3004,11 +3499,11 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
           pass
 
       func(accepts_anything)
-      #    ^^^^^^^^^^^^^^^^ WARNING Expected type '(T ≤: int | bool) -> None', got '(x: str) -> None' instead
+      #    ^^^^^^^^^^^^^^^^ WARNING Expected type '(T ≤: int | bool) -> None', got 'def accepts_anything(x: str) -> None' instead
       """.trimIndent())
 
     @Test
-    @TestFor(issues = ["PY-37876"])
+    @TestFor(issues = ["PY-37876", "PY-92229"])
     fun `generic parameter of expected callable mapped by other argument`() = test("""
       from typing import Callable, TypeVar
 
@@ -3020,10 +3515,8 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
       def accepts_anything(x: str) -> None:
           pass
 
-      # Bug: Expected error.
-      # `Callable[[str], None]` is assignable to `Callable[[int | str], None]`.
-      # Thus, substitution `T` -> `int | str` is considered valid.
       func(42, accepts_anything)
+      #        ^^^^^^^^^^^^^^^^ WARNING Expected type '(int) -> None' (matched generic type '(T) -> None'), got 'def accepts_anything(x: str) -> None' instead
       """.trimIndent())
 
     @Test
@@ -3653,12 +4146,274 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
 
       foo0: NamedParam = named_parameter
       foo1: NamedParam = named_parameter_wrong_type
-      #                  ^^^^^^^^^^^^^^^^^^^^^^^^^^ WARNING Expected type 'NamedParam', got '(arg: int) -> float | int' instead
+      #                  ^^^^^^^^^^^^^^^^^^^^^^^^^^ WARNING Expected type 'NamedParam', got 'def named_parameter_wrong_type(arg: int) -> float | int' instead
       foo2: StarParam = star_parameter
       foo3: StarParam = star_parameter_wrong_type
-      #                 ^^^^^^^^^^^^^^^^^^^^^^^^^ WARNING Expected type 'StarParam', got '(*args: int) -> float | int' instead
+      #                 ^^^^^^^^^^^^^^^^^^^^^^^^^ WARNING Expected type 'StarParam', got 'def star_parameter_wrong_type(*args: int) -> float | int' instead
       foo4: StarParam = named_parameter
-      #                 ^^^^^^^^^^^^^^^ WARNING Expected type 'StarParam', got '(arg: float | int) -> float | int' instead
+      #                 ^^^^^^^^^^^^^^^ WARNING Expected type 'StarParam', got 'def named_parameter(arg: float | int) -> float | int' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-90882"])
+    fun `function against callback protocol that overrides the call of its base protocol`() = test("""
+      from typing import Protocol
+
+      class Base(Protocol):
+          def __call__(self, arg: int) -> int: ...
+
+      class Derived(Base, Protocol):
+          def __call__(self, arg: int) -> int: ...
+
+      def f(arg: int) -> int: ...
+      def g(arg: str) -> int: ...
+
+      x: Derived = f
+      y: Derived = g
+      #            └ WARNING Expected type 'Derived', got 'def g(arg: str) -> int' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-90882"])
+    fun `function against protocol with call and a member of a distant base protocol`() = test("""
+      from typing import Protocol
+
+      class Named(Protocol):
+          name: str
+
+      class Base(Named, Protocol):
+          def __call__(self, arg: int) -> int: ...
+
+      class Derived(Base, Protocol):
+          def __call__(self, arg: int) -> int: ...
+
+      class Empty(Named, Protocol):
+          pass
+
+      class Callback(Empty, Protocol):
+          def __call__(self, arg: int) -> int: ...
+
+      def f(arg: int) -> int: ...
+
+      x: Derived = f
+      #            └ WARNING Expected type 'Derived', got 'def f(arg: int) -> int' instead
+      y: Callback = f
+      #             └ WARNING Expected type 'Callback', got 'def f(arg: int) -> int' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93247"])
+    fun `function against protocol with call and function attributes`() = test("""
+      from types import CodeType
+      from typing import Any, Protocol
+
+      class WithFunctionAttributes(Protocol):
+          __defaults__: tuple[Any, ...] | None
+          __doc__: str | None
+          __code__: CodeType
+          def __call__(self, arg: int) -> int: ...
+
+      class WithWrongAttributeType(Protocol):
+          __defaults__: int
+          def __call__(self, arg: int) -> int: ...
+
+      class WithOtherAttribute(Protocol):
+          __wrapped__: Any
+          def __call__(self, arg: int) -> int: ...
+
+      def f(arg: int) -> int: ...
+      def g(arg: str) -> int: ...
+
+      x: WithFunctionAttributes = f
+      y: WithFunctionAttributes = g
+      #                           └ WARNING Expected type 'WithFunctionAttributes', got 'def g(arg: str) -> int' instead
+      z: WithWrongAttributeType = f
+      #                           └ WARNING Expected type 'WithWrongAttributeType', got 'def f(arg: int) -> int' instead
+      w: WithOtherAttribute = f
+      #                       └ WARNING Expected type 'WithOtherAttribute', got 'def f(arg: int) -> int' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93247"])
+    fun `function against protocol that inherits call`() = test("""
+      from typing import Any, Protocol
+
+      class Base(Protocol):
+          def __call__(self, x: int) -> int: ...
+
+      class InheritedCall(Base, Protocol):
+          pass
+
+      class InheritedCallDefaults(Base, Protocol):
+          __defaults__: tuple[Any, ...] | None
+
+      class InheritedCallDefault(Base, Protocol):
+          def default(self) -> None: ...
+
+      def f(x: int) -> int: ...
+      def g(x: str) -> int: ...
+
+      a: InheritedCall = f
+      b: InheritedCallDefaults = f
+      c: InheritedCall = g
+      #                  └ WARNING Expected type 'InheritedCall', got 'def g(x: str) -> int' instead
+      d: InheritedCallDefault = f
+      #                         └ WARNING Expected type 'InheritedCallDefault', got 'def f(x: int) -> int' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93247"])
+    fun `function against protocol with call declared in a method`() = test("""
+      from typing import Protocol
+
+      class Outer:
+          def test_it(self) -> None:
+              class Named(Protocol):
+                  name: str
+                  def __call__(self) -> None: ...
+
+              def f() -> None: ...
+
+              x: Named = f
+      #                  └ WARNING Expected type 'Named', got 'def f() -> None' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93247"])
+    fun `function against protocol with call that assigns an attribute through self`() = test("""
+      from typing import Protocol
+
+      class Callback(Protocol):
+          def __call__(self, arg: int) -> None:
+              self.x = 1
+
+      def f(arg: int) -> None: ...
+
+      x: Callback = f
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93247"])
+    fun `overloaded function against protocol with call and another member`() = test("""
+      from typing import Protocol, overload
+
+      class WithDefault(Protocol):
+          def __call__(self, x: int) -> int: ...
+          def default(self) -> None: ...
+
+      class WithDefaults(Protocol):
+          __defaults__: tuple[int, ...] | None
+          def __call__(self, x: int) -> int: ...
+
+      @overload
+      def h(x: int) -> int: ...
+      @overload
+      def h(x: str) -> str: ...
+      def h(x: int | str) -> int | str:
+          return x
+
+      x: WithDefault = h
+      #                └ WARNING Expected type 'WithDefault', got 'Overload[def h(x: int) -> int, def h(x: str) -> str]' instead
+      y: WithDefaults = h
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-50405"])
+    fun `concatenate prefix parameter accepts the prefix type`() = test("""
+      from typing import Callable, Concatenate
+
+      def deco[**P](f: Callable[Concatenate[int, P], None]) -> Callable[P, None]: ...
+
+      def takes_object(x: object, y: str) -> None: ...
+      def takes_bool(x: bool, y: str) -> None: ...
+      def takes_str(x: str, y: str) -> None: ...
+
+      deco(takes_object)
+      deco(takes_bool) # WARNING Expected type '(Concatenate(int, **P)) -> None' (matched generic type '(Concatenate(int, **P)) -> None'), got 'def takes_bool(x: bool, y: str) -> None' instead
+      deco(takes_str) # WARNING Expected type '(Concatenate(int, **P)) -> None' (matched generic type '(Concatenate(int, **P)) -> None'), got 'def takes_str(x: str, y: str) -> None' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-50405"])
+    fun `concatenate prefix is positional only`() = test("""
+      from typing import Callable, Concatenate
+
+      def expects_int_first[**P](x: Callable[Concatenate[int, P], None]) -> None: ...
+
+      def keyword_only(*, x: int) -> None: ...
+      def keyword_container(**kwargs: int) -> None: ...
+      def positional_container(*args: int) -> None: ...
+      def positional_container_of_str(*args: str) -> None: ...
+      def positional_only(x: int, /) -> None: ...
+
+      expects_int_first(keyword_only) # WARNING Expected type '(Concatenate(int, **P)) -> None' (matched generic type '(Concatenate(int, **P)) -> None'), got 'def keyword_only(*, x: int) -> None' instead
+      expects_int_first(keyword_container) # WARNING Expected type '(Concatenate(int, **P)) -> None' (matched generic type '(Concatenate(int, **P)) -> None'), got 'def keyword_container(**kwargs: int) -> None' instead
+      expects_int_first(positional_container)
+      expects_int_first(positional_container_of_str) # WARNING Expected type '(Concatenate(int, **P)) -> None' (matched generic type '(Concatenate(int, **P)) -> None'), got 'def positional_container_of_str(*args: str) -> None' instead
+      expects_int_first(positional_only)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-50405"])
+    fun `concatenate prefix leaves the other parameters to the ParamSpec`() = test("""
+      from typing import Callable, Concatenate
+
+      def deco[**P](f: Callable[Concatenate[int, P], None]) -> Callable[P, None]: ...
+
+      def positional_only(x: int, y: str, /, z: bytes) -> None: ...
+      def positional_container(*args: int) -> None: ...
+      def keyword_after_positional_container(*args: int, k: str) -> None: ...
+      def unannotated(x, y): ...
+
+      def longer_prefix[**Q](g: Callable[Concatenate[int, str, Q], None]) -> None:
+          expr = deco(g)
+      #   └ TYPE (Concatenate(str, **Q)) -> None
+
+      expr = deco(positional_only)
+      #└ TYPE (y: str, /, z: bytes) -> None
+      expr = deco(positional_container)
+      #└ TYPE (*args: int) -> None
+      expr = deco(keyword_after_positional_container)
+      #└ TYPE (*args: int, k: str) -> None
+      expr = deco(unannotated)
+      #└ TYPE (y: Unknown) -> None
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-50405"])
+    fun `concatenate prefix against an unannotated self of a subclass method`() = test("""
+      from typing import Callable, Concatenate
+
+      class Base: ...
+
+      def deco[**P, R](f: Callable[Concatenate[Base, P], R]) -> Callable[Concatenate[Base, P], R]: ...
+
+      class Sub(Base):
+          @deco
+          def m(self, x: int) -> None: ...
+
+      expr = Sub.m
+      #└ TYPE (self: Sub, x: int) -> None
+      expr = Sub().m
+      #└ TYPE (x: int) -> None
+      deco(Sub.m) # WARNING Expected type '(Concatenate(Base, **P)) -> R' (matched generic type '(Concatenate(Base, **P)) -> R'), got '(self: Sub, x: int) -> None' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-50405"])
+    fun `concatenate prefix of an assigned callable`() = test("""
+      from typing import Callable, Concatenate
+
+      def f[**P](
+          shorter: Callable[Concatenate[int, P], None],
+          longer: Callable[Concatenate[int, str, P], None],
+          narrower: Callable[Concatenate[bool, P], None],
+          wider: Callable[Concatenate[object, P], None],
+      ) -> None:
+          a1: Callable[Concatenate[int, P], None] = longer # WARNING FIXME Expected type '(Concatenate(int, **P)) -> None', got '(Concatenate(int, str, **P)) -> None' instead
+          a2: Callable[Concatenate[int, P], None] = narrower # WARNING Expected type '(Concatenate(int, **P)) -> None', got '(Concatenate(bool, **P)) -> None' instead
+          a3: Callable[Concatenate[int, P], None] = wider
+          a4: Callable[Concatenate[int, str, P], None] = shorter # WARNING Expected type '(Concatenate(int, str, **P)) -> None', got '(Concatenate(int, **P)) -> None' instead
       """.trimIndent())
   }
 
@@ -3790,5 +4545,67 @@ class PyCallableTypeTest : PyCodeInsightTestCase() {
     
     _: Callable[[int], int] | None = lambda a: a
     #                                       └ TYPE int
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-94302"])
+  fun `lambda matches only the overload whose callable has its arity`() = test("""
+    from typing import Any, Callable, Literal, TypeVar, overload
+
+    _T = TypeVar("_T")
+
+    @overload
+    def factory(f: Callable[[Any], _T], takes_self: Literal[True]) -> _T: ...
+    @overload
+    def factory(f: Callable[[], _T], takes_self: Literal[False] = ...) -> _T: ...
+    def factory(f, takes_self=False): return f
+
+    expr1 = factory(lambda self: 1, takes_self=True)
+    # └ TYPE Literal[1]
+    expr2 = factory(lambda: "a")
+    # └ TYPE Literal["a"]
+    expr3 = factory(lambda self, extra=0: 1, takes_self=True)
+    # └ TYPE Literal[1]
+    expr4 = factory(lambda self, *args, **kwargs: 1, takes_self=True)
+    # └ TYPE Literal[1]
+    expr5 = factory(lambda self, extra=0: extra, takes_self=True)
+    # └ TYPE int
+    factory(lambda self, extra: 1, takes_self=True)
+    #      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ WARNING No overload of 'factory' matches the arguments. Argument types: ((self: Unknown, extra: Unknown) -> Literal[1], takes_self=Literal[True]). Expected one of: (f: (Any) -> _T, takes_self: Literal[True]), (f: () -> _T, takes_self: Literal[False])
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-90421"])
+  fun `lambda parameter type uses the generic receiver of a method call`() = test("""
+    from typing import Callable
+
+    class Box[T]:
+        _t: type[T]
+        def __init__(self, t: type[T]):
+            self._t = t
+        def apply(self, delegate: Callable[[T], object]) -> object:
+            return delegate(self._t())
+        def apply_on_self(self) -> None:
+            self.apply(lambda s: s)
+    #                         └ TYPE T
+
+    class Holder:
+        def __init__(self):
+            self.box = Box(int)
+
+    Box(int).apply(lambda a: a)
+    #                     └ TYPE int
+    box = Box(int)
+    # └ TYPE Box[int]
+    box.apply(lambda b: b)
+    #                └ TYPE int
+    hinted: Box[int] = Box(int)
+    hinted.apply(lambda c: c)
+    #                   └ TYPE int
+    Holder().box.apply(lambda d: d)
+    #                         └ TYPE int
+    holder = Holder()
+    holder.box.apply(lambda e: e)
+    #                       └ TYPE int
     """.trimIndent())
 }

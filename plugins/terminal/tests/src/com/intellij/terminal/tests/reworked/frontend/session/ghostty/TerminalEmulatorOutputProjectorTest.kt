@@ -4,6 +4,7 @@ package com.intellij.terminal.tests.reworked.frontend.session.ghostty
 import com.intellij.terminal.emulator.ScreenChange
 import com.intellij.terminal.emulator.TerminalCustomCommandListener
 import com.intellij.terminal.emulator.TerminalEmulator
+import com.intellij.terminal.emulator.TerminalGridGeometry
 import com.intellij.terminal.emulator.TerminalRow
 import com.intellij.terminal.emulator.TerminalSize
 import com.intellij.terminal.emulator.createTerminalEmulator
@@ -1070,14 +1071,15 @@ internal class TerminalEmulatorOutputProjectorTest {
       write(lines.joinToString("\r\n"))
       collectUpdate()
 
-      // Line 9 fills its last row exactly, so the cursor rests on that row's final cell with the wrap
-      // pending. Its column is therefore 19, one before the 20-character line end.
+      // Line 9 fills its last row exactly, so the cursor rests on that row's final cell with
+      // the wrap pending. The reflow leaves room after that cell, so the engine clears the
+      // pending wrap and moves the cursor to the line end, column 20.
       emulator.resize(TerminalSize(40, 4))
       val event = collectUpdate()
 
       assertThat(event.cursorLogicalLineIndex).isEqualTo(9L)
-      assertThat(event.cursorColumnIndex).isEqualTo(19)
-      assertThat(projector.computeCursor()).isEqualTo(9L to 19)
+      assertThat(event.cursorColumnIndex).isEqualTo(20)
+      assertThat(projector.computeCursor()).isEqualTo(9L to 20)
     }
 
   // ---------------------------------------------------------------------------
@@ -1446,7 +1448,7 @@ internal class TerminalEmulatorOutputProjectorTest {
     maxScrollbackBytes: Int = 1024 * 1024,
     body: Fixture.() -> Unit,
   ) {
-    val emulator = RowReadCounter(createTerminalEmulator(TerminalSize(columns, rows), maxScrollbackBytes))
+    val emulator = RowReadCounter(createTerminalEmulator(TerminalGridGeometry(TerminalSize(columns, rows)), maxScrollbackBytes))
     val projector = TerminalEmulatorOutputProjector(emulator)
     try {
       Fixture(emulator, projector).body()
@@ -1471,3 +1473,6 @@ internal class TerminalEmulatorOutputProjectorTest {
     return Char(27) + "]8;;" + uri + st + text + Char(27) + "]8;;" + st
   }
 }
+
+/** Resizes with an unknown cell pixel size: these cases check the reflow, not the size reports. */
+private fun TerminalEmulator.resize(size: TerminalSize): Unit = resize(TerminalGridGeometry(size))

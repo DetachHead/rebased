@@ -14,7 +14,6 @@ import com.jetbrains.python.psi.PyFunction;
 import com.jetbrains.python.psi.PyQualifiedNameOwner;
 import com.jetbrains.python.psi.PyReferenceExpression;
 import com.jetbrains.python.psi.PyUtil;
-import com.jetbrains.python.psi.impl.ArgumentMappingResults;
 import com.jetbrains.python.psi.impl.ParamHelper;
 import com.jetbrains.python.psi.impl.PyCallExpressionHelper;
 import com.jetbrains.python.psi.impl.PyTypeProvider;
@@ -33,6 +32,7 @@ public class PyCallableTypeImpl implements PyCallableType {
   private final @Nullable PyType myReturnType;
   private final @Nullable PyCallable myCallable;
   private final @Nullable PyFunction.Modifier myModifier;
+  private volatile int myHashCode;
 
   public PyCallableTypeImpl(@Nullable PyCallableParameterVariadicType parametersType, @Nullable PyType returnType) {
     this(null, parametersType, returnType, null, null);
@@ -94,8 +94,8 @@ public class PyCallableTypeImpl implements PyCallableType {
     }
 
     PyCallableParameterListType parametersType = new PyCallableParameterListTypeImpl(ContainerUtil.notNullize(getParameters(context)));
-    ArgumentMappingResults mappingResults = PyCallExpressionHelper.analyzeArguments(arguments, parametersType, context);
-    final var substitutions = PyTypeChecker.unifyGenericCall(mappingResults.getMappedParameters(), context);
+    final var mappedParameters = PyCallExpressionHelper.analyzeArgumentsWithDefaults(arguments, parametersType, context);
+    final var substitutions = PyTypeChecker.unifyGenericCall(mappedParameters, context);
     final var substitutionsWithUnresolvedReturnGenerics =
       PyTypeChecker.getSubstitutionsWithUnresolvedReturnGenerics(this, myReturnType, substitutions, context);
     PyType typeAfterSubstitution = PyTypeChecker.substitute(myReturnType, substitutionsWithUnresolvedReturnGenerics, context);
@@ -206,6 +206,11 @@ public class PyCallableTypeImpl implements PyCallableType {
 
   @Override
   public int hashCode() {
-    return Objects.hash(myTypeParameters, myParametersType, myReturnType, myCallable, myModifier);
+    int hashCode = myHashCode;
+    if (hashCode == 0) {
+      hashCode = Objects.hash(myTypeParameters, myParametersType, myReturnType, myCallable, myModifier);
+      myHashCode = hashCode;
+    }
+    return hashCode;
   }
 }

@@ -47,6 +47,82 @@ class PyTypeCheckerExplanationTest : PyCodeInsightTestCase() {
     """.trimIndent())
 
   @Test
+  @TestFor(issues = ["PY-93247"])
+  fun `a function against a call protocol with another method names the method`() = test("""
+    from typing import Protocol
+    class P(Protocol):
+        def __call__(self) -> None: ...
+        def default(self): ...
+    def f(): ...
+    p: P = f  # WARNING TOOLTIP def f() -> None has no method default
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-93247"])
+  fun `a function against a call protocol names only the members that a function does not have`() {
+    val tooltip = tooltipOf(PyTypeCheckerInspection(), "Expected type 'P'", """
+      from typing import Any, Protocol
+      class P(Protocol):
+          __name__: str
+          __defaults__: tuple[Any, ...] | None
+          def __call__(self) -> None: ...
+          def default(self): ...
+      def f() -> None: ...
+      p: P = f
+      """)
+    assertEquals(1, tooltip.occurrencesOf("has no"), tooltip)
+    assertTrue("default" in tooltip, tooltip)
+    assertFalse("__call__" in tooltip, tooltip)
+    assertFalse("__name__" in tooltip, tooltip)
+    assertFalse("__defaults__" in tooltip, tooltip)
+  }
+
+  @Test
+  @TestFor(issues = ["PY-93247"])
+  fun `a function against a call protocol names each inherited attribute once`() {
+    val tooltip = tooltipOf(PyTypeCheckerInspection(), "Expected type 'P'", """
+      from typing import Protocol
+      class Base(Protocol):
+          a: int
+          b: int
+      class P(Base, Protocol):
+          b: int
+          def __call__(self) -> None: ...
+      def f() -> None: ...
+      p: P = f
+      """)
+    assertContainsOrdered(tooltip, "has no attribute", "b", "has no attribute", "a")
+    assertEquals(2, tooltip.occurrencesOf("has no attribute"), tooltip)
+  }
+
+  @Test
+  @TestFor(issues = ["PY-93247"])
+  fun `a function against a call protocol with a function attribute of another type names the attribute`() = test("""
+    from typing import Protocol
+    class P(Protocol):
+        __defaults__: int
+        def __call__(self) -> None: ...
+    def f() -> None: ...
+    p: P = f  # WARNING TOOLTIP Attribute __defaults__ has an incompatible type \n Not all members of tuple[Any, ...] | None are assignable to int
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-93247"])
+  fun `an overloaded function against a call protocol with another method names the method`() = test("""
+    from typing import Protocol, overload
+    class P(Protocol):
+        def __call__(self, x: int) -> int: ...
+        def default(self) -> None: ...
+    @overload
+    def h(x: int) -> int: ...
+    @overload
+    def h(x: str) -> str: ...
+    def h(x: int | str) -> int | str:
+        return x
+    p: P = h  # WARNING TOOLTIP Overload[def h(x: int) -> int, def h(x: str) -> str] has no method default
+    """.trimIndent())
+
+  @Test
   fun `generic element mismatch is reported`() = test("""
     def get_ints() -> list[int]: ...
     x: list[str] = get_ints()  # WARNING TOOLTIP Type argument [1] is int, but str was expected FIXME Type parameter 1 \n not assignable # PY-89564
@@ -112,6 +188,30 @@ class PyTypeCheckerExplanationTest : PyCodeInsightTestCase() {
     """.trimIndent())
 
   @Test
+  @TestFor(issues = ["PY-87917"])
+  fun `final attribute against a mutable protocol attribute is not writable`() = test("""
+    from typing import Final, Protocol
+    class A(Protocol):
+        a: int
+    class C:
+        a: Final[int] = 1
+    x: A = C()  # WARNING TOOLTIP Attribute a is not writable
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-87917"])
+  fun `frozen dataclass field against a mutable protocol attribute is not writable`() = test("""
+    from dataclasses import dataclass
+    from typing import Protocol
+    class A(Protocol):
+        a: int
+    @dataclass(frozen=True)
+    class C:
+        a: int
+    x: A = C(1)  # WARNING TOOLTIP Attribute a is not writable
+    """.trimIndent())
+
+  @Test
   fun `union mismatch lists no matching member`() = test("""
     x: int | str = 1.5  # WARNING TOOLTIP not assignable to any member
     """)
@@ -135,11 +235,107 @@ class PyTypeCheckerExplanationTest : PyCodeInsightTestCase() {
     x: int = get_str_or_bytes()  # WARNING TOOLTIP Not all members of str | bytes are assignable to int
     """.trimIndent())
 
+  /** Every failing member of a wide union gets its own reason. The bound itself lives in PyCompositeBreakdownTest. */
+  @Test
+  @TestFor(issues = ["PY-91327"])
+  fun `a union explains each failing member`() = test("""
+    from typing import Protocol
+    class A(Protocol):
+        a: int
+    class C1: pass
+    class C2: pass
+    class C3: pass
+    class C4: pass
+    class C5: pass
+    def get_five() -> C1 | C2 | C3 | C4 | C5: ...
+    x: A = get_five()  # WARNING TOOLTIP C1 lacks attribute a, which A requires \n C5 lacks attribute a, which A requires
+    """.trimIndent())
+
+  /** The provided value is the intersection, so the breakdown states that no member is assignable. */
+  @Test
+  @TestFor(issues = ["PY-91327"])
+  fun `an intersection value explains that no member is assignable`() = test("""
+    class A: pass
+    class B: pass
+    def sink(v: int) -> None: ...
+    def f(x: A) -> None:
+        if isinstance(x, B):
+            sink(x)  # WARNING TOOLTIP No member of A & B is assignable to int
+    """.trimIndent())
+
+  /** The required side is the intersection, so every unmet member earns its own arm. */
+  @Test
+  @TestFor(issues = ["PY-91327"])
+  @TestCaseOptions(additionalSdkRoots = [SdkRoot(TY_EXTENSIONS_ROOT, OrderRootTypeEnum.CLASSES)])
+  fun `an intersection requirement explains each unmet member`() = test("""
+    from typing import Protocol
+    from ty_extensions import Intersection
+    class HasA(Protocol):
+        a: int
+    class HasB(Protocol):
+        b: int
+    class C: pass
+    def sink(v: Intersection[HasA, HasB]) -> None: ...
+    sink(C())  # WARNING TOOLTIP C does not satisfy every member of HasA & HasB \n C lacks attribute a, which HasA requires \n C lacks attribute b, which HasB requires
+    """.trimIndent())
+
+  /**
+   * Pins the summary header a union past the bound reports. A TOOLTIP fragment is a substring check, so this
+   * cannot see the per-member lines go away; PyCompositeBreakdownTest asserts the tree.
+   */
+  @Test
+  @TestFor(issues = ["PY-91327"])
+  fun `a union past the breakdown bound reports the summary header`() = test("""
+    from typing import Protocol
+    class A(Protocol):
+        a: int
+    class C1: pass
+    class C2: pass
+    class C3: pass
+    class C4: pass
+    class C5: pass
+    class C6: pass
+    def get_six() -> C1 | C2 | C3 | C4 | C5 | C6: ...
+    x: A = get_six()  # WARNING TOOLTIP Not all members of C1 | C2 | C3 | C4 | C5 | C6 are assignable to A
+    """.trimIndent())
+
   @Test
   fun `callable return type mismatch is reported`() = test("""
     from typing import Callable
     def f() -> str: ...
     x: Callable[[], int] = f  # WARNING TOOLTIP The return type is str, but int was expected
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-89124"])
+  fun `bool return is not assignable to a TypeIs return`() = test("""
+    from typing import Callable, TypeIs
+    def f(x: object) -> bool: ...
+    y: Callable[[object], TypeIs[int]] = f  # WARNING TOOLTIP The return type is bool, but TypeIs[int] was expected
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-89124"])
+  fun `TypeGuard return is not assignable to a TypeIs return`() = test("""
+    from typing import Callable, TypeGuard, TypeIs
+    def f(x: object) -> TypeGuard[int]: ...
+    y: Callable[[object], TypeIs[int]] = f  # WARNING TOOLTIP The return type is TypeGuard[int], but TypeIs[int] was expected
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-89124"])
+  fun `TypeIs argument mismatch names the type argument`() = test("""
+    from typing import Callable, TypeIs
+    def f(x: object) -> TypeIs[str]: ...
+    y: Callable[[object], TypeIs[int]] = f  # WARNING TOOLTIP str \n int
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-89124"])
+  fun `TypeIs subtype argument is rejected as invariant`() = test("""
+    from typing import Callable, TypeIs
+    def f(x: object) -> TypeIs[bool]: ...
+    y: Callable[[object], TypeIs[int]] = f  # WARNING TOOLTIP TypeIs is invariant in T, so bool cannot be used where int is required
     """.trimIndent())
 
   @Test
@@ -266,7 +462,7 @@ class PyTypeCheckerExplanationTest : PyCodeInsightTestCase() {
         a: int
     class C:
         a: str
-    expected: A = C()  # WARNING TOOLTIP Attribute \n <code>a</code> \n element/builtins.str \n element/builtins.int
+    expected: A = C()  # WARNING TOOLTIP Attribute \n element/aaa.C.a">a</a></code> \n element/builtins.str \n element/builtins.int
     """.trimIndent())
 
   /**
@@ -627,4 +823,8 @@ class PyTypeCheckerExplanationTest : PyCodeInsightTestCase() {
     data = [True]
     c.put(data)  # WARNING Expected type 'list[int]', got 'list[bool]' instead # PY-89564
     """.trimIndent())
+
+  private companion object {
+    const val TY_EXTENSIONS_ROOT = "types/tyExtensions"
+  }
 }
