@@ -987,7 +987,6 @@ plugins/completion-ml-ranking-models/libraries
 plugins/compose
 plugins/compose/intellij.compose.ide.plugin.codeInsight
 plugins/compose/intellij.compose.ide.plugin.gradleTooling
-plugins/compose/intellij.compose.ide.plugin.projectStructureTests
 plugins/compose/intellij.compose.ide.plugin.shared
 plugins/configuration-script
 plugins/copyright
@@ -1108,7 +1107,6 @@ plugins/gradle/completion/kotlin
 plugins/gradle/completion/toml
 plugins/gradle/java
 plugins/gradle/java/coverage
-plugins/gradle/java/coverage/tests
 plugins/gradle/java/groovy
 plugins/gradle/java/groovy/ml
 plugins/gradle/java/groovy/toml
