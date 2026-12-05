@@ -13,7 +13,6 @@ jps_test(
         "-Dintellij.build.bazel.targets.json.file=$(rlocationpath %s)" % BAZEL_TARGETS_JSON,
     ],
     tags = ["community-aggregator"],
-    runtime_deps = [":java-tests_test_lib"],
 )
 ### skip generation section `test intellij.devkit.java.tests`
 

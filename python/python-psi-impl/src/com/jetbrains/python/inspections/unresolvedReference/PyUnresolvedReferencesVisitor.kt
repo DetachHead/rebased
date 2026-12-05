@@ -23,16 +23,20 @@ import com.jetbrains.python.codeInsight.PyDunderMatchArgsReference
 import com.jetbrains.python.codeInsight.PySubstitutionChunkReference
 import com.jetbrains.python.codeInsight.controlflow.Reachability
 import com.jetbrains.python.codeInsight.controlflow.getReachabilityForInspection
+import com.jetbrains.python.codeInsight.dataflow.scope.ScopeUtil
 import com.jetbrains.python.codeInsight.typing.PyTypingTypeProvider
-import com.jetbrains.python.documentation.PythonDocumentationProvider
 import com.jetbrains.python.documentation.docstrings.DocStringTypeReference
 import com.jetbrains.python.inspections.PyInspectionExtension
 import com.jetbrains.python.inspections.PyInspectionMessages
+import com.jetbrains.python.inspections.PyInspectionMessages.CodifiedParam
 import com.jetbrains.python.inspections.PyInspectionVisitor
+import com.jetbrains.python.inspections.quickfix.PyAddFutureAnnotationsImportQuickFix
 import com.jetbrains.python.inspections.quickfix.PyRenameUnresolvedRefQuickFix
 import com.jetbrains.python.psi.AccessDirection
+import com.jetbrains.python.psi.FutureFeature
 import com.jetbrains.python.psi.LanguageLevel
 import com.jetbrains.python.psi.PsiReferenceEx
+import com.jetbrains.python.psi.PyAnnotation
 import com.jetbrains.python.psi.PyAugAssignmentStatement
 import com.jetbrains.python.psi.PyBinaryExpression
 import com.jetbrains.python.psi.PyCallExpression
@@ -41,6 +45,7 @@ import com.jetbrains.python.psi.PyClass
 import com.jetbrains.python.psi.PyElement
 import com.jetbrains.python.psi.PyExceptPart
 import com.jetbrains.python.psi.PyExpression
+import com.jetbrains.python.psi.PyFile
 import com.jetbrains.python.psi.PyFromImportStatement
 import com.jetbrains.python.psi.PyFunction
 import com.jetbrains.python.psi.PyIfStatement
@@ -53,17 +58,23 @@ import com.jetbrains.python.psi.PyQualifiedElement
 import com.jetbrains.python.psi.PyQualifiedExpression
 import com.jetbrains.python.psi.PyReferenceExpression
 import com.jetbrains.python.psi.PyReferenceOwner
+import com.jetbrains.python.psi.PySubscriptionExpression
 import com.jetbrains.python.psi.PyTargetExpression
 import com.jetbrains.python.psi.PyTryExceptStatement
 import com.jetbrains.python.psi.PyTryPart
 import com.jetbrains.python.psi.PyUtil
 import com.jetbrains.python.psi.impl.PyBuiltinCache
+import com.jetbrains.python.psi.impl.PyCallExpressionHelper.getModuleFiles
+import com.jetbrains.python.psi.impl.PyCallExpressionHelper.isModuleGetAttrSupported
 import com.jetbrains.python.psi.impl.PyImportStatementNavigator
 import com.jetbrains.python.psi.impl.references.PyFromImportNameReference
 import com.jetbrains.python.psi.impl.references.PyImportReference
 import com.jetbrains.python.psi.impl.references.PyOperatorReference
 import com.jetbrains.python.psi.impl.references.hasattr.PyHasAttrHelper
+import com.jetbrains.python.psi.resolve.PyForwardReferenceResolveProvider
 import com.jetbrains.python.psi.resolve.PyResolveContext
+import com.jetbrains.python.psi.resolve.PyResolveUtil
+import com.jetbrains.python.psi.types.PyCallableType
 import com.jetbrains.python.psi.types.PyClassLikeType
 import com.jetbrains.python.psi.types.PyClassMembersProvider
 import com.jetbrains.python.psi.types.PyClassType
@@ -71,6 +82,7 @@ import com.jetbrains.python.psi.types.PyCompositeType
 import com.jetbrains.python.psi.types.PyFunctionTypeImpl
 import com.jetbrains.python.psi.types.PyImportedModuleType
 import com.jetbrains.python.psi.types.PyModuleType
+import com.jetbrains.python.psi.types.PyOverloadType
 import com.jetbrains.python.psi.types.PySelfType
 import com.jetbrains.python.psi.types.PyStructuralType
 import com.jetbrains.python.psi.types.PyType
@@ -249,10 +261,10 @@ class PyUnresolvedReferencesVisitor(
     containingUnion: PyUnionType,
     missingMembers: List<StrictUnionMissingMember>,
   ) {
-    val unionRender = PythonDocumentationProvider.getTypeName(containingUnion, myTypeEvalContext)
+    val unionRender = CodifiedParam.ofType(containingUnion, node, myTypeEvalContext)
 
     for ((unionMemberType, attributeName) in missingMembers.distinct()) {
-      val memberRender = PythonDocumentationProvider.getTypeName(unionMemberType, myTypeEvalContext)
+      val memberRender = CodifiedParam.ofType(unionMemberType, node, myTypeEvalContext)
       val message = PyPsiBundle.problemMessage(
         "INSP.unresolved.refs.unresolved.attribute.in.union.type",
         memberRender,
@@ -291,6 +303,7 @@ class PyUnresolvedReferencesVisitor(
       fixes.addAll(getAddSelfFixes(myTypeEvalContext, spec.node, element))
       fixes.addIfNotNull(getCreateFunctionQuickFix(element))
       fixes.addIfNotNull(getAddParameterQuickFix(spec.refName, element))
+      fixes.addIfNotNull(getAddFutureAnnotationsImportQuickFix(element))
       fixes.add(PyRenameUnresolvedRefQuickFix())
     }
     if (spec.qualifierType != null) {
@@ -316,6 +329,21 @@ class PyUnresolvedReferencesVisitor(
     if (!installAll) {
       registerProblem(spec.node, spec.message, hlType, *fixes.toTypedArray<LocalQuickFix>(), rangeInElement = spec.rangeInElement)
     }
+  }
+
+  /**
+   * Offers `from __future__ import annotations` for a name in an annotation that the import makes resolvable,
+   * for example a method that returns its own class. With the import, [PyForwardReferenceResolveProvider] resolves the name.
+   */
+  private fun getAddFutureAnnotationsImportQuickFix(reference: PyReferenceExpression): LocalQuickFix? {
+    val languageLevel = LanguageLevel.forElement(reference)
+    if (languageLevel.isOlderThan(LanguageLevel.PYTHON37) || languageLevel.isAtLeast(LanguageLevel.PYTHON314)) return null
+    val file = reference.containingFile as? PyFile ?: return null
+    if (file.hasImportFromFuture(FutureFeature.ANNOTATIONS)) return null
+    if (PsiTreeUtil.getParentOfType(reference, PyAnnotation::class.java) == null) return null
+    val name = reference.referencedName ?: return null
+    val owner = ScopeUtil.getScopeOwner(reference) ?: return null
+    return if (PyResolveUtil.resolveLocally(owner, name).isNotEmpty()) PyAddFutureAnnotationsImportQuickFix() else null
   }
 
   private fun buildProblemSpec(initialNode: PyElement, reference: PsiReference, initialSeverity: HighlightSeverity): ProblemSpec? {
@@ -399,14 +427,15 @@ class PyUnresolvedReferencesVisitor(
           else {
             val unionMemberWithoutAttr = findStrictUnionMemberMissingAttribute(type, reference, refName)
             if (unionMemberWithoutAttr != null) {
-              val unionTypeRender = PythonDocumentationProvider.getTypeName(type, myTypeEvalContext)
-              val unionMemberRender = PythonDocumentationProvider.getTypeName(unionMemberWithoutAttr, myTypeEvalContext)
+              val unionTypeRender = CodifiedParam.ofType(type, element, myTypeEvalContext)
+              val unionMemberRender = CodifiedParam.ofType(unionMemberWithoutAttr, element, myTypeEvalContext)
               message = PyPsiBundle.problemMessage("INSP.unresolved.refs.unresolved.attribute.in.union.type",
                                                    unionMemberRender, unionTypeRender, refName)
               severity = HighlightSeverity.WEAK_WARNING
             }
             else {
-              message = PyPsiBundle.problemMessage("INSP.unresolved.refs.cannot.find.reference.in.type", refText, type.name)
+              message = PyPsiBundle.problemMessage("INSP.unresolved.refs.cannot.find.reference.in.type", refText,
+                                                   typeNameInMessage(type, qualifier))
             }
           }
           markedQualified = true
@@ -483,15 +512,20 @@ class PyUnresolvedReferencesVisitor(
       type is PyImportedModuleType && type.importedModule.resolve() == null -> true
       type is PyCustomType && hasUnclearClassParent(type) -> true
       type is PyClassType && isDynamicClass(type, reference, name) -> true
-      type is PyFunctionTypeImpl && hasUnknownAttrsDecorator(type) -> true
+      type is PyFunctionTypeImpl && hasUnknownAttrsDecorator(type.callable) -> true
+      type is PyOverloadType && hasUnknownAttrsDecorator(type) -> true
 
-      type is PyModuleType &&
-      type.module.languageLevel.isAtLeast(LanguageLevel.PYTHON37) ->
+      type is PyModuleType && isModuleGetAttrSupported(type.module) ->
         definesGetAttr(type.module, myTypeEvalContext)
+
+      type is PyImportedModuleType && importedModuleDefinesGetAttr(type) -> true
 
       else -> isIgnoredByExtension(type, name)
     }
   }
+
+  private fun importedModuleDefinesGetAttr(type: PyImportedModuleType): Boolean =
+    getModuleFiles(type).any { isModuleGetAttrSupported(it) && definesGetAttr(it, myTypeEvalContext) }
 
   private fun isUnboundedTypeVar(type: PyTypeVarType): Boolean =
     type.bound.isAnyOrUnknown && type.defaultType == null && type.constraints.isEmpty()
@@ -526,9 +560,27 @@ class PyUnresolvedReferencesVisitor(
            isAwaitOnGeneratorBasedCoroutine(name, reference, cls)
   }
 
-  private fun hasUnknownAttrsDecorator(type: PyFunctionTypeImpl): Boolean {
-    val callable = type.callable
-    return callable is PyFunction && PyKnownDecoratorUtil.hasUnknownOrUpdatingAttributesDecorator(callable, myTypeEvalContext)
+  private fun hasUnknownAttrsDecorator(callable: PyCallable?): Boolean =
+    callable is PyFunction && PyKnownDecoratorUtil.hasUnknownOrUpdatingAttributesDecorator(callable, myTypeEvalContext)
+
+  /**
+   * Checks the object that the overloaded name binds to at runtime: the implementation, or the overloads of a stub.
+   * A substituted overload of a method holds plain callable types, so the function comes from [PyCallableType.getCallable].
+   */
+  private fun hasUnknownAttrsDecorator(type: PyOverloadType): Boolean {
+    val runtimeCandidates = type.impl?.get()?.let(::listOf) ?: type.items
+    return runtimeCandidates.any { it is PyCallableType && hasUnknownAttrsDecorator(it.callable) }
+  }
+
+  /**
+   * The name of [type] in "Cannot find reference". An overloaded function searches its members in the runtime class
+   * of its implementation, such as `FunctionType`, so the message names that class. Without that class it names the
+   * implementation, as for a function that is not overloaded.
+   */
+  private fun typeNameInMessage(type: PyType, qualifier: PyExpression?): String? {
+    if (type !is PyOverloadType) return type.name
+    val runtimeType = type.runtimeType as? PyCallableType ?: return type.name
+    return PyUtil.selectCallableTypeRuntimeClass(runtimeType, qualifier, myTypeEvalContext)?.name ?: runtimeType.name
   }
 
   private fun isIgnoredByExtension(type: PyType, name: String): Boolean =
@@ -549,10 +601,27 @@ class PyUnresolvedReferencesVisitor(
     // Only the last one owns the attribute `mod` directly, and the first needs a location to inspect imports
     // of this module in the file the original reference belongs to.
     val location = ref.element as? PyExpression
+    val subscription = if (name == PyNames.GETITEM) location as? PySubscriptionExpression else null
     return type.members.firstOrNull { t ->
       t != null && !ignoreUnresolvedMemberForType(t, ref, name) &&
-      t.resolveMember(name, location, AccessDirection.READ, resolveContext).isNullOrEmpty()
+      t.resolveMember(name, location, AccessDirection.READ, resolveContext).isNullOrEmpty() &&
+      !(subscription != null && t is PyClassLikeType && t.isDefinition && classObjectTakesSubscription(t, type, subscription))
     }
+  }
+
+  /**
+   * Checks that the class object [classType], a member of [union], takes the subscription [subscription] at run time.
+   * The value of `X | Y` is a `types.UnionType`, and it takes the subscription of the union, as in `Alias[T]`.
+   * Then the class objects in the union only show the members of `X | Y`.
+   * A generic class takes the subscription with `__class_getitem__`.
+   */
+  private fun classObjectTakesSubscription(
+    classType: PyClassLikeType,
+    union: PyUnionType,
+    subscription: PySubscriptionExpression,
+  ): Boolean {
+    if (union.members.any { it is PyClassType && !it.isDefinition && it.classQName == UNION_TYPE }) return true
+    return !classType.resolveMember(PyNames.CLASS_GETITEM, subscription, AccessDirection.READ, resolveContext).isNullOrEmpty()
   }
 
   private fun isDecoratedAsDynamic(cls: PyClass): Boolean {
@@ -675,3 +744,5 @@ class PyUnresolvedReferencesVisitor(
     }
   }
 }
+
+private const val UNION_TYPE = "types.UnionType"

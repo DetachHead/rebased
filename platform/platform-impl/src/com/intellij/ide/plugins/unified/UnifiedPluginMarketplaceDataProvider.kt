@@ -19,13 +19,13 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.updateSettings.impl.pluginsAdvertisement.FUSEventSource
 import com.intellij.openapi.updateSettings.impl.pluginsAdvertisement.findSuggestedPlugins
 import com.intellij.openapi.util.text.HtmlChunk
+import org.jetbrains.annotations.Nls
 import com.intellij.util.io.URLUtil
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.launch
 import java.util.HashSet
 import java.util.LinkedHashMap
 import java.util.LinkedHashSet
@@ -52,6 +52,7 @@ internal interface UnifiedPluginRemoteDataEnricher {
 internal data class UnifiedPluginRemoteSharedFacts(
   val errors: Map<PluginId, List<HtmlChunk>>,
   val installationStates: Map<PluginId, PluginInstallationState>,
+  val expectedExplanations: Map<PluginId, List<@Nls String>> = emptyMap(),
 ) {
   companion object {
     val EMPTY = UnifiedPluginRemoteSharedFacts(emptyMap(), emptyMap())
@@ -64,6 +65,8 @@ internal interface UnifiedPluginMarketplaceDataProvider : UnifiedPluginRemoteDat
   suspend fun searchMarketplace(query: String): UnifiedPluginMarketplaceFetchResult
 
   suspend fun loadPopularTags(): List<String> = emptyList()
+
+  suspend fun loadMarketplaceVendors(): List<String> = emptyList()
 }
 
 internal fun UnifiedPluginMarketplaceDataProvider.withEnrichmentReadiness(
@@ -76,6 +79,8 @@ internal fun UnifiedPluginMarketplaceDataProvider.withEnrichmentReadiness(
     override suspend fun searchMarketplace(query: String): UnifiedPluginMarketplaceFetchResult = delegate.searchMarketplace(query)
 
     override suspend fun loadPopularTags(): List<String> = delegate.loadPopularTags()
+
+    override suspend fun loadMarketplaceVendors(): List<String> = delegate.loadMarketplaceVendors()
 
     override suspend fun loadSharedFacts(): UnifiedPluginRemoteSharedFacts {
       awaitEnrichmentReady()
@@ -107,7 +112,10 @@ internal data class UnifiedPluginMarketplaceFetchResult(
   val models: List<PluginUiModel>,
   val error: String? = null,
   val errorOrigin: MarketplaceFetchErrorOrigin = MarketplaceFetchErrorOrigin.Source,
+  val suggestedGroups: Map<PluginId, SuggestedPluginGroup> = emptyMap(),
 )
+
+internal const val SUGGESTED_PLUGIN_LIMIT: Int = 20
 
 internal enum class MarketplaceFetchErrorOrigin {
   Source,
@@ -130,6 +138,10 @@ internal class DefaultUnifiedPluginMarketplaceDataProvider(
   override fun loadSuggested(): Flow<UnifiedPluginMarketplaceFetchResult> = loadMergedSuggestedPlugins(
     loadProjectSuggestions = ::loadProjectSuggestions,
     loadStaffPicks = ::loadStaffPicks,
+    loadMarketplaceResults = {
+      val result = pluginManager.executeMarketplaceQuery("", SUGGESTED_PLUGIN_LIMIT, true)
+      UnifiedPluginMarketplaceFetchResult(result.getPlugins(), result.error)
+    },
     onFailure = { sourceName, cause ->
       LOG.warn("Failed to load $sourceName for the merged Suggested section", cause)
     },
@@ -165,10 +177,18 @@ internal class DefaultUnifiedPluginMarketplaceDataProvider(
     return sortMarketplaceTags(pluginManager.getMarketplaceTagCounts())
   }
 
+  override suspend fun loadMarketplaceVendors(): List<String> {
+    return pluginManager.getMarketplaceVendors().toList()
+  }
+
   override suspend fun loadSharedFacts(): UnifiedPluginRemoteSharedFacts = coroutineScope {
-    val errors = async { MyPluginModel.getErrors(pluginManager.loadErrors(host.sessionId)) }
+    val problems = async { pluginManager.loadErrors(host.sessionId) }
     val installationStates = async { pluginManager.getInstallationStates() }
-    UnifiedPluginRemoteSharedFacts(errors.await(), installationStates.await())
+    UnifiedPluginRemoteSharedFacts(
+      MyPluginModel.getErrors(problems.await()),
+      installationStates.await(),
+      MyPluginModel.getExpectedExplanations(problems.await()),
+    )
   }
 
   override suspend fun enrich(
@@ -202,6 +222,7 @@ internal class DefaultUnifiedPluginMarketplaceDataProvider(
       installedModels = installed,
       enabledStates = enabledStates.await(),
       errors = sharedFacts.errors,
+      expectedExplanations = sharedFacts.expectedExplanations,
       installationStates = sharedFacts.installationStates,
       restrictions = restrictions.await(),
     )
@@ -277,37 +298,27 @@ internal fun buildUnifiedMarketplaceSearchRequest(query: String): UnifiedMarketp
 internal fun loadMergedSuggestedPlugins(
   loadProjectSuggestions: suspend () -> UnifiedPluginMarketplaceFetchResult,
   loadStaffPicks: suspend () -> UnifiedPluginMarketplaceFetchResult,
+  loadMarketplaceResults: suspend () -> UnifiedPluginMarketplaceFetchResult,
   onFailure: (sourceName: String, cause: Throwable) -> Unit = { _, _ -> },
 ): Flow<UnifiedPluginMarketplaceFetchResult> = flow {
   coroutineScope {
-    val sourceResults = Channel<SuggestedSourceResult>(capacity = 2)
-    launch {
-      sourceResults.send(
-        SuggestedSourceResult.Project(loadSuggestedSource("project suggestions", loadProjectSuggestions, onFailure))
-      )
+    val staffPicks = async {
+      loadSuggestedSource("Staff Picks", loadStaffPicks, onFailure)
     }
-    launch {
-      sourceResults.send(SuggestedSourceResult.StaffPicks(loadSuggestedSource("Staff Picks", loadStaffPicks, onFailure)))
+    val marketplace = async {
+      loadSuggestedSource("Marketplace results", loadMarketplaceResults, onFailure)
     }
-
-    var projectSuggestions = UnifiedPluginMarketplaceFetchResult(emptyList())
-    var staffPicks = UnifiedPluginMarketplaceFetchResult(emptyList())
-    repeat(2) {
-      when (val result = sourceResults.receive()) {
-        is SuggestedSourceResult.Project -> projectSuggestions = result.value
-        is SuggestedSourceResult.StaffPicks -> staffPicks = result.value
-      }
-      emit(combineSuggestedPluginResults(projectSuggestions, staffPicks))
+    val projectSuggestions = loadSuggestedSource("project suggestions", loadProjectSuggestions, onFailure)
+    if (projectSuggestions.models.isNotEmpty()) {
+      emit(combineSuggestedPluginResults(projectSuggestions))
     }
+    val picks = staffPicks.await()
+    if (picks.models.isNotEmpty()) {
+      emit(combineSuggestedPluginResults(projectSuggestions, picks))
+    }
+    emit(combineSuggestedPluginResults(projectSuggestions, picks, marketplace.await()))
   }
-}
-
-private sealed interface SuggestedSourceResult {
-  val value: UnifiedPluginMarketplaceFetchResult
-
-  data class Project(override val value: UnifiedPluginMarketplaceFetchResult) : SuggestedSourceResult
-  data class StaffPicks(override val value: UnifiedPluginMarketplaceFetchResult) : SuggestedSourceResult
-}
+}.distinctUntilChanged()
 
 private suspend fun loadSuggestedSource(
   sourceName: String,
@@ -328,21 +339,34 @@ private suspend fun loadSuggestedSource(
 
 internal fun combineSuggestedPluginResults(
   projectSuggestions: UnifiedPluginMarketplaceFetchResult,
-  staffPicks: UnifiedPluginMarketplaceFetchResult,
+  staffPicks: UnifiedPluginMarketplaceFetchResult? = null,
+  marketplace: UnifiedPluginMarketplaceFetchResult? = null,
 ): UnifiedPluginMarketplaceFetchResult {
+  val resultsByGroup = listOfNotNull(
+    SuggestedPluginGroup.Project to projectSuggestions,
+    staffPicks?.let { SuggestedPluginGroup.StaffPicks to it },
+    marketplace?.let { SuggestedPluginGroup.Marketplace to it },
+  )
   val models = LinkedHashMap<PluginId, PluginUiModel>()
-  for (model in projectSuggestions.models) {
-    models.putIfAbsent(model.pluginId, model)
+  val groups = HashMap<PluginId, SuggestedPluginGroup>()
+  for ((group, result) in resultsByGroup) {
+    for (model in result.models) {
+      if (models.putIfAbsent(model.pluginId, model) == null) {
+        groups[model.pluginId] = group
+      }
+    }
   }
-  for (model in staffPicks.models) {
-    models.putIfAbsent(model.pluginId, model)
-  }
-  val errors = sequenceOf(projectSuggestions, staffPicks)
+  val errors = resultsByGroup.asSequence()
+    .map { it.second }
     .filter { it.errorOrigin != MarketplaceFetchErrorOrigin.CustomRepository }
     .mapNotNull(UnifiedPluginMarketplaceFetchResult::error)
     .distinct()
     .toList()
-  return UnifiedPluginMarketplaceFetchResult(models.values.toList(), errors.takeIf { it.isNotEmpty() }?.joinToString("; "))
+  return UnifiedPluginMarketplaceFetchResult(
+    models.values.toList(),
+    errors.takeIf { it.isNotEmpty() }?.joinToString("; "),
+    suggestedGroups = groups,
+  )
 }
 
 internal fun normalizeMarketplaceModels(models: List<PluginUiModel>): List<PluginUiModel> {
@@ -358,6 +382,7 @@ internal fun buildMarketplaceSnapshot(
   errors: Map<PluginId, List<HtmlChunk>>,
   installationStates: Map<PluginId, PluginInstallationState>,
   restrictions: Map<PluginId, Boolean>,
+  expectedExplanations: Map<PluginId, List<@Nls String>> = emptyMap(),
 ): UnifiedPluginMarketplaceSnapshot {
   val normalizedModels = normalizeMarketplaceModels(models)
   val updatesById = updates?.all.orEmpty().associateBy(PluginUiModel::pluginId)
@@ -373,6 +398,7 @@ internal fun buildMarketplaceSnapshot(
       installedPlugin = installedModel,
       installationState = effectiveStates.getValue(pluginId),
       errors = errors[pluginId].orEmpty().toList(),
+      expectedExplanations = expectedExplanations[pluginId].orEmpty().toList(),
       updateDescriptor = updatesById[pluginId],
       enabled = installedModel?.let {
         checkNotNull(enabledStates[pluginId]) { "Missing enabled state for installed Marketplace plugin $pluginId" }
@@ -396,6 +422,7 @@ internal fun buildMarketplaceSnapshot(
     listModelData = PluginListModelData(
       installedModels = installedModels.filterKeys(resultIds::contains),
       errors = errors.filterKeys(resultIds::contains),
+      expectedExplanations = expectedExplanations.filterKeys(resultIds::contains),
       installationStates = effectiveStates,
       updateSources = emptyMap(),
     ),

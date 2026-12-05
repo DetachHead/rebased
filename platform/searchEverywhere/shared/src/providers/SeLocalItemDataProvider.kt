@@ -27,7 +27,9 @@ import com.intellij.platform.searchEverywhere.SeProviderId
 import com.intellij.platform.searchEverywhere.SeSearchScopesProvider
 import com.intellij.platform.searchEverywhere.SeSession
 import com.intellij.platform.searchEverywhere.SeTypeVisibilityStateProvider
+import com.intellij.platform.searchEverywhere.composedWeight
 import com.intellij.platform.searchEverywhere.providers.commands.SeCommandItem
+import com.intellij.platform.searchEverywhere.providers.target.SeTargetsFilterProvider
 import com.intellij.platform.searchEverywhere.providers.target.SeTypeVisibilityStatePresentation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +74,22 @@ fun SeItemsProvider.isPreviewEnabled(): Boolean {
 fun SeItemsProvider.isExtendedInfoEnabled(): Boolean {
   return this is SeExtendedInfoProvider
 }
+
+@ApiStatus.Internal
+suspend fun SeItemsProvider.getSearchScopesInfo(): SearchScopesInfo? =
+  when (this) {
+    is SeSearchScopesProvider -> getSearchScopesInfo()
+    is SeTargetsFilterProvider -> targetItemsProvider.getSearchScopesInfo()
+    else -> null
+  }
+
+@ApiStatus.Internal
+suspend fun SeItemsProvider.getTypeVisibilityStates(key: String): List<SeTypeVisibilityStatePresentation>? =
+  when (this) {
+    is SeTypeVisibilityStateProvider -> getTypeVisibilityStates(key)
+    is SeTargetsFilterProvider -> targetItemsProvider.getTypeVisibilityStates(key)
+    else -> null
+  }
 
 @ApiStatus.Internal
 fun SeItemsProvider.areCommandsSupported(): Boolean {
@@ -168,7 +186,7 @@ class SeLocalItemDataProvider(
     itemData?.also {
       SeLog.log(SeLog.ITEM_EMIT) {
         val count = counter.incrementAndFetch()
-        "$logLabel provider for ${id.value} receives (total=$count, priority=${itemData.weight}): ${itemData.uuid} - ${itemData.presentation.text.split("\n").firstOrNull()}"
+        "$logLabel provider for ${id.value} receives (total=$count, priority=${itemData.composedWeight}): ${itemData.uuid} - ${itemData.presentation.text.split("\n").firstOrNull()}"
       }
     }
   }.buffer(0, onBufferOverflow = BufferOverflow.SUSPEND)
@@ -263,12 +281,9 @@ class SeLocalItemDataProvider(
     return provider.itemSelected(item, modifiers, searchText)
   }
 
-  suspend fun getSearchScopesInfo(): SearchScopesInfo? {
-    return (provider as? SeSearchScopesProvider)?.getSearchScopesInfo()
-  }
+  suspend fun getSearchScopesInfo(): SearchScopesInfo? = provider.getSearchScopesInfo()
 
-  suspend fun getTypeVisibilityStates(key: String): List<SeTypeVisibilityStatePresentation>? =
-    (provider as? SeTypeVisibilityStateProvider)?.getTypeVisibilityStates(key)
+  suspend fun getTypeVisibilityStates(key: String): List<SeTypeVisibilityStatePresentation>? = provider.getTypeVisibilityStates(key)
 
   /**
    * Defines if results can be shown in <i>Find</i> toolwindow.

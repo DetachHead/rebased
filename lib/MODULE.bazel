@@ -176,17 +176,17 @@ http_file(
 )
 
 http_file(
-    name = "com_jetbrains_fus_reporting-fus-api-2_0_248_http",
-    downloaded_file_path = "fus-api-2.0.248.jar",
-    sha256 = "7dcc4cf5e60009850dbbf9208f878f309ed0a54c8b81c67b299256078feb826b",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/com/jetbrains/fus/reporting/fus-api/2.0.248/fus-api-2.0.248.jar",
+    name = "com_jetbrains_fus_reporting-fus-api-2_0_251_http",
+    downloaded_file_path = "fus-api-2.0.251.jar",
+    sha256 = "2b4824775a5928999bdfb84661a565472ed5c0a2fb6a0a4416f816b68551bcb7",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/com/jetbrains/fus/reporting/fus-api/2.0.251/fus-api-2.0.251.jar",
 )
 
 http_file(
-    name = "com_jetbrains_fus_reporting-fus-api-2_0_248-sources_http",
-    downloaded_file_path = "fus-api-2.0.248-sources.jar",
-    sha256 = "2297ad74de14211f3aa6bfbb26cefaa980d7b69741f2ba003aeccce6e9bb1926",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/com/jetbrains/fus/reporting/fus-api/2.0.248/fus-api-2.0.248-sources.jar",
+    name = "com_jetbrains_fus_reporting-fus-api-2_0_251-sources_http",
+    downloaded_file_path = "fus-api-2.0.251-sources.jar",
+    sha256 = "eab982d46a3815a101cbcadd8c98dd588f577ed5def2729cd5be136559c5a9fb",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/com/jetbrains/fus/reporting/fus-api/2.0.251/fus-api-2.0.251-sources.jar",
 )
 
 http_file(
@@ -680,10 +680,10 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_diogen-diogen-analysis-1_0_0_http",
-    downloaded_file_path = "diogen-analysis-1.0.0.jar",
-    sha256 = "4a03e077f95ef3806127ba7e6ba97d9a4142c2086373686715532948669f2c51",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/diogen/diogen-analysis/1.0.0/diogen-analysis-1.0.0.jar",
+    name = "org_jetbrains_diogen-diogen-analysis-1_4_0_http",
+    downloaded_file_path = "diogen-analysis-1.4.0.jar",
+    sha256 = "b0c3602dbb1e718b2064ba0f8fbd8a07dd1fda071980ffbdd3a7ed90ed84ce79",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/diogen/diogen-analysis/1.4.0/diogen-analysis-1.4.0.jar",
 )
 
 http_file(
@@ -694,10 +694,10 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_diogen-diogen-analysis-1_0_0-sources_http",
-    downloaded_file_path = "diogen-analysis-1.0.0-sources.jar",
-    sha256 = "36902e707ea32843b4f9c0b1db8edb9a139621e8df6ffe0b6789cc276a0544be",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/diogen/diogen-analysis/1.0.0/diogen-analysis-1.0.0-sources.jar",
+    name = "org_jetbrains_diogen-diogen-analysis-1_4_0-sources_http",
+    downloaded_file_path = "diogen-analysis-1.4.0-sources.jar",
+    sha256 = "38b834882eea2d457ff99abac9a95f6aab5e86f6a624f92912b641585c362f6a",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/diogen/diogen-analysis/1.4.0/diogen-analysis-1.4.0-sources.jar",
 )
 
 http_file(
@@ -2290,17 +2290,17 @@ http_file(
 )
 
 http_file(
-    name = "ai_grazie_gec-gec-util-0_9_8_http",
-    downloaded_file_path = "gec-util-0.9.8.jar",
+    name = "ai_grazie_gec-gec-util-0_9_9_http",
+    downloaded_file_path = "gec-util-0.9.9.jar",
     sha256 = "f8fb06de864aa329aab665b4b02a63c0f1209e16866ddb1fdd6c304b86847bf8",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/gec/gec-util/0.9.8/gec-util-0.9.8.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/gec/gec-util/0.9.9/gec-util-0.9.9.jar",
 )
 
 http_file(
-    name = "ai_grazie_gec-gec-util-0_9_8-sources_http",
-    downloaded_file_path = "gec-util-0.9.8-sources.jar",
+    name = "ai_grazie_gec-gec-util-0_9_9-sources_http",
+    downloaded_file_path = "gec-util-0.9.9-sources.jar",
     sha256 = "5bb099ea12020b339e263868af43d5eaa51ec8b265c7e17b6d292701cb03be7d",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/gec/gec-util/0.9.8/gec-util-0.9.8-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/gec/gec-util/0.9.9/gec-util-0.9.9-sources.jar",
 )
 
 http_file(
@@ -2318,17 +2318,17 @@ http_file(
 )
 
 http_file(
-    name = "ai_grazie_nlp-nlp-common-jvm-0_9_8_http",
-    downloaded_file_path = "nlp-common-jvm-0.9.8.jar",
-    sha256 = "81c136c9aed0e9be274920371c519b8e0e7a8c1cdfe7bf11a01fbbbbd0631ec2",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/nlp/nlp-common-jvm/0.9.8/nlp-common-jvm-0.9.8.jar",
+    name = "ai_grazie_nlp-nlp-common-jvm-0_9_9_http",
+    downloaded_file_path = "nlp-common-jvm-0.9.9.jar",
+    sha256 = "d5363a4628a97438dafbac31064d77833e4423a3d4fd085d46fd6f127edef855",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/nlp/nlp-common-jvm/0.9.9/nlp-common-jvm-0.9.9.jar",
 )
 
 http_file(
-    name = "ai_grazie_nlp-nlp-common-jvm-0_9_8-sources_http",
-    downloaded_file_path = "nlp-common-jvm-0.9.8-sources.jar",
-    sha256 = "e0632c38310ebce4cfca10cb5d3f452dba3f9f443ece18978b736a3a6edea0b0",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/nlp/nlp-common-jvm/0.9.8/nlp-common-jvm-0.9.8-sources.jar",
+    name = "ai_grazie_nlp-nlp-common-jvm-0_9_9-sources_http",
+    downloaded_file_path = "nlp-common-jvm-0.9.9-sources.jar",
+    sha256 = "08dba5c50def4185ed2e33b3ffff62a09089bff16b86b5686ddff9ac3a4d96b6",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/nlp/nlp-common-jvm/0.9.9/nlp-common-jvm-0.9.9-sources.jar",
 )
 
 http_file(
@@ -2591,24 +2591,24 @@ http_file(
 )
 
 http_file(
-    name = "ai_grazie_spell-hunspell-de-0_9_8_http",
-    downloaded_file_path = "hunspell-de-0.9.8.jar",
-    sha256 = "a0d1820abdfc2afd2420c130f8d9125fb8fde451ec8abdb8e081ef987dcafe8e",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/spell/hunspell-de/0.9.8/hunspell-de-0.9.8.jar",
+    name = "ai_grazie_spell-hunspell-de-0_9_9_http",
+    downloaded_file_path = "hunspell-de-0.9.9.jar",
+    sha256 = "2f3e5f33baf64af98a12690b66e181ed38729e9af5ca8e33c2e5207c44818dc6",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/spell/hunspell-de/0.9.9/hunspell-de-0.9.9.jar",
 )
 
 http_file(
-    name = "ai_grazie_spell-hunspell-ru-0_9_8_http",
-    downloaded_file_path = "hunspell-ru-0.9.8.jar",
-    sha256 = "c53efe2da5f3debfa9dca30a48ce0c119f0f7a1f9a4fec7b693925e9861888da",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/spell/hunspell-ru/0.9.8/hunspell-ru-0.9.8.jar",
+    name = "ai_grazie_spell-hunspell-ru-0_9_9_http",
+    downloaded_file_path = "hunspell-ru-0.9.9.jar",
+    sha256 = "89bf331b2769c08bb674365e6fd01c082ff8db6fd33afc4e1161df79fc3c3d9b",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/spell/hunspell-ru/0.9.9/hunspell-ru-0.9.9.jar",
 )
 
 http_file(
-    name = "ai_grazie_spell-hunspell-uk-0_9_8_http",
-    downloaded_file_path = "hunspell-uk-0.9.8.jar",
-    sha256 = "00be82b6f0a155488da481cd3a91669ca5fc8051145add19966c78391d4fa384",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/spell/hunspell-uk/0.9.8/hunspell-uk-0.9.8.jar",
+    name = "ai_grazie_spell-hunspell-uk-0_9_9_http",
+    downloaded_file_path = "hunspell-uk-0.9.9.jar",
+    sha256 = "5fe6f2df75189e6d8d637c49774dd1de3efb5a34bc27d15c402de275654353a5",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/spell/hunspell-uk/0.9.9/hunspell-uk-0.9.9.jar",
 )
 
 http_file(
@@ -3200,17 +3200,17 @@ http_file(
 )
 
 http_file(
-    name = "com_jetbrains_fus_reporting-fus-api-jvm-2_0_248_http",
-    downloaded_file_path = "fus-api-jvm-2.0.248.jar",
-    sha256 = "b6c3742967fc3656eb8f35e7b4864b9abc2fe283edee4648222090dcbacc9196",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/com/jetbrains/fus/reporting/fus-api-jvm/2.0.248/fus-api-jvm-2.0.248.jar",
+    name = "com_jetbrains_fus_reporting-fus-api-jvm-2_0_251_http",
+    downloaded_file_path = "fus-api-jvm-2.0.251.jar",
+    sha256 = "51e99fa9334162ef57acefae4dd79ccbbf28b3ba2ba161a4a23530234e61ac6c",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/com/jetbrains/fus/reporting/fus-api-jvm/2.0.251/fus-api-jvm-2.0.251.jar",
 )
 
 http_file(
-    name = "com_jetbrains_fus_reporting-fus-api-jvm-2_0_248-sources_http",
-    downloaded_file_path = "fus-api-jvm-2.0.248-sources.jar",
-    sha256 = "5d6c8fa98aa4a7d34755ce0e41f21bdd3b5b537a66414bfa013d53a1fa142585",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/com/jetbrains/fus/reporting/fus-api-jvm/2.0.248/fus-api-jvm-2.0.248-sources.jar",
+    name = "com_jetbrains_fus_reporting-fus-api-jvm-2_0_251-sources_http",
+    downloaded_file_path = "fus-api-jvm-2.0.251-sources.jar",
+    sha256 = "60fd4759c7f91f503e47ebfafd92f5f52be557e18f97ea7d84e15a23b75d4b16",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/com/jetbrains/fus/reporting/fus-api-jvm/2.0.251/fus-api-jvm-2.0.251-sources.jar",
 )
 
 http_file(
@@ -3774,101 +3774,101 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-incremental-compilation-impl-tests-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "incremental-compilation-impl-tests-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-incremental-compilation-impl-tests-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "incremental-compilation-impl-tests-for-ide-2.5.0-ij263-59.jar",
     sha256 = "ae3aee1dc350a28cf1e6ca5cabf8edeba9247c3a2ffc6a581f99ecc2e1c21e05",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/incremental-compilation-impl-tests-for-ide/2.5.0-dev-9507/incremental-compilation-impl-tests-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/incremental-compilation-impl-tests-for-ide/2.5.0-ij263-59/incremental-compilation-impl-tests-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-incremental-compilation-impl-tests-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "incremental-compilation-impl-tests-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-incremental-compilation-impl-tests-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "incremental-compilation-impl-tests-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "ba34dfa23a1be7b33c9b663055106d2f437ef88119142232a521b44fd62d57b5",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/incremental-compilation-impl-tests-for-ide/2.5.0-dev-9507/incremental-compilation-impl-tests-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/incremental-compilation-impl-tests-for-ide/2.5.0-ij263-59/incremental-compilation-impl-tests-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-build-common-tests-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-build-common-tests-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-build-common-tests-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-build-common-tests-for-ide-2.5.0-ij263-59.jar",
     sha256 = "e9cf430925c3633de5012f0e424fdc3d01067077cdb016de21aacb3ba1ee30ba",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-build-common-tests-for-ide/2.5.0-dev-9507/kotlin-build-common-tests-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-build-common-tests-for-ide/2.5.0-ij263-59/kotlin-build-common-tests-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-build-common-tests-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-build-common-tests-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-build-common-tests-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-build-common-tests-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "c601c1b034c3b4d8de437588c8bd77e3750e3b72fc83fdfa2925e43c0cfd1d2b",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-build-common-tests-for-ide/2.5.0-dev-9507/kotlin-build-common-tests-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-build-common-tests-for-ide/2.5.0-ij263-59/kotlin-build-common-tests-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-build-tools-api-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-build-tools-api-2.5.0-dev-9507.jar",
-    sha256 = "c59e88fb59198bf60ccc749f1b0236f62d388134bae0ca4da0b9e0b7c5259cce",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-build-tools-api/2.5.0-dev-9507/kotlin-build-tools-api-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-build-tools-api-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-build-tools-api-2.5.0-ij263-59.jar",
+    sha256 = "b41bccb2201256c09a891e4a6743035da1df7d7997443a3276233ebac1d98723",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-build-tools-api/2.5.0-ij263-59/kotlin-build-tools-api-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-build-tools-api-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-build-tools-api-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-build-tools-api-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-build-tools-api-2.5.0-ij263-59-sources.jar",
     sha256 = "00cbee892f5b04752b680433662387185044b32aece83c888776040cb774c2ea",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-build-tools-api/2.5.0-dev-9507/kotlin-build-tools-api-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-build-tools-api/2.5.0-ij263-59/kotlin-build-tools-api-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-build-tools-cri-impl-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-build-tools-cri-impl-2.5.0-dev-9507.jar",
-    sha256 = "51641a79e452ae97f90387380f6def0eeb81fb3ac5f533f9d68dff9eb3bab9eb",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-build-tools-cri-impl/2.5.0-dev-9507/kotlin-build-tools-cri-impl-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-build-tools-cri-impl-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-build-tools-cri-impl-2.5.0-ij263-59.jar",
+    sha256 = "0547f286496ad59ee1eeb936a59a48f342b35148e8848c7d43b272f7df46b4db",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-build-tools-cri-impl/2.5.0-ij263-59/kotlin-build-tools-cri-impl-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-build-tools-cri-impl-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-build-tools-cri-impl-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-build-tools-cri-impl-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-build-tools-cri-impl-2.5.0-ij263-59-sources.jar",
     sha256 = "1260a950a28573a9bc354be54c6c1875ef95f64858e609d6fe0bb6a23873912f",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-build-tools-cri-impl/2.5.0-dev-9507/kotlin-build-tools-cri-impl-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-build-tools-cri-impl/2.5.0-ij263-59/kotlin-build-tools-cri-impl-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-build-tools-impl-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-build-tools-impl-2.5.0-dev-9507.jar",
-    sha256 = "724cbbc7cf105f3c9ec7475799ceef95459eb1b067db60ac334e0af7fa89a5db",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-build-tools-impl/2.5.0-dev-9507/kotlin-build-tools-impl-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-build-tools-impl-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-build-tools-impl-2.5.0-ij263-59.jar",
+    sha256 = "84f4d41505ca48cdd841d69bdbab13b6d97c798420d97eb549a3a200e2f93100",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-build-tools-impl/2.5.0-ij263-59/kotlin-build-tools-impl-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-build-tools-impl-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-build-tools-impl-2.5.0-dev-9507-sources.jar",
-    sha256 = "76cedb07ef9e1d8f6db8bfdf6b6c1f45f23f8d671182284d601f05f8a0c77d6f",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-build-tools-impl/2.5.0-dev-9507/kotlin-build-tools-impl-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-build-tools-impl-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-build-tools-impl-2.5.0-ij263-59-sources.jar",
+    sha256 = "2139cd13a5645b57d182f46ac2d5b38e68f06396de74b230d7aaf23eb0ef41aa",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-build-tools-impl/2.5.0-ij263-59/kotlin-build-tools-impl-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-compiler-cli-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-compiler-cli-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-compiler-cli-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-compiler-cli-for-ide-2.5.0-ij263-59.jar",
     sha256 = "770648af80d3cfd9ca349c79bf3cd8ce07eeadac705f4979513edc6cc1af407c",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-cli-for-ide/2.5.0-dev-9507/kotlin-compiler-cli-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-cli-for-ide/2.5.0-ij263-59/kotlin-compiler-cli-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-compiler-cli-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-compiler-cli-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-compiler-cli-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-compiler-cli-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "5d2529fe0706fb2820b2d401d2e9e4ff0a909ee757cad6613933a0cec491d994",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-cli-for-ide/2.5.0-dev-9507/kotlin-compiler-cli-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-cli-for-ide/2.5.0-ij263-59/kotlin-compiler-cli-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-compiler-tests-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-compiler-tests-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-compiler-tests-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-compiler-tests-for-ide-2.5.0-ij263-59.jar",
     sha256 = "575660c57917134d3daec018c6feb9f9d300a6b53e71a463b384bead0befff9b",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-tests-for-ide/2.5.0-dev-9507/kotlin-compiler-tests-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-tests-for-ide/2.5.0-ij263-59/kotlin-compiler-tests-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-compiler-tests-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-compiler-tests-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-compiler-tests-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-compiler-tests-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "955b3549f0b417534dca3d294c3a8d7dbe806d609c179b5e5566363b31909d87",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-tests-for-ide/2.5.0-dev-9507/kotlin-compiler-tests-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-tests-for-ide/2.5.0-ij263-59/kotlin-compiler-tests-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
@@ -3886,17 +3886,17 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-gradle-statistics-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-gradle-statistics-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-gradle-statistics-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-gradle-statistics-for-ide-2.5.0-ij263-59.jar",
     sha256 = "b8df23cb564cc4cc53b6514a4ff6cb2217d546bd79fffa64aff660d0596f796c",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-gradle-statistics-for-ide/2.5.0-dev-9507/kotlin-gradle-statistics-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-gradle-statistics-for-ide/2.5.0-ij263-59/kotlin-gradle-statistics-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-gradle-statistics-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-gradle-statistics-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-gradle-statistics-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-gradle-statistics-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "686f64ed0e7211a5e91df339c9c78f38cdcb621dcc7808ba63ac622d14c3f507",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-gradle-statistics-for-ide/2.5.0-dev-9507/kotlin-gradle-statistics-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-gradle-statistics-for-ide/2.5.0-ij263-59/kotlin-gradle-statistics-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
@@ -3914,17 +3914,17 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-jps-plugin-classpath-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-jps-plugin-classpath-2.5.0-dev-9507.jar",
-    sha256 = "f52b556d402d83cf04bd6ee2c24d8586cdb27077f77479932f2fc43eb2149cba",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-jps-plugin-classpath/2.5.0-dev-9507/kotlin-jps-plugin-classpath-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-jps-plugin-classpath-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-jps-plugin-classpath-2.5.0-ij263-59.jar",
+    sha256 = "847829678546cf303aa02c5b2ef5614f343728415bcad9f41cc6f02451f1e56c",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-jps-plugin-classpath/2.5.0-ij263-59/kotlin-jps-plugin-classpath-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-jps-plugin-classpath-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-jps-plugin-classpath-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-jps-plugin-classpath-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-jps-plugin-classpath-2.5.0-ij263-59-sources.jar",
     sha256 = "099335ce9377facb45d98da54c32494e21404c2aa3f56e62527d6c4d70cb50a8",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-jps-plugin-classpath/2.5.0-dev-9507/kotlin-jps-plugin-classpath-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-jps-plugin-classpath/2.5.0-ij263-59/kotlin-jps-plugin-classpath-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
@@ -3942,31 +3942,31 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-objcexport-header-generator-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-objcexport-header-generator-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-objcexport-header-generator-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-objcexport-header-generator-for-ide-2.5.0-ij263-59.jar",
     sha256 = "8e587eef0fbee9bd4b16c7a281bb8ec0a7187dcc37f23cfd795697ee880dcca2",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-objcexport-header-generator-for-ide/2.5.0-dev-9507/kotlin-objcexport-header-generator-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-objcexport-header-generator-for-ide/2.5.0-ij263-59/kotlin-objcexport-header-generator-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-objcexport-header-generator-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-objcexport-header-generator-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-objcexport-header-generator-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-objcexport-header-generator-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "1171779d7b1101d3072b571baf3de3fbdac46b9ec30b063d08af7a4d9508f860",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-objcexport-header-generator-for-ide/2.5.0-dev-9507/kotlin-objcexport-header-generator-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-objcexport-header-generator-for-ide/2.5.0-ij263-59/kotlin-objcexport-header-generator-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-swift-export-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-swift-export-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-swift-export-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-swift-export-for-ide-2.5.0-ij263-59.jar",
     sha256 = "a06e01de716278888102c40c3b35dd98e145ca06110a9f53410e7c7c07b88440",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-swift-export-for-ide/2.5.0-dev-9507/kotlin-swift-export-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-swift-export-for-ide/2.5.0-ij263-59/kotlin-swift-export-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-swift-export-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-swift-export-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-swift-export-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-swift-export-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "145bb6b9e6a191c51f824a06386021bc76c07b1622ae89606a5c531fa7d7112d",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-swift-export-for-ide/2.5.0-dev-9507/kotlin-swift-export-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-swift-export-for-ide/2.5.0-ij263-59/kotlin-swift-export-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
@@ -4026,17 +4026,17 @@ http_file(
 )
 
 http_file(
-    name = "ai_grazie-grazie-rules-llm-0_4_31_http",
-    downloaded_file_path = "grazie-rules-llm-0.4.31.jar",
-    sha256 = "eee6c9ab9476c2065d7cd36de19cba68b6ce7f0dfe1bdbac3fe0ca9e7d5925d5",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/grazie-rules-llm/0.4.31/grazie-rules-llm-0.4.31.jar",
+    name = "ai_grazie-grazie-rules-llm-0_4_84_http",
+    downloaded_file_path = "grazie-rules-llm-0.4.84.jar",
+    sha256 = "9bdb395ac590163aeaf269aaf75c4e0143ffb1cec206557d864e2d5cf5bc6b19",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/grazie-rules-llm/0.4.84/grazie-rules-llm-0.4.84.jar",
 )
 
 http_file(
-    name = "ai_grazie-grazie-rules-llm-0_4_31-sources_http",
-    downloaded_file_path = "grazie-rules-llm-0.4.31-sources.jar",
-    sha256 = "6506b4e3b4c5fc3342e64097a67ab99803a067cce3dec2aac404abb3f22ed68c",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/grazie-rules-llm/0.4.31/grazie-rules-llm-0.4.31-sources.jar",
+    name = "ai_grazie-grazie-rules-llm-0_4_84-sources_http",
+    downloaded_file_path = "grazie-rules-llm-0.4.84-sources.jar",
+    sha256 = "cbf5e341579db874bcb174e0103bc8b519bf2e45197740d19e719db490a7a511",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/grazie-rules-llm/0.4.84/grazie-rules-llm-0.4.84-sources.jar",
 )
 
 http_file(
@@ -4068,17 +4068,17 @@ http_file(
 )
 
 http_file(
-    name = "ai_grazie_nlp-nlp-detect-jvm-0_9_8_http",
-    downloaded_file_path = "nlp-detect-jvm-0.9.8.jar",
-    sha256 = "0f1525b3bf6891012a0969a3edf024588a35d12c9aabb101089694ae39211a5c",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/nlp/nlp-detect-jvm/0.9.8/nlp-detect-jvm-0.9.8.jar",
+    name = "ai_grazie_nlp-nlp-detect-jvm-0_9_9_http",
+    downloaded_file_path = "nlp-detect-jvm-0.9.9.jar",
+    sha256 = "4aa6ad527503249b788e483e5d14e0d82412e7b33076d6bfd880e00f4b8653b5",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/nlp/nlp-detect-jvm/0.9.9/nlp-detect-jvm-0.9.9.jar",
 )
 
 http_file(
-    name = "ai_grazie_nlp-nlp-detect-jvm-0_9_8-sources_http",
-    downloaded_file_path = "nlp-detect-jvm-0.9.8-sources.jar",
-    sha256 = "564b5bc30787d09b765247ffccc97f3ef3e6da3ef5c9bad13213a659b9451924",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/nlp/nlp-detect-jvm/0.9.8/nlp-detect-jvm-0.9.8-sources.jar",
+    name = "ai_grazie_nlp-nlp-detect-jvm-0_9_9-sources_http",
+    downloaded_file_path = "nlp-detect-jvm-0.9.9-sources.jar",
+    sha256 = "ab155fe743f596a37ba2c370456c96b4fdca3eb2d9ee41dd352beef5e6f753e7",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/nlp/nlp-detect-jvm/0.9.9/nlp-detect-jvm-0.9.9-sources.jar",
 )
 
 http_file(
@@ -4124,52 +4124,52 @@ http_file(
 )
 
 http_file(
-    name = "ai_grazie_spell-gec-spell-engine-local-0_9_8_http",
-    downloaded_file_path = "gec-spell-engine-local-0.9.8.jar",
-    sha256 = "350c726bc31cd9e48dbfa668123e3b3afabfbee441c54d1c8d05ab475b232ff1",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/spell/gec-spell-engine-local/0.9.8/gec-spell-engine-local-0.9.8.jar",
+    name = "ai_grazie_spell-gec-spell-engine-local-0_9_9_http",
+    downloaded_file_path = "gec-spell-engine-local-0.9.9.jar",
+    sha256 = "42aff7c8947c3498c1bac6a917c4da92b5e620157bcd3cc8111a007bab5d2905",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/spell/gec-spell-engine-local/0.9.9/gec-spell-engine-local-0.9.9.jar",
 )
 
 http_file(
-    name = "ai_grazie_nlp-nlp-patterns-jvm-0_9_8_http",
-    downloaded_file_path = "nlp-patterns-jvm-0.9.8.jar",
-    sha256 = "0bf32feaf1a5d9450eea85805905e3d68ecd6e8bd87440119302bbb4f09ee8e7",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/nlp/nlp-patterns-jvm/0.9.8/nlp-patterns-jvm-0.9.8.jar",
+    name = "ai_grazie_nlp-nlp-patterns-jvm-0_9_9_http",
+    downloaded_file_path = "nlp-patterns-jvm-0.9.9.jar",
+    sha256 = "bb803faf250d74d84fa4a6f132f1c0ac7aa1053597d3753838d42ee6d0670514",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/nlp/nlp-patterns-jvm/0.9.9/nlp-patterns-jvm-0.9.9.jar",
 )
 
 http_file(
-    name = "ai_grazie_nlp-nlp-tokenizer-jvm-0_9_8_http",
-    downloaded_file_path = "nlp-tokenizer-jvm-0.9.8.jar",
-    sha256 = "5fec0357a74d87682d2e0b022fd7a228c09ca277336b24c5969011b01e5d0d35",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/nlp/nlp-tokenizer-jvm/0.9.8/nlp-tokenizer-jvm-0.9.8.jar",
+    name = "ai_grazie_nlp-nlp-tokenizer-jvm-0_9_9_http",
+    downloaded_file_path = "nlp-tokenizer-jvm-0.9.9.jar",
+    sha256 = "f57901776f1dd0db0c5bfa31ed885a223a51538cd3e66ebb1bfebab931c32b4e",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/nlp/nlp-tokenizer-jvm/0.9.9/nlp-tokenizer-jvm-0.9.9.jar",
 )
 
 http_file(
-    name = "ai_grazie_spell-gec-spell-engine-local-0_9_8-sources_http",
-    downloaded_file_path = "gec-spell-engine-local-0.9.8-sources.jar",
-    sha256 = "8eab24ec0b68ab138a0a18d9e5985c1629e29236ac77099f9f5b5fc373ce01b8",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/spell/gec-spell-engine-local/0.9.8/gec-spell-engine-local-0.9.8-sources.jar",
+    name = "ai_grazie_spell-gec-spell-engine-local-0_9_9-sources_http",
+    downloaded_file_path = "gec-spell-engine-local-0.9.9-sources.jar",
+    sha256 = "3a4ad10a9ae449aaa29d68bd54a4f2ba610de122f2e1d4073b9527341abb0d7c",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/spell/gec-spell-engine-local/0.9.9/gec-spell-engine-local-0.9.9-sources.jar",
 )
 
 http_file(
-    name = "ai_grazie_nlp-nlp-patterns-jvm-0_9_8-sources_http",
-    downloaded_file_path = "nlp-patterns-jvm-0.9.8-sources.jar",
-    sha256 = "279f6e9a551afda03f86be6a2e399e6a65b7ca2c7ccbd52923d156b922568121",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/nlp/nlp-patterns-jvm/0.9.8/nlp-patterns-jvm-0.9.8-sources.jar",
+    name = "ai_grazie_nlp-nlp-patterns-jvm-0_9_9-sources_http",
+    downloaded_file_path = "nlp-patterns-jvm-0.9.9-sources.jar",
+    sha256 = "d9d743381c66577e8a9cd6025425f700a93c714b318b331067d436f737a677a5",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/nlp/nlp-patterns-jvm/0.9.9/nlp-patterns-jvm-0.9.9-sources.jar",
 )
 
 http_file(
-    name = "ai_grazie_nlp-nlp-tokenizer-jvm-0_9_8-sources_http",
-    downloaded_file_path = "nlp-tokenizer-jvm-0.9.8-sources.jar",
-    sha256 = "e5914bfb55aac2dfc63bc4e79d8d0b682d5ba20ee7caaf5fe0fcee7e24dde28f",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/nlp/nlp-tokenizer-jvm/0.9.8/nlp-tokenizer-jvm-0.9.8-sources.jar",
+    name = "ai_grazie_nlp-nlp-tokenizer-jvm-0_9_9-sources_http",
+    downloaded_file_path = "nlp-tokenizer-jvm-0.9.9-sources.jar",
+    sha256 = "cd9dbace3709df00d17accc0b816a838d8b151129d46fb053c2bd373b9311fae",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/nlp/nlp-tokenizer-jvm/0.9.9/nlp-tokenizer-jvm-0.9.9-sources.jar",
 )
 
 http_file(
-    name = "ai_grazie_spell-hunspell-en-0_9_8_http",
-    downloaded_file_path = "hunspell-en-0.9.8.jar",
-    sha256 = "d8a98df31e024977148e5bb9284b741aeeafe5f0a49b7c50b1934a5b244a2340",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/spell/hunspell-en/0.9.8/hunspell-en-0.9.8.jar",
+    name = "ai_grazie_spell-hunspell-en-0_9_9_http",
+    downloaded_file_path = "hunspell-en-0.9.9.jar",
+    sha256 = "a3bda9afe6f9f619a58473ca31320bd9872a903a2330fb0be02239490c7d1eea",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/grazi/grazie-platform-public/ai/grazie/spell/hunspell-en/0.9.9/hunspell-en-0.9.9.jar",
 )
 
 http_file(
@@ -5244,59 +5244,66 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_compose_foundation-foundation-desktop-1_12_1_http",
-    downloaded_file_path = "foundation-desktop-1.12.1.jar",
-    sha256 = "e1dc29cd9de2f1628a741866a112eedc62fec43bc548d0e4f434bf31207fd1e3",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/foundation/foundation-desktop/1.12.1/foundation-desktop-1.12.1.jar",
+    name = "org_jetbrains_compose_foundation-foundation-desktop-1_13_0-beta01_http",
+    downloaded_file_path = "foundation-desktop-1.13.0-beta01.jar",
+    sha256 = "dee25871c8bb55b25525145ac6dbd1e43c082bf87bb1225aba7dda86eeda828a",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/foundation/foundation-desktop/1.13.0-beta01/foundation-desktop-1.13.0-beta01.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_animation-animation-desktop-1_12_1_http",
-    downloaded_file_path = "animation-desktop-1.12.1.jar",
-    sha256 = "755ca81764d5aae7afb2d5f72e3253a44a1cc9c0f890d1dcc319f0eb8f00736b",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/animation/animation-desktop/1.12.1/animation-desktop-1.12.1.jar",
+    name = "androidx_graphics-graphics-shapes-desktop-1_1_0_http",
+    downloaded_file_path = "graphics-shapes-desktop-1.1.0.jar",
+    sha256 = "8d7a4d3812cae2e3ef8272e97f6e9917ae45931f17cf1391f0246a92c955d9f4",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/graphics/graphics-shapes-desktop/1.1.0/graphics-shapes-desktop-1.1.0.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_animation-animation-core-desktop-1_12_1_http",
-    downloaded_file_path = "animation-core-desktop-1.12.1.jar",
-    sha256 = "d988b6b7d867146825a9da38e1522fc50580aa14986ab22a8b724fcdcef17875",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/animation/animation-core-desktop/1.12.1/animation-core-desktop-1.12.1.jar",
+    name = "org_jetbrains_compose_animation-animation-desktop-1_13_0-beta01_http",
+    downloaded_file_path = "animation-desktop-1.13.0-beta01.jar",
+    sha256 = "528f62670ac244cd73677bc7bc499b185a6c4fe67358c4b40e5ce0699a94c2a0",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/animation/animation-desktop/1.13.0-beta01/animation-desktop-1.13.0-beta01.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_ui-ui-geometry-desktop-1_12_1_http",
-    downloaded_file_path = "ui-geometry-desktop-1.12.1.jar",
-    sha256 = "2cde44d95ba21654dcced3a3098bdd171b3ef5b17ef7fc6cec0d25983dbc9fa0",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-geometry-desktop/1.12.1/ui-geometry-desktop-1.12.1.jar",
+    name = "org_jetbrains_compose_animation-animation-core-desktop-1_13_0-beta01_http",
+    downloaded_file_path = "animation-core-desktop-1.13.0-beta01.jar",
+    sha256 = "5813734d596bff434ce2d4350afed30870d708a423e9871e0bf63e48491e4344",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/animation/animation-core-desktop/1.13.0-beta01/animation-core-desktop-1.13.0-beta01.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_ui-ui-graphics-desktop-1_12_1_http",
-    downloaded_file_path = "ui-graphics-desktop-1.12.1.jar",
-    sha256 = "92fddd7609d77a803f7083b1b7dd5a651cba10be27c105361a5d0b3894932085",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-graphics-desktop/1.12.1/ui-graphics-desktop-1.12.1.jar",
+    name = "org_jetbrains_compose_ui-ui-geometry-desktop-1_13_0-beta01_http",
+    downloaded_file_path = "ui-geometry-desktop-1.13.0-beta01.jar",
+    sha256 = "2e8fabd49660ca72835679b6227cc3257cb2ccb4d3a611e1749ce00eda3992bb",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-geometry-desktop/1.13.0-beta01/ui-geometry-desktop-1.13.0-beta01.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_foundation-foundation-layout-desktop-1_12_1_http",
-    downloaded_file_path = "foundation-layout-desktop-1.12.1.jar",
-    sha256 = "57b54c104bae9eea0e90bb26487f8b64ead09a473f1b32cbed8579084f485e7b",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/foundation/foundation-layout-desktop/1.12.1/foundation-layout-desktop-1.12.1.jar",
+    name = "org_jetbrains_compose_ui-ui-graphics-desktop-1_13_0-beta01_http",
+    downloaded_file_path = "ui-graphics-desktop-1.13.0-beta01.jar",
+    sha256 = "f07735f0407ff1c320b0c470b86a64f7367b3edc3c1b69e4eda5e53134102bd3",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-graphics-desktop/1.13.0-beta01/ui-graphics-desktop-1.13.0-beta01.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_ui-ui-unit-desktop-1_12_1_http",
-    downloaded_file_path = "ui-unit-desktop-1.12.1.jar",
-    sha256 = "7c4998f1224f241dbe88fa59701d697d598fe8979a4acaed717b8365d4cd9300",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-unit-desktop/1.12.1/ui-unit-desktop-1.12.1.jar",
+    name = "org_jetbrains_compose_foundation-foundation-layout-desktop-1_13_0-beta01_http",
+    downloaded_file_path = "foundation-layout-desktop-1.13.0-beta01.jar",
+    sha256 = "43da49b9520b1ba4b6f4b608e2ff68e2dddfeee8721fa1c4972f448a12a8fc4b",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/foundation/foundation-layout-desktop/1.13.0-beta01/foundation-layout-desktop-1.13.0-beta01.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_ui-ui-desktop-1_12_1_http",
-    downloaded_file_path = "ui-desktop-1.12.1.jar",
-    sha256 = "eaee42812c81cf1f1a925088bd7e847a343decbc3ccb1682f00f203123a51a17",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-desktop/1.12.1/ui-desktop-1.12.1.jar",
+    name = "org_jetbrains_compose_ui-ui-unit-desktop-1_13_0-beta01_http",
+    downloaded_file_path = "ui-unit-desktop-1.13.0-beta01.jar",
+    sha256 = "18aed0065bc9e36100cd98a713ac9547994e334fb7e0016f46631d854bd3d015",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-unit-desktop/1.13.0-beta01/ui-unit-desktop-1.13.0-beta01.jar",
+)
+
+http_file(
+    name = "org_jetbrains_compose_ui-ui-desktop-1_13_0-beta01_http",
+    downloaded_file_path = "ui-desktop-1.13.0-beta01.jar",
+    sha256 = "17039f8f4847426ae15e95c54064518513e65a3773d404a7b5f0cca8cef76578",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-desktop/1.13.0-beta01/ui-desktop-1.13.0-beta01.jar",
 )
 
 http_file(
@@ -5328,17 +5335,24 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_compose_ui-ui-text-desktop-1_12_1_http",
-    downloaded_file_path = "ui-text-desktop-1.12.1.jar",
-    sha256 = "672331d7e1440f2406f6a9b6d3d61475316cf622d0dbbe910e47bdbd69861c38",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-text-desktop/1.12.1/ui-text-desktop-1.12.1.jar",
+    name = "org_jetbrains_compose_ui-ui-skiko-desktop-1_13_0-beta01_http",
+    downloaded_file_path = "ui-skiko-desktop-1.13.0-beta01.jar",
+    sha256 = "66601299ad8eebb65d9677281a877f3e2edf3989600ffdcf0d5ac0279409be8a",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-skiko-desktop/1.13.0-beta01/ui-skiko-desktop-1.13.0-beta01.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_ui-ui-util-desktop-1_12_1_http",
-    downloaded_file_path = "ui-util-desktop-1.12.1.jar",
-    sha256 = "bb81e9748c9bcadeaeb99bab647e21442e62e253a3a497a213c68e040cb2b385",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-util-desktop/1.12.1/ui-util-desktop-1.12.1.jar",
+    name = "org_jetbrains_compose_ui-ui-text-desktop-1_13_0-beta01_http",
+    downloaded_file_path = "ui-text-desktop-1.13.0-beta01.jar",
+    sha256 = "63fa8dbffb635fa43236a06e16357f698dec4e8be2ba60a3e316dce6b4a82dbf",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-text-desktop/1.13.0-beta01/ui-text-desktop-1.13.0-beta01.jar",
+)
+
+http_file(
+    name = "org_jetbrains_compose_ui-ui-util-desktop-1_13_0-beta01_http",
+    downloaded_file_path = "ui-util-desktop-1.13.0-beta01.jar",
+    sha256 = "24835324992e80e395d44844ab3c04cab48ca8a6fec132f3de18096d94db6e8c",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-util-desktop/1.13.0-beta01/ui-util-desktop-1.13.0-beta01.jar",
 )
 
 http_file(
@@ -5349,59 +5363,66 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_compose_foundation-foundation-desktop-1_12_1-sources_http",
-    downloaded_file_path = "foundation-desktop-1.12.1-sources.jar",
-    sha256 = "4cf66b89391b97240506365499b9524af55cf0fabf33674894b3e599feff938e",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/foundation/foundation-desktop/1.12.1/foundation-desktop-1.12.1-sources.jar",
+    name = "org_jetbrains_compose_foundation-foundation-desktop-1_13_0-beta01-sources_http",
+    downloaded_file_path = "foundation-desktop-1.13.0-beta01-sources.jar",
+    sha256 = "49287cd3aadb89358ee8d3534ba0f2aed39b2f00ca82aaad1d8406841fc6cffd",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/foundation/foundation-desktop/1.13.0-beta01/foundation-desktop-1.13.0-beta01-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_animation-animation-desktop-1_12_1-sources_http",
-    downloaded_file_path = "animation-desktop-1.12.1-sources.jar",
-    sha256 = "4588561eb7bea59fdab2de778d4e1bd8b9f44da22718f92b2214d573f850e563",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/animation/animation-desktop/1.12.1/animation-desktop-1.12.1-sources.jar",
+    name = "androidx_graphics-graphics-shapes-desktop-1_1_0-sources_http",
+    downloaded_file_path = "graphics-shapes-desktop-1.1.0-sources.jar",
+    sha256 = "724fd3727c9b76a9fc31004a8c05499328c3a5b6090931239af170919f795696",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/graphics/graphics-shapes-desktop/1.1.0/graphics-shapes-desktop-1.1.0-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_animation-animation-core-desktop-1_12_1-sources_http",
-    downloaded_file_path = "animation-core-desktop-1.12.1-sources.jar",
-    sha256 = "2dce6e464f06890c0e75f4e007b176411b818d90a7d09fd11441e74dec141f2c",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/animation/animation-core-desktop/1.12.1/animation-core-desktop-1.12.1-sources.jar",
+    name = "org_jetbrains_compose_animation-animation-desktop-1_13_0-beta01-sources_http",
+    downloaded_file_path = "animation-desktop-1.13.0-beta01-sources.jar",
+    sha256 = "12234e0387f222361c2a45660c8d96105b5db4108333621bb0d88e877b75900e",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/animation/animation-desktop/1.13.0-beta01/animation-desktop-1.13.0-beta01-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_ui-ui-geometry-desktop-1_12_1-sources_http",
-    downloaded_file_path = "ui-geometry-desktop-1.12.1-sources.jar",
-    sha256 = "8d155f4336b651706aa2ff9fd67e59f4c2c833dd8a0deef5c033298bc01fc8c9",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-geometry-desktop/1.12.1/ui-geometry-desktop-1.12.1-sources.jar",
+    name = "org_jetbrains_compose_animation-animation-core-desktop-1_13_0-beta01-sources_http",
+    downloaded_file_path = "animation-core-desktop-1.13.0-beta01-sources.jar",
+    sha256 = "918e25ceaa46e5899bc40dd89e340eb90969f56a636d841416723dfd7a234387",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/animation/animation-core-desktop/1.13.0-beta01/animation-core-desktop-1.13.0-beta01-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_ui-ui-graphics-desktop-1_12_1-sources_http",
-    downloaded_file_path = "ui-graphics-desktop-1.12.1-sources.jar",
-    sha256 = "0ea400f9ebc1f4299075b9519d9c7411cbfaceff876ae7f5f01ddca22cf06c81",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-graphics-desktop/1.12.1/ui-graphics-desktop-1.12.1-sources.jar",
+    name = "org_jetbrains_compose_ui-ui-geometry-desktop-1_13_0-beta01-sources_http",
+    downloaded_file_path = "ui-geometry-desktop-1.13.0-beta01-sources.jar",
+    sha256 = "723c977721c40c5eafc7661e0267e692350d804a293ed4c442c316d68deeea55",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-geometry-desktop/1.13.0-beta01/ui-geometry-desktop-1.13.0-beta01-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_foundation-foundation-layout-desktop-1_12_1-sources_http",
-    downloaded_file_path = "foundation-layout-desktop-1.12.1-sources.jar",
-    sha256 = "835161a06df5151665b7710a1709e7070082996ae2d7756d86cfd92a33c0edba",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/foundation/foundation-layout-desktop/1.12.1/foundation-layout-desktop-1.12.1-sources.jar",
+    name = "org_jetbrains_compose_ui-ui-graphics-desktop-1_13_0-beta01-sources_http",
+    downloaded_file_path = "ui-graphics-desktop-1.13.0-beta01-sources.jar",
+    sha256 = "381b5f0de9f76ed4e0e34bb2d39aecbf140e99ca37667a9e60a90293c6940957",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-graphics-desktop/1.13.0-beta01/ui-graphics-desktop-1.13.0-beta01-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_ui-ui-unit-desktop-1_12_1-sources_http",
-    downloaded_file_path = "ui-unit-desktop-1.12.1-sources.jar",
-    sha256 = "0acba1d10bb8c342ec0f42e1614f82315b6bc1a924536b235c54248281934246",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-unit-desktop/1.12.1/ui-unit-desktop-1.12.1-sources.jar",
+    name = "org_jetbrains_compose_foundation-foundation-layout-desktop-1_13_0-beta01-sources_http",
+    downloaded_file_path = "foundation-layout-desktop-1.13.0-beta01-sources.jar",
+    sha256 = "01486f28279776b4c3b3463a4e8ebc50afb3e3f7ee735fdfcdaa64589929d5c7",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/foundation/foundation-layout-desktop/1.13.0-beta01/foundation-layout-desktop-1.13.0-beta01-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_ui-ui-desktop-1_12_1-sources_http",
-    downloaded_file_path = "ui-desktop-1.12.1-sources.jar",
-    sha256 = "ae1ccb98d6d7335c7e2d0ec5024e6cda800d1737bab3477f81c45914e27b786e",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-desktop/1.12.1/ui-desktop-1.12.1-sources.jar",
+    name = "org_jetbrains_compose_ui-ui-unit-desktop-1_13_0-beta01-sources_http",
+    downloaded_file_path = "ui-unit-desktop-1.13.0-beta01-sources.jar",
+    sha256 = "7c8ed8959b8af902d733ebf4be39990a106bc0f962efef88647115d1efd76974",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-unit-desktop/1.13.0-beta01/ui-unit-desktop-1.13.0-beta01-sources.jar",
+)
+
+http_file(
+    name = "org_jetbrains_compose_ui-ui-desktop-1_13_0-beta01-sources_http",
+    downloaded_file_path = "ui-desktop-1.13.0-beta01-sources.jar",
+    sha256 = "fccf8ca96369a0b5cd98e3122a80333280e89e1efc7686df2e90d8cfdb58d38f",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-desktop/1.13.0-beta01/ui-desktop-1.13.0-beta01-sources.jar",
 )
 
 http_file(
@@ -5433,17 +5454,24 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_compose_ui-ui-text-desktop-1_12_1-sources_http",
-    downloaded_file_path = "ui-text-desktop-1.12.1-sources.jar",
-    sha256 = "937ef4aa07ca3293fc8c217a5af52b4edda2ee1f6669b82095fc77efc192eeb2",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-text-desktop/1.12.1/ui-text-desktop-1.12.1-sources.jar",
+    name = "org_jetbrains_compose_ui-ui-skiko-desktop-1_13_0-beta01-sources_http",
+    downloaded_file_path = "ui-skiko-desktop-1.13.0-beta01-sources.jar",
+    sha256 = "6234a492375d2850a3362b4117e4498e751db837960289a1dd2e409f6051a1d5",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-skiko-desktop/1.13.0-beta01/ui-skiko-desktop-1.13.0-beta01-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_ui-ui-util-desktop-1_12_1-sources_http",
-    downloaded_file_path = "ui-util-desktop-1.12.1-sources.jar",
-    sha256 = "17fdc82101ab5b723405d71ad0056c20a6459089a52c75d484ccb22580d24c5d",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-util-desktop/1.12.1/ui-util-desktop-1.12.1-sources.jar",
+    name = "org_jetbrains_compose_ui-ui-text-desktop-1_13_0-beta01-sources_http",
+    downloaded_file_path = "ui-text-desktop-1.13.0-beta01-sources.jar",
+    sha256 = "aff05f421f468c7afccafcb8738843dd8c54ddc12bbdd6f789680b1cacbfcf2a",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-text-desktop/1.13.0-beta01/ui-text-desktop-1.13.0-beta01-sources.jar",
+)
+
+http_file(
+    name = "org_jetbrains_compose_ui-ui-util-desktop-1_13_0-beta01-sources_http",
+    downloaded_file_path = "ui-util-desktop-1.13.0-beta01-sources.jar",
+    sha256 = "d075e12be83f24c403dd4b59133fec18d24d8ab72adc21a1feaf5f9d48fe627c",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-util-desktop/1.13.0-beta01/ui-util-desktop-1.13.0-beta01-sources.jar",
 )
 
 http_file(
@@ -5454,129 +5482,115 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_compose_ui-ui-test-junit4-desktop-1_12_1_http",
-    downloaded_file_path = "ui-test-junit4-desktop-1.12.1.jar",
-    sha256 = "4a198be74dcf9097de7366065b34c1ac821e2aefc5687fc726e0df93dfd6c578",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-test-junit4-desktop/1.12.1/ui-test-junit4-desktop-1.12.1.jar",
+    name = "org_jetbrains_compose_ui-ui-test-junit4-desktop-1_13_0-beta01_http",
+    downloaded_file_path = "ui-test-junit4-desktop-1.13.0-beta01.jar",
+    sha256 = "8f74143564422e63a521e7954096466efa1b7d2eb07d7bf32e425710605c3f32",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-test-junit4-desktop/1.13.0-beta01/ui-test-junit4-desktop-1.13.0-beta01.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_ui-ui-test-desktop-1_12_1_http",
-    downloaded_file_path = "ui-test-desktop-1.12.1.jar",
-    sha256 = "660fa942dca3fad63d2436841eba124a8908b686961a912f4a0dcddd29469e52",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-test-desktop/1.12.1/ui-test-desktop-1.12.1.jar",
+    name = "org_jetbrains_compose_ui-ui-test-desktop-1_13_0-beta01_http",
+    downloaded_file_path = "ui-test-desktop-1.13.0-beta01.jar",
+    sha256 = "73c085d8e75a991642e37dbbbdaa6f86db278121b7293d27fe0a645a84fa9616",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-test-desktop/1.13.0-beta01/ui-test-desktop-1.13.0-beta01.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_ui-ui-test-junit4-desktop-1_12_1-sources_http",
-    downloaded_file_path = "ui-test-junit4-desktop-1.12.1-sources.jar",
-    sha256 = "81569973e93355c12f24bf6256266bf14787375a35fa4ccc093dfc142c2a9309",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-test-junit4-desktop/1.12.1/ui-test-junit4-desktop-1.12.1-sources.jar",
+    name = "org_jetbrains_compose_ui-ui-test-junit4-desktop-1_13_0-beta01-sources_http",
+    downloaded_file_path = "ui-test-junit4-desktop-1.13.0-beta01-sources.jar",
+    sha256 = "74f796d735e09150f11fea3dff2cee552e414755be7b7ab6b545bd50f8d3364d",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-test-junit4-desktop/1.13.0-beta01/ui-test-junit4-desktop-1.13.0-beta01-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_ui-ui-test-desktop-1_12_1-sources_http",
-    downloaded_file_path = "ui-test-desktop-1.12.1-sources.jar",
-    sha256 = "60e1e54847b118b104a2e50917e8a9e8a75829e473834355c61604a6a7c123c8",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-test-desktop/1.12.1/ui-test-desktop-1.12.1-sources.jar",
+    name = "org_jetbrains_compose_ui-ui-test-desktop-1_13_0-beta01-sources_http",
+    downloaded_file_path = "ui-test-desktop-1.13.0-beta01-sources.jar",
+    sha256 = "a47206e0078d69f66cb9db6a6f1932ef9ecb814080c710254b8ffa686b42a701",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/ui/ui-test-desktop/1.13.0-beta01/ui-test-desktop-1.13.0-beta01-sources.jar",
 )
 
 http_file(
-    name = "androidx_compose_runtime-runtime-desktop-1_12_1_http",
-    downloaded_file_path = "runtime-desktop-1.12.1.jar",
-    sha256 = "ed390d7bf7bdba951359d127f4c1ddd223f535f5a6a63078c5c5ac6b6924eb08",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-desktop/1.12.1/runtime-desktop-1.12.1.jar",
+    name = "androidx_compose_runtime-runtime-desktop-1_13_0-beta01_http",
+    downloaded_file_path = "runtime-desktop-1.13.0-beta01.jar",
+    sha256 = "1f4c7f9a349c84a9c93d42b6149c867aa3141367c5b583b8430b0720e33e14c5",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-desktop/1.13.0-beta01/runtime-desktop-1.13.0-beta01.jar",
 )
 
 http_file(
-    name = "androidx_collection-collection-jvm-1_5_0_http",
-    downloaded_file_path = "collection-jvm-1.5.0.jar",
-    sha256 = "70b35924e4babcdffa37d0e575ee039c56a2d97123342624c48b603233704341",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/collection/collection-jvm/1.5.0/collection-jvm-1.5.0.jar",
+    name = "androidx_compose_runtime-runtime-annotation-jvm-1_13_0-beta01_http",
+    downloaded_file_path = "runtime-annotation-jvm-1.13.0-beta01.jar",
+    sha256 = "d5afbc509919492ddfbb7dddd480a0fbcb5ed1e641a2c3fb52d17d1789921b89",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-annotation-jvm/1.13.0-beta01/runtime-annotation-jvm-1.13.0-beta01.jar",
 )
 
 http_file(
-    name = "androidx_compose_runtime-runtime-annotation-jvm-1_12_1_http",
-    downloaded_file_path = "runtime-annotation-jvm-1.12.1.jar",
-    sha256 = "e291a6ae01ab71a7f48a568ec9744c6bf9b3f46ef72fbcdeb28c3407ae531c5e",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-annotation-jvm/1.12.1/runtime-annotation-jvm-1.12.1.jar",
+    name = "androidx_compose_runtime-runtime-desktop-1_13_0-beta01-sources_http",
+    downloaded_file_path = "runtime-desktop-1.13.0-beta01-sources.jar",
+    sha256 = "43c0102e3de638807dc912ff312ca1e9f2ae31022321fba84c82d84686baf216",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-desktop/1.13.0-beta01/runtime-desktop-1.13.0-beta01-sources.jar",
 )
 
 http_file(
-    name = "androidx_compose_runtime-runtime-desktop-1_12_1-sources_http",
-    downloaded_file_path = "runtime-desktop-1.12.1-sources.jar",
-    sha256 = "45f2757069be7d7f99cf4692bac068ef23a0e84a7a27d28fc9c12b8610c4ccdd",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-desktop/1.12.1/runtime-desktop-1.12.1-sources.jar",
-)
-
-http_file(
-    name = "androidx_collection-collection-jvm-1_5_0-sources_http",
-    downloaded_file_path = "collection-jvm-1.5.0-sources.jar",
-    sha256 = "bcc6197ec5fb349e86ae3ba6c94b164d3a9ac5a03d9f9c235d7c4eb24e5878b3",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/collection/collection-jvm/1.5.0/collection-jvm-1.5.0-sources.jar",
-)
-
-http_file(
-    name = "androidx_compose_runtime-runtime-annotation-jvm-1_12_1-sources_http",
-    downloaded_file_path = "runtime-annotation-jvm-1.12.1-sources.jar",
+    name = "androidx_compose_runtime-runtime-annotation-jvm-1_13_0-beta01-sources_http",
+    downloaded_file_path = "runtime-annotation-jvm-1.13.0-beta01-sources.jar",
     sha256 = "272b2b47cf1d938a66fa4c92e73ab8820c91f9c0d07208050aa5986988bc73b9",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-annotation-jvm/1.12.1/runtime-annotation-jvm-1.12.1-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-annotation-jvm/1.13.0-beta01/runtime-annotation-jvm-1.13.0-beta01-sources.jar",
 )
 
 http_file(
-    name = "androidx_compose_runtime-runtime-retain-desktop-1_12_1_http",
-    downloaded_file_path = "runtime-retain-desktop-1.12.1.jar",
-    sha256 = "9b7e62a7df333c33eff9e1a6d6c2508a4d8fe4b7a43778075538fe3da4bc4485",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-retain-desktop/1.12.1/runtime-retain-desktop-1.12.1.jar",
+    name = "androidx_compose_runtime-runtime-retain-desktop-1_13_0-beta01_http",
+    downloaded_file_path = "runtime-retain-desktop-1.13.0-beta01.jar",
+    sha256 = "7bdca5d4fb5eeb8940ef2105da33a3e50624e4a1460e27f78b04cd9d98261f28",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-retain-desktop/1.13.0-beta01/runtime-retain-desktop-1.13.0-beta01.jar",
 )
 
 http_file(
-    name = "androidx_compose_runtime-runtime-retain-desktop-1_12_1-sources_http",
-    downloaded_file_path = "runtime-retain-desktop-1.12.1-sources.jar",
-    sha256 = "9a80feee1db395d07f25d26d816fa351a6bb1308b9ebe6c8d14b59c0aa617f41",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-retain-desktop/1.12.1/runtime-retain-desktop-1.12.1-sources.jar",
+    name = "androidx_compose_runtime-runtime-retain-desktop-1_13_0-beta01-sources_http",
+    downloaded_file_path = "runtime-retain-desktop-1.13.0-beta01-sources.jar",
+    sha256 = "098e81ea4b28936d558396443bac8bcc3a5474312338855207f42dda394cca41",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-retain-desktop/1.13.0-beta01/runtime-retain-desktop-1.13.0-beta01-sources.jar",
 )
 
 http_file(
-    name = "androidx_compose_runtime-runtime-saveable-desktop-1_12_1_http",
-    downloaded_file_path = "runtime-saveable-desktop-1.12.1.jar",
-    sha256 = "069949667409ab6de21053f9fdbff0869ae2a1f70a7212cdb89e7d409fd2552c",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-saveable-desktop/1.12.1/runtime-saveable-desktop-1.12.1.jar",
+    name = "androidx_compose_runtime-runtime-saveable-desktop-1_13_0-beta01_http",
+    downloaded_file_path = "runtime-saveable-desktop-1.13.0-beta01.jar",
+    sha256 = "9e3c5b17c993b10bc082c277c5074b632e57701cbec2ea8b8aac6a98896bf7aa",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-saveable-desktop/1.13.0-beta01/runtime-saveable-desktop-1.13.0-beta01.jar",
 )
 
 http_file(
-    name = "androidx_savedstate-savedstate-compose-desktop-1_3_2_http",
-    downloaded_file_path = "savedstate-compose-desktop-1.3.2.jar",
-    sha256 = "4a94787a6e5bcfe143390a4f2737d4425d2ea867f2b34a847de6cda3c6ccc58a",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-compose-desktop/1.3.2/savedstate-compose-desktop-1.3.2.jar",
+    name = "androidx_savedstate-savedstate-compose-desktop-1_5_0_http",
+    downloaded_file_path = "savedstate-compose-desktop-1.5.0.jar",
+    sha256 = "67be8f2949943826f652c2b5b6910a1af0872f1457e59445ab227c99023ff42b",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-compose-desktop/1.5.0/savedstate-compose-desktop-1.5.0.jar",
 )
 
 http_file(
-    name = "androidx_savedstate-savedstate-desktop-1_3_2_http",
-    downloaded_file_path = "savedstate-desktop-1.3.2.jar",
-    sha256 = "c5c89062ba8402b8f8657efd54db1ff192f91ca95fae59c3b418fbc477c3e3ea",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-desktop/1.3.2/savedstate-desktop-1.3.2.jar",
+    name = "androidx_savedstate-savedstate-desktop-1_5_0_http",
+    downloaded_file_path = "savedstate-desktop-1.5.0.jar",
+    sha256 = "58198c6c979a400fc7831f1ca51d8caa972ca0b1fbe3df5e469b53cf552332b5",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-desktop/1.5.0/savedstate-desktop-1.5.0.jar",
 )
 
 http_file(
-    name = "androidx_lifecycle-lifecycle-runtime-compose-desktop-2_9_4_http",
-    downloaded_file_path = "lifecycle-runtime-compose-desktop-2.9.4.jar",
-    sha256 = "d25c083df93da718a1876a3293bd15f7dc7a811e998735943bce590683a57835",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-compose-desktop/2.9.4/lifecycle-runtime-compose-desktop-2.9.4.jar",
+    name = "androidx_lifecycle-lifecycle-runtime-compose-desktop-2_10_0_http",
+    downloaded_file_path = "lifecycle-runtime-compose-desktop-2.10.0.jar",
+    sha256 = "4d233eeecc6e2769a76442830c5fd1884057c36d0ce2745167193a10cc8976f8",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-compose-desktop/2.10.0/lifecycle-runtime-compose-desktop-2.10.0.jar",
 )
 
 http_file(
-    name = "androidx_lifecycle-lifecycle-runtime-desktop-2_9_4_http",
-    downloaded_file_path = "lifecycle-runtime-desktop-2.9.4.jar",
-    sha256 = "2fb49f76d1021792fb359e0a9246c1509f2f5b555f0a46591d24d58deb68bd5c",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-desktop/2.9.4/lifecycle-runtime-desktop-2.9.4.jar",
+    name = "androidx_lifecycle-lifecycle-runtime-desktop-2_10_0_http",
+    downloaded_file_path = "lifecycle-runtime-desktop-2.10.0.jar",
+    sha256 = "6f70b76fb7a262f47b99317c23271c28a89ad18400547b4bfefbd2ef04500f90",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-desktop/2.10.0/lifecycle-runtime-desktop-2.10.0.jar",
 )
 
 http_file(
-    name = "androidx_lifecycle-lifecycle-common-jvm-2_9_4_http",
-    downloaded_file_path = "lifecycle-common-jvm-2.9.4.jar",
-    sha256 = "37d89b2101f074ac6c260917dabb185607645ee200aa3018c7c5bde70edcf184",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common-jvm/2.9.4/lifecycle-common-jvm-2.9.4.jar",
+    name = "androidx_lifecycle-lifecycle-common-jvm-2_10_0_http",
+    downloaded_file_path = "lifecycle-common-jvm-2.10.0.jar",
+    sha256 = "15943082d87bcd78830398fa377f2c8b12643de290d0906ed8e49a2d335ddb54",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common-jvm/2.10.0/lifecycle-common-jvm-2.10.0.jar",
 )
 
 http_file(
@@ -5594,45 +5608,45 @@ http_file(
 )
 
 http_file(
-    name = "androidx_compose_runtime-runtime-saveable-desktop-1_12_1-sources_http",
-    downloaded_file_path = "runtime-saveable-desktop-1.12.1-sources.jar",
-    sha256 = "2efde23b7ed4dd4927cdb8bea40d288f3df888b81e5c3f66a1387d61cbaba06c",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-saveable-desktop/1.12.1/runtime-saveable-desktop-1.12.1-sources.jar",
+    name = "androidx_compose_runtime-runtime-saveable-desktop-1_13_0-beta01-sources_http",
+    downloaded_file_path = "runtime-saveable-desktop-1.13.0-beta01-sources.jar",
+    sha256 = "c08e8b61071d882ef81569c842766889c903fe632a59fd487795b820ffbfabd1",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-saveable-desktop/1.13.0-beta01/runtime-saveable-desktop-1.13.0-beta01-sources.jar",
 )
 
 http_file(
-    name = "androidx_savedstate-savedstate-compose-desktop-1_3_2-sources_http",
-    downloaded_file_path = "savedstate-compose-desktop-1.3.2-sources.jar",
-    sha256 = "87632984d47b10696a5b49c80c6876e0e1e65713695807959e10496b8912ba45",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-compose-desktop/1.3.2/savedstate-compose-desktop-1.3.2-sources.jar",
+    name = "androidx_savedstate-savedstate-compose-desktop-1_5_0-sources_http",
+    downloaded_file_path = "savedstate-compose-desktop-1.5.0-sources.jar",
+    sha256 = "2192d4ec5d0be2d60057c3802cc38c1dbe7f504df22f5be5fd3504b19b6ca883",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-compose-desktop/1.5.0/savedstate-compose-desktop-1.5.0-sources.jar",
 )
 
 http_file(
-    name = "androidx_savedstate-savedstate-desktop-1_3_2-sources_http",
-    downloaded_file_path = "savedstate-desktop-1.3.2-sources.jar",
-    sha256 = "e6d4ba23fb5155e6190ee0d6ddf05dc8b6c723fdb7c0b0dd4d0921a234e13c59",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-desktop/1.3.2/savedstate-desktop-1.3.2-sources.jar",
+    name = "androidx_savedstate-savedstate-desktop-1_5_0-sources_http",
+    downloaded_file_path = "savedstate-desktop-1.5.0-sources.jar",
+    sha256 = "ee8e74a277c3912d63399a93b6180dfa0ec678c4fde323155d0ec7f29a785263",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-desktop/1.5.0/savedstate-desktop-1.5.0-sources.jar",
 )
 
 http_file(
-    name = "androidx_lifecycle-lifecycle-runtime-compose-desktop-2_9_4-sources_http",
-    downloaded_file_path = "lifecycle-runtime-compose-desktop-2.9.4-sources.jar",
-    sha256 = "aacae1df01c5f7e2a5e6d247c299ca371808ceac496cbf19f662e54a1cd83faf",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-compose-desktop/2.9.4/lifecycle-runtime-compose-desktop-2.9.4-sources.jar",
+    name = "androidx_lifecycle-lifecycle-runtime-compose-desktop-2_10_0-sources_http",
+    downloaded_file_path = "lifecycle-runtime-compose-desktop-2.10.0-sources.jar",
+    sha256 = "77e2da25bd1d97d67bd54eab109901350f30c9b4772d794da64493b9f2f5fe4d",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-compose-desktop/2.10.0/lifecycle-runtime-compose-desktop-2.10.0-sources.jar",
 )
 
 http_file(
-    name = "androidx_lifecycle-lifecycle-runtime-desktop-2_9_4-sources_http",
-    downloaded_file_path = "lifecycle-runtime-desktop-2.9.4-sources.jar",
-    sha256 = "00a5bf579ef186ae2c8eac89ff2d972e3581d687494af516c567accfda6e64cd",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-desktop/2.9.4/lifecycle-runtime-desktop-2.9.4-sources.jar",
+    name = "androidx_lifecycle-lifecycle-runtime-desktop-2_10_0-sources_http",
+    downloaded_file_path = "lifecycle-runtime-desktop-2.10.0-sources.jar",
+    sha256 = "68137501d9847a6ac1edffb53453a1f58bcc3f7cbb61afe01b3286f62b417204",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-desktop/2.10.0/lifecycle-runtime-desktop-2.10.0-sources.jar",
 )
 
 http_file(
-    name = "androidx_lifecycle-lifecycle-common-jvm-2_9_4-sources_http",
-    downloaded_file_path = "lifecycle-common-jvm-2.9.4-sources.jar",
-    sha256 = "5764b2618dfb88b98668e5e84bec8e5af0e0c168d714687a0a3b3591f669846c",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common-jvm/2.9.4/lifecycle-common-jvm-2.9.4-sources.jar",
+    name = "androidx_lifecycle-lifecycle-common-jvm-2_10_0-sources_http",
+    downloaded_file_path = "lifecycle-common-jvm-2.10.0-sources.jar",
+    sha256 = "7f3dd285e49950c7b4e8b493ce397ba08d672455577143509d5218f314b3dc62",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common-jvm/2.10.0/lifecycle-common-jvm-2.10.0-sources.jar",
 )
 
 http_file(
@@ -5650,10 +5664,10 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_compose_swing-swing-ui-0_1_0-alpha06_http",
-    downloaded_file_path = "swing-ui-0.1.0-alpha06.jar",
-    sha256 = "22c5c363e973195ba147d4624b9c15979a3f5e2eeae8ed903bdbfb004446e975",
-    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/swing/swing-ui/0.1.0-alpha06/swing-ui-0.1.0-alpha06.jar",
+    name = "org_jetbrains_compose_swing-swing-ui-0_1_0-alpha07_http",
+    downloaded_file_path = "swing-ui-0.1.0-alpha07.jar",
+    sha256 = "ee9979f798de338fe1526b9f4c6c33cb3442481ebdb05dbfacfe9c93a41667e3",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/swing/swing-ui/0.1.0-alpha07/swing-ui-0.1.0-alpha07.jar",
 )
 
 http_file(
@@ -5671,10 +5685,10 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_compose_swing-swing-ui-0_1_0-alpha06-sources_http",
-    downloaded_file_path = "swing-ui-0.1.0-alpha06-sources.jar",
-    sha256 = "0778950c1e5064c152ed659a780940d2fe7ce244473bb7d72bec863b99cb2f04",
-    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/swing/swing-ui/0.1.0-alpha06/swing-ui-0.1.0-alpha06-sources.jar",
+    name = "org_jetbrains_compose_swing-swing-ui-0_1_0-alpha07-sources_http",
+    downloaded_file_path = "swing-ui-0.1.0-alpha07-sources.jar",
+    sha256 = "da7cf67ea4691d3c0694c4316f5055ea3a8f5158af51d309d7f02fe5061cedb5",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/swing/swing-ui/0.1.0-alpha07/swing-ui-0.1.0-alpha07-sources.jar",
 )
 
 http_file(
@@ -5692,38 +5706,38 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_compose_swing-swing-ui-animation-0_1_0-alpha06_http",
-    downloaded_file_path = "swing-ui-animation-0.1.0-alpha06.jar",
-    sha256 = "e446ed6f8034bfce4a511070a11ce41b6d25b1bbd9d1c1f073ef725c6ebfce40",
-    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/swing/swing-ui-animation/0.1.0-alpha06/swing-ui-animation-0.1.0-alpha06.jar",
+    name = "org_jetbrains_compose_swing-swing-ui-animation-0_1_0-alpha07_http",
+    downloaded_file_path = "swing-ui-animation-0.1.0-alpha07.jar",
+    sha256 = "1f8ebd2334015cf4e307843cde39dc4975ddd36b860b9d311dfd68d2be19e040",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/swing/swing-ui-animation/0.1.0-alpha07/swing-ui-animation-0.1.0-alpha07.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_swing-swing-ui-animation-0_1_0-alpha06-sources_http",
-    downloaded_file_path = "swing-ui-animation-0.1.0-alpha06-sources.jar",
-    sha256 = "1a5715539ed686f6355d8542f35398a9ed9f883d4536f691ab28a26ed22b0493",
-    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/swing/swing-ui-animation/0.1.0-alpha06/swing-ui-animation-0.1.0-alpha06-sources.jar",
+    name = "org_jetbrains_compose_swing-swing-ui-animation-0_1_0-alpha07-sources_http",
+    downloaded_file_path = "swing-ui-animation-0.1.0-alpha07-sources.jar",
+    sha256 = "978e1041cd548a633eb3ce03bfa31472fd0ad79da6ab5681b7404f1b3a42dc52",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/swing/swing-ui-animation/0.1.0-alpha07/swing-ui-animation-0.1.0-alpha07-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_swing-swing-ui-foundation-0_1_0-alpha06_http",
-    downloaded_file_path = "swing-ui-foundation-0.1.0-alpha06.jar",
-    sha256 = "ff2fe1abb2af488e7b644b45f30a9ccbfc51d798cf41ed26bd02a95787a94f45",
-    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/swing/swing-ui-foundation/0.1.0-alpha06/swing-ui-foundation-0.1.0-alpha06.jar",
+    name = "org_jetbrains_compose_swing-swing-ui-foundation-0_1_0-alpha07_http",
+    downloaded_file_path = "swing-ui-foundation-0.1.0-alpha07.jar",
+    sha256 = "2ce3b6f32373c4acaf6b93e3f652e74fab637a164f718604c07df72ad14a91e8",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/swing/swing-ui-foundation/0.1.0-alpha07/swing-ui-foundation-0.1.0-alpha07.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_swing-swing-ui-foundation-0_1_0-alpha06-sources_http",
-    downloaded_file_path = "swing-ui-foundation-0.1.0-alpha06-sources.jar",
-    sha256 = "637d9b6a54dbc864379ddf10b09f8a33b82ad08ef635a66ee2f07c6a1c94ceca",
-    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/swing/swing-ui-foundation/0.1.0-alpha06/swing-ui-foundation-0.1.0-alpha06-sources.jar",
+    name = "org_jetbrains_compose_swing-swing-ui-foundation-0_1_0-alpha07-sources_http",
+    downloaded_file_path = "swing-ui-foundation-0.1.0-alpha07-sources.jar",
+    sha256 = "124be0a9ba8862cdf9967795719dec52e7d5051fbc17645b375041ef9c4002e6",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/swing/swing-ui-foundation/0.1.0-alpha07/swing-ui-foundation-0.1.0-alpha07-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_swing-swing-ui-test-0_1_0-alpha06_http",
-    downloaded_file_path = "swing-ui-test-0.1.0-alpha06.jar",
-    sha256 = "4b52a26f33b0681d865e1575858c41da861ce213a3ea7e18c4023635551876bd",
-    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/swing/swing-ui-test/0.1.0-alpha06/swing-ui-test-0.1.0-alpha06.jar",
+    name = "org_jetbrains_compose_swing-swing-ui-test-0_1_0-alpha07_http",
+    downloaded_file_path = "swing-ui-test-0.1.0-alpha07.jar",
+    sha256 = "dcd30f7fe367c9543ea571c7590c7f629d4c99be931a9b580364f0876bbd5559",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/swing/swing-ui-test/0.1.0-alpha07/swing-ui-test-0.1.0-alpha07.jar",
 )
 
 http_file(
@@ -5741,10 +5755,10 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_compose_swing-swing-ui-test-0_1_0-alpha06-sources_http",
-    downloaded_file_path = "swing-ui-test-0.1.0-alpha06-sources.jar",
-    sha256 = "c663eafd12340770c414b6375dcbd7f9776c8165ded250a07b586371d972b677",
-    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/swing/swing-ui-test/0.1.0-alpha06/swing-ui-test-0.1.0-alpha06-sources.jar",
+    name = "org_jetbrains_compose_swing-swing-ui-test-0_1_0-alpha07-sources_http",
+    downloaded_file_path = "swing-ui-test-0.1.0-alpha07-sources.jar",
+    sha256 = "72178f0acb89e2890320c688418dae9cc0dea7be466236ab7ee2c125ec98299b",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/swing/swing-ui-test/0.1.0-alpha07/swing-ui-test-0.1.0-alpha07-sources.jar",
 )
 
 http_file(
@@ -6833,17 +6847,17 @@ http_file(
 )
 
 http_file(
-    name = "com_jetbrains_fus_reporting-ap-validation-all-2_0_248_http",
-    downloaded_file_path = "ap-validation-all-2.0.248.jar",
-    sha256 = "70cd74003718ba3ac8e8d3cd18089dabd9bad7f54de17fadbe432680d5998e21",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/com/jetbrains/fus/reporting/ap-validation-all/2.0.248/ap-validation-all-2.0.248.jar",
+    name = "com_jetbrains_fus_reporting-ap-validation-all-2_0_251_http",
+    downloaded_file_path = "ap-validation-all-2.0.251.jar",
+    sha256 = "3fdc5c5556f2793f82d0a3a5a4d1a84d34e931cbac88bfab740c97e7c9f25762",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/com/jetbrains/fus/reporting/ap-validation-all/2.0.251/ap-validation-all-2.0.251.jar",
 )
 
 http_file(
-    name = "com_jetbrains_fus_reporting-ap-validation-all-2_0_248-sources_http",
-    downloaded_file_path = "ap-validation-all-2.0.248-sources.jar",
-    sha256 = "1eceae32ebad6ffbab9619f91f73ae7812fa3d65d57b20959ed84e01f057079e",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/com/jetbrains/fus/reporting/ap-validation-all/2.0.248/ap-validation-all-2.0.248-sources.jar",
+    name = "com_jetbrains_fus_reporting-ap-validation-all-2_0_251-sources_http",
+    downloaded_file_path = "ap-validation-all-2.0.251-sources.jar",
+    sha256 = "e248102bd80aa590abf4bbee458de29a51766e9b87ccef5137c250e1d01dad39",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/com/jetbrains/fus/reporting/ap-validation-all/2.0.251/ap-validation-all-2.0.251-sources.jar",
 )
 
 http_file(
@@ -7841,17 +7855,17 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_intellij_deps_jcef-jcef-150_0_14-g7c1aa68-chromium-150_0_7871_129-api-1_21-263-b16_http",
-    downloaded_file_path = "jcef-150.0.14-g7c1aa68-chromium-150.0.7871.129-api-1.21-263-b16.jar",
-    sha256 = "beea36b3c2a831165c9b68ae5313b0ade6c3a8f0ffd33f3c001c2ddc450ad195",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/intellij/deps/jcef/jcef/150.0.14-g7c1aa68-chromium-150.0.7871.129-api-1.21-263-b16/jcef-150.0.14-g7c1aa68-chromium-150.0.7871.129-api-1.21-263-b16.jar",
+    name = "org_jetbrains_intellij_deps_jcef-jcef-150_0_14-g7c1aa68-chromium-150_0_7871_129-api-1_21-263-b18_http",
+    downloaded_file_path = "jcef-150.0.14-g7c1aa68-chromium-150.0.7871.129-api-1.21-263-b18.jar",
+    sha256 = "ce9278f9b757bc477e03df4b86c2e86793b7257832d628d7b48676086a6e4c71",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/intellij/deps/jcef/jcef/150.0.14-g7c1aa68-chromium-150.0.7871.129-api-1.21-263-b18/jcef-150.0.14-g7c1aa68-chromium-150.0.7871.129-api-1.21-263-b18.jar",
 )
 
 http_file(
-    name = "org_jetbrains_intellij_deps_jcef-jcef-150_0_14-g7c1aa68-chromium-150_0_7871_129-api-1_21-263-b16-sources_http",
-    downloaded_file_path = "jcef-150.0.14-g7c1aa68-chromium-150.0.7871.129-api-1.21-263-b16-sources.jar",
-    sha256 = "77d39cbeceeb3f796cb9278f7dcb1701f9cec2c645ea0f262c668c9329de53e8",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/intellij/deps/jcef/jcef/150.0.14-g7c1aa68-chromium-150.0.7871.129-api-1.21-263-b16/jcef-150.0.14-g7c1aa68-chromium-150.0.7871.129-api-1.21-263-b16-sources.jar",
+    name = "org_jetbrains_intellij_deps_jcef-jcef-150_0_14-g7c1aa68-chromium-150_0_7871_129-api-1_21-263-b18-sources_http",
+    downloaded_file_path = "jcef-150.0.14-g7c1aa68-chromium-150.0.7871.129-api-1.21-263-b18-sources.jar",
+    sha256 = "4de7461b688f55dfcfd9f0db4dec57eb32cb9f31c3f32c969ceaa775a7f24c35",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/intellij/deps/jcef/jcef/150.0.14-g7c1aa68-chromium-150.0.7871.129-api-1.21-263-b18/jcef-150.0.14-g7c1aa68-chromium-150.0.7871.129-api-1.21-263-b18-sources.jar",
 )
 
 http_file(
@@ -8751,367 +8765,367 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-allopen-compiler-plugin-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "allopen-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-allopen-compiler-plugin-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "allopen-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     sha256 = "40419e3a5e9426055c12536192b48a7f1357e72b148618f27bbe07929dfa4e9f",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/allopen-compiler-plugin-for-ide/2.5.0-dev-9507/allopen-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/allopen-compiler-plugin-for-ide/2.5.0-ij263-59/allopen-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-allopen-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "allopen-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-allopen-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "allopen-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "a88f129388e116d41747d40fe80d921fdb64ebe13760b103830e8509d98a3b4e",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/allopen-compiler-plugin-for-ide/2.5.0-dev-9507/allopen-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/allopen-compiler-plugin-for-ide/2.5.0-ij263-59/allopen-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-analysis-api-impl-base-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "analysis-api-impl-base-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-analysis-api-impl-base-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "analysis-api-impl-base-for-ide-2.5.0-ij263-59.jar",
     sha256 = "cc4b632c4a7154c2b3e9b415027077d322540f4d56a53b8f5d895810db868ab3",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/analysis-api-impl-base-for-ide/2.5.0-dev-9507/analysis-api-impl-base-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/analysis-api-impl-base-for-ide/2.5.0-ij263-59/analysis-api-impl-base-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-analysis-api-impl-base-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "analysis-api-impl-base-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-analysis-api-impl-base-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "analysis-api-impl-base-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "ed6aef4ec2bc70bb9320d2be019e2f1b945cce0b19244e551526e17c5633b87e",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/analysis-api-impl-base-for-ide/2.5.0-dev-9507/analysis-api-impl-base-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/analysis-api-impl-base-for-ide/2.5.0-ij263-59/analysis-api-impl-base-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-analysis-api-k2-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "analysis-api-k2-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-analysis-api-k2-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "analysis-api-k2-for-ide-2.5.0-ij263-59.jar",
     sha256 = "ec18d20578842420e27c2870cb8d1a0ba118e63493cd77e20349d4717ce937fd",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/analysis-api-k2-for-ide/2.5.0-dev-9507/analysis-api-k2-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/analysis-api-k2-for-ide/2.5.0-ij263-59/analysis-api-k2-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-analysis-api-k2-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "analysis-api-k2-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-analysis-api-k2-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "analysis-api-k2-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "d3bb30d9fb0ce77e43a06fd44c8be8bed99aa77d8edb0878fd6ba0a3140030ec",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/analysis-api-k2-for-ide/2.5.0-dev-9507/analysis-api-k2-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/analysis-api-k2-for-ide/2.5.0-ij263-59/analysis-api-k2-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-analysis-api-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "analysis-api-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-analysis-api-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "analysis-api-for-ide-2.5.0-ij263-59.jar",
     sha256 = "f9370aab46f83dc8269897df43401fdcf99dc178814def4986b0157193666e2b",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/analysis-api-for-ide/2.5.0-dev-9507/analysis-api-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/analysis-api-for-ide/2.5.0-ij263-59/analysis-api-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-analysis-api-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "analysis-api-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-analysis-api-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "analysis-api-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "b838d0c911cabd945502e5db094f230e621d60c10e1e178d464c903ae4d7b519",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/analysis-api-for-ide/2.5.0-dev-9507/analysis-api-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/analysis-api-for-ide/2.5.0-ij263-59/analysis-api-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-analysis-api-platform-interface-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "analysis-api-platform-interface-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-analysis-api-platform-interface-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "analysis-api-platform-interface-for-ide-2.5.0-ij263-59.jar",
     sha256 = "0ba089f62b9bf1eec08e34601f358945fb3963dc5de2f7c7ae3239641b510296",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/analysis-api-platform-interface-for-ide/2.5.0-dev-9507/analysis-api-platform-interface-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/analysis-api-platform-interface-for-ide/2.5.0-ij263-59/analysis-api-platform-interface-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-analysis-api-platform-interface-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "analysis-api-platform-interface-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-analysis-api-platform-interface-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "analysis-api-platform-interface-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "c1375caf4bc1670da198a52c469d40e6a74c4ffd17d0375ec6005fb85d8e96cd",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/analysis-api-platform-interface-for-ide/2.5.0-dev-9507/analysis-api-platform-interface-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/analysis-api-platform-interface-for-ide/2.5.0-ij263-59/analysis-api-platform-interface-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-assignment-compiler-plugin-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "assignment-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-assignment-compiler-plugin-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "assignment-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     sha256 = "31ab8552b4ace34ac3aefec65d475a252169ae7f20198c795ba3532dfac05579",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/assignment-compiler-plugin-for-ide/2.5.0-dev-9507/assignment-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/assignment-compiler-plugin-for-ide/2.5.0-ij263-59/assignment-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-assignment-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "assignment-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-assignment-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "assignment-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "efa04140f426e431f9a53f9d91cd957d027dd07cc2c715598ba075733abe196a",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/assignment-compiler-plugin-for-ide/2.5.0-dev-9507/assignment-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/assignment-compiler-plugin-for-ide/2.5.0-ij263-59/assignment-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-compose-compiler-plugin-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "compose-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-compose-compiler-plugin-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "compose-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     sha256 = "d3cc7aafd8523dd6233fccebf2fb39f598d9794946f8d0c0d57714f8e1bf2b2d",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/compose-compiler-plugin-for-ide/2.5.0-dev-9507/compose-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/compose-compiler-plugin-for-ide/2.5.0-ij263-59/compose-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-compose-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "compose-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-compose-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "compose-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "d7d86de9ac5ae79d403d34cc50b3a19dbcd5b2de9cbba98e02d13a4ab8889c83",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/compose-compiler-plugin-for-ide/2.5.0-dev-9507/compose-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/compose-compiler-plugin-for-ide/2.5.0-ij263-59/compose-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-js-plain-objects-compiler-plugin-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "js-plain-objects-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-js-plain-objects-compiler-plugin-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "js-plain-objects-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     sha256 = "199b36b86c57288e48ed20b37232a102f6ade036a807228e7005da22255e8384",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/js-plain-objects-compiler-plugin-for-ide/2.5.0-dev-9507/js-plain-objects-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/js-plain-objects-compiler-plugin-for-ide/2.5.0-ij263-59/js-plain-objects-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-js-plain-objects-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "js-plain-objects-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-js-plain-objects-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "js-plain-objects-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "1bc0553fd85c52473ad533ae941ee916fe976f4437a7991c9f3b375db1d2fda8",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/js-plain-objects-compiler-plugin-for-ide/2.5.0-dev-9507/js-plain-objects-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/js-plain-objects-compiler-plugin-for-ide/2.5.0-ij263-59/js-plain-objects-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-compiler-common-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-compiler-common-for-ide-2.5.0-dev-9507.jar",
-    sha256 = "08adb43ad0935f2a4dc3dfae04b3ad5613b600826de54f808213a37a81b3cddb",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-common-for-ide/2.5.0-dev-9507/kotlin-compiler-common-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-compiler-common-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-compiler-common-for-ide-2.5.0-ij263-59.jar",
+    sha256 = "df9a388f1391577b3bc3211a4e85534ba5294d2a4930758c5818f91cf987123f",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-common-for-ide/2.5.0-ij263-59/kotlin-compiler-common-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-compiler-common-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-compiler-common-for-ide-2.5.0-dev-9507-sources.jar",
-    sha256 = "83189058ed0c46cd70c46ad273dd05d43eb5634cecd11f769e27506231a56989",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-common-for-ide/2.5.0-dev-9507/kotlin-compiler-common-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-compiler-common-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-compiler-common-for-ide-2.5.0-ij263-59-sources.jar",
+    sha256 = "07ea9f336e97af7fae98e9a1d7b965ad89a7d6575a26475e1b72e23419f6bb9b",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-common-for-ide/2.5.0-ij263-59/kotlin-compiler-common-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-compiler-fir-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-compiler-fir-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-compiler-fir-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-compiler-fir-for-ide-2.5.0-ij263-59.jar",
     sha256 = "da94b7460f5a53909e1b490603944772551353e3636e124c57084a7c8a932632",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-fir-for-ide/2.5.0-dev-9507/kotlin-compiler-fir-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-fir-for-ide/2.5.0-ij263-59/kotlin-compiler-fir-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-compiler-fir-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-compiler-fir-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-compiler-fir-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-compiler-fir-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "4e501d3b8e9341991b18ed94fbe0d7ab7ac4497f1966c357f88b1e699c81f092",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-fir-for-ide/2.5.0-dev-9507/kotlin-compiler-fir-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-fir-for-ide/2.5.0-ij263-59/kotlin-compiler-fir-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-compiler-ir-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-compiler-ir-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-compiler-ir-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-compiler-ir-for-ide-2.5.0-ij263-59.jar",
     sha256 = "289db63b61d3a21b5396d73b2f7984c30b3c700f70c9c13790128621b2afc9c9",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-ir-for-ide/2.5.0-dev-9507/kotlin-compiler-ir-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-ir-for-ide/2.5.0-ij263-59/kotlin-compiler-ir-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-compiler-ir-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-compiler-ir-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-compiler-ir-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-compiler-ir-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "11007592fea5f496a05be23d2551289dbb4e31c0945974904aecc4cc38940724",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-ir-for-ide/2.5.0-dev-9507/kotlin-compiler-ir-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-compiler-ir-for-ide/2.5.0-ij263-59/kotlin-compiler-ir-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-dataframe-compiler-plugin-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-dataframe-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-dataframe-compiler-plugin-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-dataframe-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     sha256 = "87c4521baa2c6ec78e77eb7b89287ecf7ff66ff57069a0629a1325163233e7ae",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-dataframe-compiler-plugin-for-ide/2.5.0-dev-9507/kotlin-dataframe-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-dataframe-compiler-plugin-for-ide/2.5.0-ij263-59/kotlin-dataframe-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-dataframe-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-dataframe-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-dataframe-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-dataframe-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "c0ad55ec82a32004620bd890b63006a15846aeb2dc1986647ff4af65caa81553",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-dataframe-compiler-plugin-for-ide/2.5.0-dev-9507/kotlin-dataframe-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-dataframe-compiler-plugin-for-ide/2.5.0-ij263-59/kotlin-dataframe-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-jps-common-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-jps-common-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-jps-common-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-jps-common-for-ide-2.5.0-ij263-59.jar",
     sha256 = "e90151134aecc7fa97f9e7f5f2ab12db80a121308d8a8b6014bfca604aa7d432",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-jps-common-for-ide/2.5.0-dev-9507/kotlin-jps-common-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-jps-common-for-ide/2.5.0-ij263-59/kotlin-jps-common-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-jps-common-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-jps-common-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-jps-common-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-jps-common-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "bfa638d388d982354ad2d34798f1ace4f0d1739ae41b87d43fbfca5ac80dc4bd",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-jps-common-for-ide/2.5.0-dev-9507/kotlin-jps-common-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-jps-common-for-ide/2.5.0-ij263-59/kotlin-jps-common-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-script-runtime-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-script-runtime-2.5.0-dev-9507.jar",
-    sha256 = "25cff21eae1a1e73adf1a34c537257082ac225097463f9cd48a30245169460df",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-script-runtime/2.5.0-dev-9507/kotlin-script-runtime-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-script-runtime-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-script-runtime-2.5.0-ij263-59.jar",
+    sha256 = "20887149eae89c06ce3c36984d151ab7e3aed4805a2263707eb48982f663f187",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-script-runtime/2.5.0-ij263-59/kotlin-script-runtime-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-script-runtime-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-script-runtime-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-script-runtime-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-script-runtime-2.5.0-ij263-59-sources.jar",
     sha256 = "275d90c0c92e9680aff9c013394f3f395bc46dc23762107c4fdccd9887a58561",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-script-runtime/2.5.0-dev-9507/kotlin-script-runtime-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-script-runtime/2.5.0-ij263-59/kotlin-script-runtime-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-scripting-common-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-scripting-common-2.5.0-dev-9507.jar",
-    sha256 = "958288b55e166074e59360bf4b969f2e6f80abb051ea196c278b074ea36a931b",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-scripting-common/2.5.0-dev-9507/kotlin-scripting-common-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-scripting-common-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-scripting-common-2.5.0-ij263-59.jar",
+    sha256 = "b2f55a2d6addd8cd33bdaaf8b50b8e47330438995f71e33c119df6507cd51294",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-scripting-common/2.5.0-ij263-59/kotlin-scripting-common-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-scripting-common-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-scripting-common-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-scripting-common-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-scripting-common-2.5.0-ij263-59-sources.jar",
     sha256 = "6547bce5712a587a1b5d269f95ae2d4bfc065db2744b83342a07482e55c08366",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-scripting-common/2.5.0-dev-9507/kotlin-scripting-common-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-scripting-common/2.5.0-ij263-59/kotlin-scripting-common-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-scripting-compiler-impl-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-scripting-compiler-impl-2.5.0-dev-9507.jar",
-    sha256 = "b737920970af7e2da511b6ab7ed365ec0a3ed61389debb61ba6953893f5ceeae",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-scripting-compiler-impl/2.5.0-dev-9507/kotlin-scripting-compiler-impl-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-scripting-compiler-impl-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-scripting-compiler-impl-2.5.0-ij263-59.jar",
+    sha256 = "b16c9bd9046caee681f2133ee3c298f796615c513cdcd59fb3128a8a1d6582fe",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-scripting-compiler-impl/2.5.0-ij263-59/kotlin-scripting-compiler-impl-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-scripting-compiler-impl-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-scripting-compiler-impl-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-scripting-compiler-impl-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-scripting-compiler-impl-2.5.0-ij263-59-sources.jar",
     sha256 = "da0c329f089c187d1ff63c1a8caacd81c636c038ca72f50148e33fa67a4c7d10",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-scripting-compiler-impl/2.5.0-dev-9507/kotlin-scripting-compiler-impl-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-scripting-compiler-impl/2.5.0-ij263-59/kotlin-scripting-compiler-impl-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-scripting-dependencies-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-scripting-dependencies-2.5.0-dev-9507.jar",
-    sha256 = "9a230d690a697d5bf7633117d3f63d2707697ba5c9bca99cde274125b9041a36",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-scripting-dependencies/2.5.0-dev-9507/kotlin-scripting-dependencies-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-scripting-dependencies-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-scripting-dependencies-2.5.0-ij263-59.jar",
+    sha256 = "5df859b951d5a9a717fb25456eb2cafe8c9bab1afb9b3235487246bda1d63c1f",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-scripting-dependencies/2.5.0-ij263-59/kotlin-scripting-dependencies-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-scripting-dependencies-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-scripting-dependencies-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-scripting-dependencies-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-scripting-dependencies-2.5.0-ij263-59-sources.jar",
     sha256 = "d7d4c83bc70ae308871fd8cfe27b2f04593ace36ff06f6b5110c30f2bab76f77",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-scripting-dependencies/2.5.0-dev-9507/kotlin-scripting-dependencies-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-scripting-dependencies/2.5.0-ij263-59/kotlin-scripting-dependencies-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-scripting-jvm-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlin-scripting-jvm-2.5.0-dev-9507.jar",
-    sha256 = "cd0d2b3336c954b6717e182214e7baf7d3abf541ab16b47bace5213dc80bdf6f",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-scripting-jvm/2.5.0-dev-9507/kotlin-scripting-jvm-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlin-scripting-jvm-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlin-scripting-jvm-2.5.0-ij263-59.jar",
+    sha256 = "1fef360023e8c6bb006af8cdaf1c76424ca979fedc5e3e8bd38a4ec1f0455e4c",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-scripting-jvm/2.5.0-ij263-59/kotlin-scripting-jvm-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlin-scripting-jvm-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlin-scripting-jvm-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlin-scripting-jvm-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlin-scripting-jvm-2.5.0-ij263-59-sources.jar",
     sha256 = "4044fa8a437ffbb438c4fe773651595158eb7ed782621f97d4bcc9e33186cf41",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-scripting-jvm/2.5.0-dev-9507/kotlin-scripting-jvm-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlin-scripting-jvm/2.5.0-ij263-59/kotlin-scripting-jvm-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlinx-serialization-compiler-plugin-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "kotlinx-serialization-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-kotlinx-serialization-compiler-plugin-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "kotlinx-serialization-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     sha256 = "dfebc5c85182791f6f6737cd3acbff8a1db827533295d90c2a789d6f878edc8b",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlinx-serialization-compiler-plugin-for-ide/2.5.0-dev-9507/kotlinx-serialization-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlinx-serialization-compiler-plugin-for-ide/2.5.0-ij263-59/kotlinx-serialization-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-kotlinx-serialization-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "kotlinx-serialization-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-kotlinx-serialization-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "kotlinx-serialization-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "8ab75b3bdf3641bbe364cc704adf9ae7c41f42b0e402fd83c27088d947e01800",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlinx-serialization-compiler-plugin-for-ide/2.5.0-dev-9507/kotlinx-serialization-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/kotlinx-serialization-compiler-plugin-for-ide/2.5.0-ij263-59/kotlinx-serialization-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-lombok-compiler-plugin-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "lombok-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
-    sha256 = "abec64c32520beeedf65f4350d7da8242e40570486cd560f4eeee4af6b36e5b7",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/lombok-compiler-plugin-for-ide/2.5.0-dev-9507/lombok-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-lombok-compiler-plugin-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "lombok-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
+    sha256 = "3a2c8fac15ec4335583c960f1a1193df0c11635aa8ac1360c8e6f0251015d922",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/lombok-compiler-plugin-for-ide/2.5.0-ij263-59/lombok-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-lombok-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "lombok-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
-    sha256 = "e6fb5f5695126e0bfae2516ce009cadc8f3719ccf3edbc2fbfe1974f12b9d6f5",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/lombok-compiler-plugin-for-ide/2.5.0-dev-9507/lombok-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-lombok-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "lombok-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
+    sha256 = "88262b473340ea269a59b5b475d12354a3c33fc31773638cba50e4376c3c1ac8",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/lombok-compiler-plugin-for-ide/2.5.0-ij263-59/lombok-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-low-level-api-fir-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "low-level-api-fir-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-low-level-api-fir-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "low-level-api-fir-for-ide-2.5.0-ij263-59.jar",
     sha256 = "bfb949b4f9823d45637ec9e78f732f127b8072671413830cb12f83234d700c28",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/low-level-api-fir-for-ide/2.5.0-dev-9507/low-level-api-fir-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/low-level-api-fir-for-ide/2.5.0-ij263-59/low-level-api-fir-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-low-level-api-fir-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "low-level-api-fir-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-low-level-api-fir-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "low-level-api-fir-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "c0291c1ce3cee9879608235b583fc7f83af91098ad852c136c195f5a03fb1a78",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/low-level-api-fir-for-ide/2.5.0-dev-9507/low-level-api-fir-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/low-level-api-fir-for-ide/2.5.0-ij263-59/low-level-api-fir-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-noarg-compiler-plugin-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "noarg-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-noarg-compiler-plugin-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "noarg-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     sha256 = "628543c2467ee427e98b58f17f2b942301d6127eeb987eb6d1bb956ada581cb4",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/noarg-compiler-plugin-for-ide/2.5.0-dev-9507/noarg-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/noarg-compiler-plugin-for-ide/2.5.0-ij263-59/noarg-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-noarg-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "noarg-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-noarg-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "noarg-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "21d03cba820e8652c5529308e1e0f9d1dbb7596f49ca8de1c3c88ba96ddea886",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/noarg-compiler-plugin-for-ide/2.5.0-dev-9507/noarg-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/noarg-compiler-plugin-for-ide/2.5.0-ij263-59/noarg-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-parcelize-compiler-plugin-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "parcelize-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-parcelize-compiler-plugin-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "parcelize-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     sha256 = "ebba7e363e32f05c17150cc408afddc87bce0400551be2d0ce0749e9e3cf2993",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/parcelize-compiler-plugin-for-ide/2.5.0-dev-9507/parcelize-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/parcelize-compiler-plugin-for-ide/2.5.0-ij263-59/parcelize-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-parcelize-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "parcelize-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-parcelize-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "parcelize-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "8cbd9539b0140dd6ca73957ecae6c224348826b94ab7aef4e09a4500fd841eb9",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/parcelize-compiler-plugin-for-ide/2.5.0-dev-9507/parcelize-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/parcelize-compiler-plugin-for-ide/2.5.0-ij263-59/parcelize-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-sam-with-receiver-compiler-plugin-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "sam-with-receiver-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-sam-with-receiver-compiler-plugin-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "sam-with-receiver-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     sha256 = "1022a1dbbc9517bafef389422a71cb8cb794f30e51582f36c2278f270585aa3c",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/sam-with-receiver-compiler-plugin-for-ide/2.5.0-dev-9507/sam-with-receiver-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/sam-with-receiver-compiler-plugin-for-ide/2.5.0-ij263-59/sam-with-receiver-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-sam-with-receiver-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "sam-with-receiver-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-sam-with-receiver-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "sam-with-receiver-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
     sha256 = "772f984083b98c9036f960947a7448a241596db7532250a0d72a7d9a92db99d6",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/sam-with-receiver-compiler-plugin-for-ide/2.5.0-dev-9507/sam-with-receiver-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/sam-with-receiver-compiler-plugin-for-ide/2.5.0-ij263-59/sam-with-receiver-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-scripting-compiler-plugin-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "scripting-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
-    sha256 = "2c7e8bbbe430807e2e8934f4a517c7e5c76264f3286e15123b6903f904bf48d9",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/scripting-compiler-plugin-for-ide/2.5.0-dev-9507/scripting-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-scripting-compiler-plugin-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "scripting-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
+    sha256 = "9b2bc63e15b2199b65e1c57dd026c63d0ffaa8f0c53061c0fd2304ee82ab3571",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/scripting-compiler-plugin-for-ide/2.5.0-ij263-59/scripting-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-scripting-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "scripting-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
-    sha256 = "3b28660133b8b6a6a23278505648d752158b80f9586ff5269124c167d6da1364",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/scripting-compiler-plugin-for-ide/2.5.0-dev-9507/scripting-compiler-plugin-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-scripting-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "scripting-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
+    sha256 = "3efa2d25c51db20ab2ff0467517c322b90dd9bbdb9bd18117ab35db5d8a5fab6",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/scripting-compiler-plugin-for-ide/2.5.0-ij263-59/scripting-compiler-plugin-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-symbol-light-classes-for-ide-2_5_0-dev-9507_http",
-    downloaded_file_path = "symbol-light-classes-for-ide-2.5.0-dev-9507.jar",
-    sha256 = "e3eb6e3c6a050502fb9d9e99c6d23b40328dccc57ae0b0e18d2e277521b20cfe",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/symbol-light-classes-for-ide/2.5.0-dev-9507/symbol-light-classes-for-ide-2.5.0-dev-9507.jar",
+    name = "org_jetbrains_kotlin-symbol-light-classes-for-ide-2_5_0-ij263-59_http",
+    downloaded_file_path = "symbol-light-classes-for-ide-2.5.0-ij263-59.jar",
+    sha256 = "54a6dddc26cbe510f9083bbbf0301a40232edcf9a79242849cbc4683075ca1dd",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/symbol-light-classes-for-ide/2.5.0-ij263-59/symbol-light-classes-for-ide-2.5.0-ij263-59.jar",
 )
 
 http_file(
-    name = "org_jetbrains_kotlin-symbol-light-classes-for-ide-2_5_0-dev-9507-sources_http",
-    downloaded_file_path = "symbol-light-classes-for-ide-2.5.0-dev-9507-sources.jar",
-    sha256 = "7f6be4975ed6ab689c91ec304f0b8123ff0f06af74bf3be2ec9df5dfea3f44d6",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/symbol-light-classes-for-ide/2.5.0-dev-9507/symbol-light-classes-for-ide-2.5.0-dev-9507-sources.jar",
+    name = "org_jetbrains_kotlin-symbol-light-classes-for-ide-2_5_0-ij263-59-sources_http",
+    downloaded_file_path = "symbol-light-classes-for-ide-2.5.0-ij263-59-sources.jar",
+    sha256 = "12f796241d72fdcebebd73cda168edbecd582479b170ffbda09fd7913780f5aa",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/kotlin/symbol-light-classes-for-ide/2.5.0-ij263-59/symbol-light-classes-for-ide-2.5.0-ij263-59-sources.jar",
 )
 
 http_file(
@@ -9661,10 +9675,10 @@ http_file(
 )
 
 http_file(
-    name = "com_android_tools_layoutlib-layoutlib-16_2_4_http",
-    downloaded_file_path = "layoutlib-16.2.4.jar",
-    sha256 = "7ba5541db4c9e9c1104ce7e5d22bb3e738818e88d9bba86796bf16ff30a3b3eb",
-    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/com/android/tools/layoutlib/layoutlib/16.2.4/layoutlib-16.2.4.jar",
+    name = "com_android_tools_layoutlib-layoutlib-17_0_3_http",
+    downloaded_file_path = "layoutlib-17.0.3.jar",
+    sha256 = "7f714be5627c1ae9ea1d71763acb01b062e9316c424efb0f1cdb21d9a2ccb2b8",
+    url = "https://cache-redirector.jetbrains.com/dl.google.com/dl/android/maven2/com/android/tools/layoutlib/layoutlib/17.0.3/layoutlib-17.0.3.jar",
 )
 
 http_file(
@@ -11166,31 +11180,31 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_skiko-skiko-awt-0_150_1_http",
-    downloaded_file_path = "skiko-awt-0.150.1.jar",
-    sha256 = "bb610ada28509ebee3a623c0469aff3665689fbec73d118055f3dbf5a37211f5",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/skiko/skiko-awt/0.150.1/skiko-awt-0.150.1.jar",
+    name = "org_jetbrains_skiko-skiko-awt-0_156_0_http",
+    downloaded_file_path = "skiko-awt-0.156.0.jar",
+    sha256 = "7bb718a195b97feca245036c2d8806e1a1433854d7d9f57e2656ceb93aa3eb9a",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/skiko/skiko-awt/0.156.0/skiko-awt-0.156.0.jar",
 )
 
 http_file(
-    name = "org_jetbrains_skiko-skiko-awt-0_150_1-sources_http",
-    downloaded_file_path = "skiko-awt-0.150.1-sources.jar",
-    sha256 = "7a10e5e7ec5363ed6ea3b089fd5d619d0088e9e6c05459a33da256a95f9b1d4b",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/skiko/skiko-awt/0.150.1/skiko-awt-0.150.1-sources.jar",
+    name = "org_jetbrains_skiko-skiko-awt-0_156_0-sources_http",
+    downloaded_file_path = "skiko-awt-0.156.0-sources.jar",
+    sha256 = "cb6d11364368aa25cab800e1949ca0dcd06599510fd756813501aaccb83fb746",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/skiko/skiko-awt/0.156.0/skiko-awt-0.156.0-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_skiko-skiko-awt-runtime-all-0_150_1_http",
-    downloaded_file_path = "skiko-awt-runtime-all-0.150.1.jar",
-    sha256 = "8bc56764df1359192bb0efa874d79d0e5da621f18458ce6d1d7915d865f4da73",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/skiko/skiko-awt-runtime-all/0.150.1/skiko-awt-runtime-all-0.150.1.jar",
+    name = "org_jetbrains_skiko-skiko-awt-runtime-all-0_156_0_http",
+    downloaded_file_path = "skiko-awt-runtime-all-0.156.0.jar",
+    sha256 = "66e831ce38c7f143257791e9407b499776b26abb6e0a442b8817d649fb273089",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/skiko/skiko-awt-runtime-all/0.156.0/skiko-awt-runtime-all-0.156.0.jar",
 )
 
 http_file(
-    name = "org_jetbrains_skiko-skiko-awt-runtime-all-0_150_1-sources_http",
-    downloaded_file_path = "skiko-awt-runtime-all-0.150.1-sources.jar",
-    sha256 = "5b5b78a2439b874e208e0e11d0dab3937e20d0d5e224ba4474f460df13ca8ddb",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/skiko/skiko-awt-runtime-all/0.150.1/skiko-awt-runtime-all-0.150.1-sources.jar",
+    name = "org_jetbrains_skiko-skiko-awt-runtime-all-0_156_0-sources_http",
+    downloaded_file_path = "skiko-awt-runtime-all-0.156.0-sources.jar",
+    sha256 = "c6deada2fac53b8ea6523dbda77597b128006674616f140f04df23264c6d1aa3",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/skiko/skiko-awt-runtime-all/0.156.0/skiko-awt-runtime-all-0.156.0-sources.jar",
 )
 
 http_file(
@@ -11740,17 +11754,17 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains-marketplace-zip-signer-0_1_43_http",
-    downloaded_file_path = "marketplace-zip-signer-0.1.43.jar",
-    sha256 = "7db707d839949384760b0f3e58eff49bfedea05f822e4f3361c4b540aa5dcc16",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/marketplace-zip-signer/0.1.43/marketplace-zip-signer-0.1.43.jar",
+    name = "org_jetbrains-marketplace-zip-signer-0_1_45_http",
+    downloaded_file_path = "marketplace-zip-signer-0.1.45.jar",
+    sha256 = "715ddf235c8a422fe09a3b374ad0ed2d0a7c6ae96b03299ef43738ce6c197065",
+    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/marketplace-zip-signer/0.1.45/marketplace-zip-signer-0.1.45.jar",
 )
 
 http_file(
-    name = "org_jetbrains-marketplace-zip-signer-0_1_43-sources_http",
-    downloaded_file_path = "marketplace-zip-signer-0.1.43-sources.jar",
-    sha256 = "50233062bc38ac3d6405d7de0505440260588da59ebf8589ac7edabe7a499ead",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/marketplace-zip-signer/0.1.43/marketplace-zip-signer-0.1.43-sources.jar",
+    name = "org_jetbrains-marketplace-zip-signer-0_1_45-sources_http",
+    downloaded_file_path = "marketplace-zip-signer-0.1.45-sources.jar",
+    sha256 = "dd89a0c82097dedb3f1537fcb97b9b5c33863b7ea3004315f27ac7edffc27c99",
+    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/marketplace-zip-signer/0.1.45/marketplace-zip-signer-0.1.45-sources.jar",
 )
 
 http_file(
@@ -15289,31 +15303,31 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_compose_components-components-resources-1_12_1_http",
-    downloaded_file_path = "components-resources-1.12.1.jar",
-    sha256 = "fa8ea0bf4dc142596c3a65875d610b12fed6f8996d3f1863cdf39d3fbbd0cb08",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/components/components-resources/1.12.1/components-resources-1.12.1.jar",
+    name = "org_jetbrains_compose_components-components-resources-1_13_0-beta01_http",
+    downloaded_file_path = "components-resources-1.13.0-beta01.jar",
+    sha256 = "63c777699dc28656258024ae3d26e02df5abd91f8c013c8c6657647b91194525",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/components/components-resources/1.13.0-beta01/components-resources-1.13.0-beta01.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_components-components-resources-1_12_1-sources_http",
-    downloaded_file_path = "components-resources-1.12.1-sources.jar",
-    sha256 = "b46023a05206426795ac4029b3189f73db1b0c45038cdf927da31675b926cae0",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/components/components-resources/1.12.1/components-resources-1.12.1-sources.jar",
+    name = "org_jetbrains_compose_components-components-resources-1_13_0-beta01-sources_http",
+    downloaded_file_path = "components-resources-1.13.0-beta01-sources.jar",
+    sha256 = "70d65ccfe1f830d81bc3c01e3201fe71e1a6f1adc23ef90e82c4d39797e94ebc",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/components/components-resources/1.13.0-beta01/components-resources-1.13.0-beta01-sources.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_components-components-resources-desktop-1_12_1_http",
-    downloaded_file_path = "components-resources-desktop-1.12.1.jar",
-    sha256 = "9d5ad07d082fffc19c728516e87d51d3e439c00087cc067f821a116f27e8b29e",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/components/components-resources-desktop/1.12.1/components-resources-desktop-1.12.1.jar",
+    name = "org_jetbrains_compose_components-components-resources-desktop-1_13_0-beta01_http",
+    downloaded_file_path = "components-resources-desktop-1.13.0-beta01.jar",
+    sha256 = "50250413b91dd1393d9562e4578c66c08bf7802d54bb815bdc5bf0274a9b639e",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/components/components-resources-desktop/1.13.0-beta01/components-resources-desktop-1.13.0-beta01.jar",
 )
 
 http_file(
-    name = "org_jetbrains_compose_components-components-resources-desktop-1_12_1-sources_http",
-    downloaded_file_path = "components-resources-desktop-1.12.1-sources.jar",
-    sha256 = "3d4406c60208433483cb78bbd0ad52d4417e3d1c31a40cedb2475b91ab0b143b",
-    url = "https://cache-redirector.jetbrains.com/repo1.maven.org/maven2/org/jetbrains/compose/components/components-resources-desktop/1.12.1/components-resources-desktop-1.12.1-sources.jar",
+    name = "org_jetbrains_compose_components-components-resources-desktop-1_13_0-beta01-sources_http",
+    downloaded_file_path = "components-resources-desktop-1.13.0-beta01-sources.jar",
+    sha256 = "e12212896ed9d25915d060424edb1c81853fe2647c5517942f9e0c247681f79c",
+    url = "https://cache-redirector.jetbrains.com/maven.pkg.jetbrains.space/public/p/compose/dev/org/jetbrains/compose/components/components-resources-desktop/1.13.0-beta01/components-resources-desktop-1.13.0-beta01-sources.jar",
 )
 
 http_file(
@@ -15520,17 +15534,17 @@ http_file(
 )
 
 http_file(
-    name = "org_jetbrains_intellij_deps-studio-platform-2026_1_2-456_http",
-    downloaded_file_path = "studio-platform-2026.1.2-456.jar",
-    sha256 = "96be8a62415c55ac8ffb15c1078524ac531405aecc11aa58a89671e1c5eeff63",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/intellij/deps/studio-platform/2026.1.2-456/studio-platform-2026.1.2-456.jar",
+    name = "org_jetbrains_intellij_deps-studio-platform-2026_1_4-488_http",
+    downloaded_file_path = "studio-platform-2026.1.4-488.jar",
+    sha256 = "551da16708f7eb4243853f462cd676ad53a18bb672cf7d0569a5a1e27c8cb0c0",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/intellij/deps/studio-platform/2026.1.4-488/studio-platform-2026.1.4-488.jar",
 )
 
 http_file(
-    name = "org_jetbrains_intellij_deps-studio-platform-2026_1_2-456-sources_http",
-    downloaded_file_path = "studio-platform-2026.1.2-456-sources.jar",
-    sha256 = "db7ef84e60743f306fe209e6352c0dac601ce051aee057f8b1c5047d6b36cd18",
-    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/intellij/deps/studio-platform/2026.1.2-456/studio-platform-2026.1.2-456-sources.jar",
+    name = "org_jetbrains_intellij_deps-studio-platform-2026_1_4-488-sources_http",
+    downloaded_file_path = "studio-platform-2026.1.4-488-sources.jar",
+    sha256 = "a2fcbad24e3cf2732e27008dd5c8b9271025414827d4849440437762ab0c41b9",
+    url = "https://cache-redirector.jetbrains.com/packages.jetbrains.team/maven/p/ij/intellij-dependencies/org/jetbrains/intellij/deps/studio-platform/2026.1.4-488/studio-platform-2026.1.4-488-sources.jar",
 )
 
 http_file(

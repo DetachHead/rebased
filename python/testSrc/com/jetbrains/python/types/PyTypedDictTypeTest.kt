@@ -2,14 +2,25 @@
 package com.jetbrains.python.types
 
 import com.intellij.idea.TestFor
+import com.intellij.openapi.Disposable
+import com.intellij.psi.PsiElement
+import com.intellij.testFramework.junit5.TestDisposable
 import com.jetbrains.python.allure.Components
 import com.jetbrains.python.allure.Layers
 import com.jetbrains.python.allure.Subsystems
+import com.jetbrains.python.codeInsight.dataflow.scope.ScopeUtilCore
+import com.jetbrains.python.codeInsight.typing.PyTypedDictTypeProvider
 import com.jetbrains.python.fixtures.PyCodeInsightTestCase
 import com.jetbrains.python.inspections.PyTypeCheckerInspection
 import com.jetbrains.python.psi.LanguageLevel
+import com.jetbrains.python.psi.resolve.PyResolveContext
+import com.jetbrains.python.psi.types.PyClassMembersProvider
+import com.jetbrains.python.psi.types.PyClassMembersProviderBase
+import com.jetbrains.python.psi.types.PyClassType
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Type and type-checker tests for [TypedDict](https://docs.python.org/3/library/typing.html#typing.TypedDict):
@@ -54,6 +65,86 @@ class PyTypedDictTypeTest : PyCodeInsightTestCase() {
       td = {'v': 1} # type: BadTD
       #     ^^^^^^ WARNING Extra key 'v' for TypedDict 'BadTD'
       """.trimIndent())
+  }
+
+  /**
+   * Each class in a type hint is checked for a TypedDict base. For a class from another file, the check reads the bases from
+   * the PSI stub, and it must resolve them in the scope that holds the class, not among the members of the class.
+   */
+  @Nested
+  @TestFor(issues = ["PY-94316"], classes = [PyTypedDictTypeProvider::class, ScopeUtilCore::class])
+  inner class TypedDictCheckOfAClassFromAnotherFile {
+    @Test
+    fun `the base of a class resolves outside of the class`(@TestDisposable disposable: Disposable) {
+      val namesAskedOfModel = recordNamesAskedOf("Model", disposable)
+
+      test("""
+        from other import Model
+
+        def f(m: Model) -> Model:
+            return m
+        """,
+        "other.py" to """
+          class Base:
+              pass
+
+          class Model(Base):
+              pass
+          """)
+
+      assertFileNotParsed("other.py")
+      assertFalse("Base" in namesAskedOfModel, "The members of Model were asked for the name of its base")
+    }
+
+    @Test
+    fun `the base of a generic class resolves outside of the class`(@TestDisposable disposable: Disposable) {
+      val namesAskedOfModel = recordNamesAskedOf("Model", disposable)
+
+      test("""
+        from other import Model
+
+        def f(m: Model[int]) -> Model[int]:
+            return m
+        """,
+        "other.py" to """
+          class Base[T]:
+              pass
+
+          class Model[T](Base[T]):
+              pass
+          """)
+
+      assertFileNotParsed("other.py")
+      assertFalse("Base" in namesAskedOfModel, "The members of Model were asked for the name of its base")
+    }
+
+    @Test
+    fun `the base of a generic class sees the type parameters of the class`() = test(
+      """
+      from other import Model
+
+      def f(m: Model[int]):
+          expr = m.get()
+      #   └ TYPE int
+      """,
+      "other.py" to """
+        class Base[T]:
+            def get(self) -> T: ...
+
+        class Model[T](Base[T]):
+            pass
+        """)
+
+    private fun recordNamesAskedOf(className: String, disposable: Disposable): Set<String> {
+      val names = ConcurrentHashMap.newKeySet<String>()
+      PyClassMembersProvider.EP_NAME.point.registerExtension(object : PyClassMembersProviderBase() {
+        override fun resolveMember(type: PyClassType, name: String, location: PsiElement?, resolveContext: PyResolveContext): PsiElement? {
+          if (type.name == className) names.add(name)
+          return null
+        }
+      }, disposable)
+      return names
+    }
   }
 
   @Nested
@@ -187,6 +278,61 @@ class PyTypedDictTypeTest : PyCodeInsightTestCase() {
       s2: str = movie2['year']
       #         ^^^^^^^^^^^^^^ WARNING Expected type 'str', got 'int' instead
 
+      """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyTypedDictTypeProvider::class])
+    fun `keys gives dict_keys`() = test("""
+      from typing import TypedDict
+
+      class Movie(TypedDict):
+          name: str
+          year: int
+
+      def func(mov: Movie) -> None:
+          res = mov.keys()
+      #    └ TYPE list[str] FIXME dict_keys[str, object]
+      """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyTypedDictTypeProvider::class])
+    fun `copy keeps the TypedDict type`() = test("""
+      from typing import TypedDict
+
+      class Movie(TypedDict):
+          name: str
+          year: int
+
+      def func(mov: Movie) -> None:
+          res = mov.copy()
+      #    └ TYPE dict[Unknown, Unknown] FIXME Movie
+      """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyTypedDictTypeProvider::class])
+    fun `pop of a required key is reported`() = test("""
+      from typing import TypedDict
+
+      class Movie(TypedDict):
+          name: str
+          year: int
+
+      def func(mov: Movie) -> None:
+          mov.pop("name") # WARNING Key 'name' of TypedDict 'Movie' cannot be deleted
+      """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyTypedDictTypeProvider::class])
+    fun `pop of a not required key gives the value type`() = test("""
+      from typing import NotRequired, TypedDict
+
+      class Movie(TypedDict):
+          name: str
+          year: NotRequired[int]
+
+      def func(mov: Movie) -> None:
+          res = mov.pop("year")
+      #    └ TYPE Unknown FIXME int
       """.trimIndent())
   }
 
@@ -766,7 +912,7 @@ class PyTypedDictTypeTest : PyCodeInsightTestCase() {
 
       td: D[int]
       td.get("f2")
-      #  ^^^ TYPE (key: str, default: Any) -> int
+      #  ^^^ TYPE (key: str, default: Any = ...) -> int
       """)
 
     @Test
@@ -1172,6 +1318,31 @@ class PyTypedDictTypeTest : PyCodeInsightTestCase() {
       #                              │     └ WARNING Value of 'total' must be True or False
       #                              ^^^^^^^ WARNING Expected type 'bool', got 'Literal[2]' instead
       """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93851"])
+    fun `named totality value keeps the keys required`() = test("""
+      from typing import TypedDict
+      TOTAL = False
+      Movie = TypedDict("Movie", {"name": str, "year": int}, total=TOTAL)  # WARNING Value of 'total' must be True or False
+      mov: Movie = {"name": "x"}  # WARNING TypedDict 'Movie' has missing key: 'year'
+      """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyTypedDictTypeProvider::class])
+    fun `total False with spaces around the equals sign in another file makes the keys optional`() = test("""
+      from tdmod import Movie
+
+      mov: Movie = {"name": "x"}
+      #            ^^^^^^^^^^^^^ WARNING TypedDict 'Movie' has missing key: 'year' FIXME
+      """.trimIndent(),
+      "tdmod.py" to """
+      from typing import TypedDict
+
+      class Movie(TypedDict, total = False):
+          name: str
+          year: int
+      """.trimIndent())
   }
 
   @Nested
@@ -1454,6 +1625,36 @@ class PyTypedDictTypeTest : PyCodeInsightTestCase() {
       """.trimIndent())
 
     @Test
+    @TestFor(issues = ["PY-89543"])
+    fun `typed dict against a mapping or a dict with a key type other than str`() = test("""
+      from collections.abc import Mapping
+      from typing import Any, TypedDict
+
+      class Flags(TypedDict):
+          body: bool
+
+      def takes_mapping(m: Mapping[Any, Any]) -> None: ...
+      def takes_mapping_of_bool(m: Mapping[Any, bool]) -> None: ...
+      def takes_dict(d: dict[Any, Any]) -> None: ...
+      def takes_bare_mapping(m: Mapping) -> None: ...
+      def takes_object_key(m: Mapping[object, Any]) -> None: ...
+      def takes_int_key(m: Mapping[int, Any]) -> None: ...
+
+      flags = Flags(body=True)
+      takes_mapping(flags)
+      # An open TypedDict can have extra items of the type `object`.
+      takes_mapping_of_bool(flags)
+      #                     ^^^^^ WARNING Expected type 'Mapping[Any, bool]', got 'Flags' instead
+      takes_dict(flags)
+      #          ^^^^^ WARNING Expected type 'dict[Any, Any]', got 'Flags' instead
+      takes_bare_mapping(flags)
+      takes_object_key(flags)
+      #                ^^^^^ WARNING Expected type 'Mapping[object, Any]', got 'Flags' instead
+      takes_int_key(flags)
+      #             ^^^^^ WARNING Expected type 'Mapping[int, Any]', got 'Flags' instead
+      """.trimIndent())
+
+    @Test
     fun `literal type in typed dict`() = test("""
       from typing import TypedDict, Literal
       class Foo(TypedDict):
@@ -1719,7 +1920,7 @@ class PyTypedDictTypeTest : PyCodeInsightTestCase() {
       from typing_extensions import TypedDict
 
       Movie = TypedDict('Movie', {'name': str}, extra_items=2)
-      #                                                     └ WEAK-WARNING Value must be a type
+      #                                                     └ WEAK_WARNING Value must be a type
       """.trimIndent())
 
     @Test
@@ -1833,7 +2034,7 @@ class PyTypedDictTypeTest : PyCodeInsightTestCase() {
       def bar(*, v1: int, v3: str, v2: str = "", **kwargs) -> None:
           ...
       _: TDProtocol = foo
-      #               ^^^ WARNING Expected type 'TDProtocol', got '(*, v1: int, v3: str, v2: str) -> None' instead
+      #               ^^^ WARNING Expected type 'TDProtocol', got 'def foo(*, v1: int, v3: str, v2: str = ...) -> None' instead
       _: TDProtocol = bar # OK, has **kwargs
       """.trimIndent())
 

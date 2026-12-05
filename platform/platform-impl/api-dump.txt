@@ -819,10 +819,15 @@ Fc:com.intellij.ide.actions.SaveAllAction
 - com.intellij.openapi.actionSystem.AnAction
 - com.intellij.ide.lightEdit.LightEditCompatible
 - com.intellij.openapi.project.DumbAware
+- sf:Companion:com.intellij.ide.actions.SaveAllAction$Companion
 - <init>():V
 - actionPerformed(com.intellij.openapi.actionSystem.AnActionEvent):V
+- sf:isSaveAllAction(com.intellij.openapi.actionSystem.AnAction):Z
+f:com.intellij.ide.actions.SaveAllAction$Companion
+- f:isSaveAllAction(com.intellij.openapi.actionSystem.AnAction):Z
 f:com.intellij.ide.actions.SaveDocumentAction
 - com.intellij.openapi.project.DumbAwareAction
+- s:isSaveDocumentAction(com.intellij.openapi.actionSystem.AnAction):Z
 c:com.intellij.ide.actions.SearchWebAction
 - com.intellij.openapi.actionSystem.AnAction
 - com.intellij.openapi.project.DumbAware
@@ -3378,6 +3383,7 @@ a:com.intellij.openapi.keymap.impl.ActionShortcutRestrictions
 c:com.intellij.openapi.keymap.impl.DefaultKeymap
 - getDefaultKeymapName():java.lang.String
 - sf:getInstance():com.intellij.openapi.keymap.impl.DefaultKeymap
+- getKeymapDescription(com.intellij.openapi.keymap.impl.KeymapImpl):java.lang.String
 f:com.intellij.openapi.keymap.impl.DefaultKeymap$Companion
 - f:getInstance():com.intellij.openapi.keymap.impl.DefaultKeymap
 f:com.intellij.openapi.keymap.impl.IdeKeyEventDispatcher
@@ -4380,6 +4386,7 @@ com.intellij.toolWindow.DefaultToolWindowDescriptorBuilder
 - hideStripeButton():V
 - a:isSplit():Z
 - a:isVisible():Z
+- seedIntoExistingLayout():V
 - a:setContentUiType(com.intellij.toolWindow.ToolWindowDescriptor$ToolWindowContentUiType):V
 - a:setSideWeight(F):V
 - a:setSplit(Z):V

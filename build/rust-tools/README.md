@@ -1,6 +1,6 @@
 # rust-tools
 
-The shared configuration of the Rust tool workspaces, and the spec of what each workspace has. All four Cargo workspaces
+The shared configuration of the Rust tool workspaces, and the spec of what each workspace has. All six Cargo workspaces
 follow it.
 
 | Workspace | Crate hub | Crate macro |
@@ -8,7 +8,9 @@ follow it.
 | `community/build/dev-dist-tools`: the dev-dist tools | `@ddt` | `dev_dist_rust_crate` |
 | `build/dev-dist-tools`: the ultimate dev-dist tools | the crates of `@ddt` | `dev_dist_rust_binary` |
 | `community/tools/bt`: BT | `@bt` | `bt_rust_crate` |
-| `plugins/air/tests/integration/vm-lane`: the Air UI-lane tooling | `@avl` | `avl_crate` |
+| `community/tools/vm`: the Air UI-lane tooling | `@avl` | `avl_crate` |
+| `docs/ij-void/portal-server`: the server of the docs portal | none | none |
+| `plugins/air/native`: the Air session supervisor, the library `air-ide` of the IDE, `air-core`, `air-acp` and `air-host` | `@air` | `air_session_crate`, `air_library_crate`, `air_ide_crate` |
 
 ## The files here
 
@@ -16,13 +18,28 @@ follow it.
   reason.
 - `rustfmt.toml`: the format, with the repository width of 140 columns.
 - `clippy.toml`: the banned methods, each with its replacement.
+- `clippy-preserve-order.toml`: the banned removals of a `serde_json::Map` for a workspace that turns on the feature
+  `preserve_order` of `serde_json`. With the feature, `Map::remove` moves the last key into the place of the removed
+  key. Without it, the map has no `shift_remove`, so only a workspace that `clippyAdditions` names takes the file.
 - `sync.mjs`: writes the tables into every workspace `Cargo.toml` of `manifestPaths`, and writes a copy of
-  `rustfmt.toml` and `clippy.toml` into the directory of each such manifest. The first line of a copy names its
-  source. `--check` names a copy that differs or is missing, and writes nothing. A manifest outside the checkout is
-  skipped with a note, and so is a copy that `skippedCopies` names, with its reason.
+  `rustfmt.toml` and `clippy.toml` into the directory of each such manifest. The copy of `clippy.toml` of a workspace
+  that `clippyAdditions` names also gets the banned methods of its added sources. The first line of a copy names its
+  sources. `--check` names a copy that differs or is missing, and writes nothing. A manifest outside the checkout is
+  skipped with a note, and so is a copy that `skippedCopies` names, with its reason. `--render` writes the copy of one
+  workspace to a file that it names, for a Bazel test that compares the copy with it.
 - `defs.bzl`: the lint rules and the macro core. `rust_lints_as_errors` appends `-Dwarnings` to the clippy flags of a
   rendered table. `rust_lints_equal_check` fails when two crate hubs render different tables. The macro core is the
   next section.
+- `rust_test_junit.bzl`: `rust_test_junit` declares a `rust_test` and a test target that runs it through a wrapper
+  binary. libtest writes no JUnit report, so the wrapper writes one test case per test to `XML_OUTPUT_FILE`. The
+  `wrapper` argument names the binary. A workspace gives the rule to the macro core as its test rule. The
+  `junit_class` argument gives every case one class name and names each case by the last segment of its test name, so
+  a Rust test that replaces a JUnit test keeps the TeamCity history of its cases.
+- `libtest-junit-wrapper/`: the default wrapper binary, a `rust_tool_binary` over the crates of `@ddt`. Its `e2e/`
+  test runs a fixture with two failed tests and compares the report with `expected-report.xml`.
+- `.jscpd.json`: the jscpd configuration of the copy-paste gate over the community workspaces: BT, the Air UI-lane
+  tooling, the dev-dist tools, this directory and `community/tools/jscpd-test`. The thresholds are those of
+  the Air gate, 50 tokens and 5 lines, and there is no baseline.
 
 Cargo inherits `[lints]` inside one workspace only. There is no include across workspaces, and rules_rs reads the
 tables from the workspace `Cargo.toml`, not from `.cargo/config.toml`. rustfmt and clippy also find `rustfmt.toml` and
@@ -45,6 +62,17 @@ equal to the sources.
    `closure.txt`. `rust_tool_crate` declares it with `closure = True`.
 9. A `README.md` with the crate map and the gates.
 10. An `API.md` for each crate under the subset rule, with a table of the input that the crate refuses.
+11. No copy-paste clone. `//build/rust-tools:duplicate-code_test`, a `jscpd_test` of `community/tools/jscpd-test`,
+    scans every crate of a hub that `rust_tool_sources` names, through the `<crate>_sources` filegroup of the macro
+    core. Remove a clone by an extraction: a shared helper, a table test, a shared fake. A copy that must stay gets
+    the clone markers of jscpd, `// jscpd:ignore-start <reason>` and `// jscpd:ignore-end`, and the reason names the
+    kept copy and why it stays, in three words or more. A layout change that only hides a clone below the threshold
+    does not remove it.
+12. No dead code, off for now. `//build/rust-tools:rust-tools-unused-code_test`, the `accio_unused_test` that
+    `code_gates` declares beside item 11, runs `accio unused` over the same directories of the checkout, without the
+    generated libaom headers of `community/tools/vm/aom/config`. It fails on each declaration that nothing uses. Delete
+    it, or keep it with `#[expect(dead_code, reason = "<why it stays>")]`, which accio leaves out. The test is
+    incompatible until `--//tools/jscpd-test:unused` turns it on.
 
 ### Where each workspace stands
 
@@ -53,6 +81,8 @@ equal to the sources.
 | dev-dist tools | None. |
 | BT | None. BT has no Bazel action tool, so it has no closure test. |
 | Air UI-lane tooling | None. |
+| Air session supervisor | None. No crate is a Bazel action tool, so none has a closure test. `air-ide` is a `cdylib`, which `rust_tool_crate` does not declare, so `air_ide_crate` declares its library, test and clippy test with the functions of the hub. Item 11 scans the community workspaces only, so the copy-paste gate of this workspace is `//plugins/air:air-duplicate-code_test`. |
+| portal server | Items 4 to 8, and item 11, because the gate scans only the community workspaces. The portal Dockerfile builds the server with cargo, and Bazel does not build it. The gates are `cargo fmt --check`, `cargo clippy --all-targets` and `cargo test` in its directory, and `sync.mjs --check`. |
 
 ## The Bazel macro core
 
@@ -62,14 +92,18 @@ declaration states its arguments.
 - `rust_tool_hub` binds the core to one crate hub. Starlark cannot load a file by a name that is known only at run
   time, so the `defs.bzl` of a workspace loads the functions of its hub and passes them in.
 - `rust_tool_crate` declares one crate: the library or the binary, a `<bin>-bin` per binary of a library crate, its
-  unit test, an integration test per `tests/*.rs` of a binary, the `testdata/` filegroup, the closure test, and
+  unit test, an integration test per `tests/*.rs`, the `testdata/` filegroup, the closure test, and
   `<crate>-clippy`. A workspace can give it another test rule, such as a wrapper that writes a JUnit report, which
-  the integration tests use too, and the constraints of a crate that some hosts do not build. With the `dep_data` of
-  its hub, a package without `src/lib.rs` is a binary crate, named after its one `[[bin]]`.
+  the integration tests use too, the run-time data and environment of the integration tests, and the constraints of a
+  crate that some hosts do not build. With the `dep_data` of its hub, a package without `src/lib.rs` is a binary
+  crate, named after its one `[[bin]]`.
 - `rust_tool_binary` declares one binary of a workspace that Bazel builds without a hub, from explicit dependencies.
 - `rust_crate_closure` writes the crate closure of a binary, for the host or for one platform. `_HOST_CRATES` lists the
   crates that it leaves out. A binary whose dependencies differ by host in more crates names a platform, so that one
   `closure.txt` holds on every host.
+- `rust_tool_identity_inputs` returns the facts and the files of the identity of a binary: each linked crate and each
+  proc macro, their sources, the Rust toolchain and the rules_rs sources. It leaves out `_HOST_CRATES`, so one identity
+  holds on every host. `dev_dist_tool` writes the identity of each dev-dist tool from it.
 - `optimized_binary` gives one shipped binary in `opt`, for the host or for one platform. The test stays on the
   `rust_binary` of the build configuration.
 - `platform_clippy_tests` declares `clippy-<os>-<arch>` per platform, such as the Linux platforms of
@@ -82,17 +116,18 @@ Each workspace keeps a thin binding with its own signature:
 | Binding | Binds | Passes |
 |---|---|---|
 | `dev_dist_rust_crate(name, test_data, closure)` | `rust_tool_crate` | the `@ddt` hub, `:lints`, `bins_prefix = "build/dev-dist-tools/bins/"`, `testdata_env = "DDT_TESTDATA_DIR"` |
-| `bt_rust_crate(name, compile_data)` | `rust_tool_crate` | the `@bt` hub with its `DEP_DATA`, `:lints`, `bins_prefix = "tools/bt/bins/"`, `distpath` as `cross_module_crates`, `test_sharding = True` |
-| `dev_dist_rust_binary(name, deps, test_deps)` | `rust_tool_binary` | the community `:lints`, `edition = "2024"`, `testdata_env = "DDT_TESTDATA_DIR"` |
-| `avl_crate(portable, closure, compile_data, test_data, test_env, test_size, test_tags, visibility)` | `rust_tool_crate` | the `@avl` hub with its `DEP_DATA`, `:lints`, the BT crates, `distpath` and `fscopy` as `cross_module_crates`, `rust_test_junit` as the test rule with `-test`, `AVL_PACKAGE` as `rustc_env`, `NOT_ON_WINDOWS` for a crate that is not portable, and the closure for x86_64 Linux |
+| `bt_rust_crate(name, compile_data)` | `rust_tool_crate` | the `@bt` hub with its `DEP_DATA`, `:lints`, `bins_prefix = "tools/bt/bins/"`, `checkout-files` and `distpath` as `cross_module_crates`, `test_sharding = True` |
+| `dev_dist_rust_binary(name, deps, test_deps)` | `rust_tool_binary` | the community `:lints`, `edition = "2024"`, `testdata_env = "DDT_TESTDATA_DIR"`, and on Windows the manifest linker arguments as `rustc_flags` |
+| `avl_crate(portable, closure, compile_data, test_data, test_env, test_size, test_tags, visibility)` | `rust_tool_crate` | the `@avl` hub with its `DEP_DATA`, `:lints`, the BT crates, `checkout-files`, `distpath`, `fscopy` and `dev-launch` as `cross_module_crates`, `rust_test_junit` as the test rule with `-test`, `AVL_PACKAGE` and `AVL_REPO` as `rustc_env`, `NOT_ON_WINDOWS` for a crate that is not portable, and the closure for x86_64 Linux |
 
 ## The checks
 
 ```sh
 bun community/build/rust-tools/sync.mjs --check            # exit 1 when a copy differs or is missing
 node --test community/build/rust-tools/sync.test.mjs
-cd community && ./bazel.cmd test //build/rust-tools/...     # the tables of @ddt and @bt are equal
-./bazel.cmd test //build/dev-dist-tools:lints_equal_test     # from the ultimate root: @ddt, @bt and @avl
+cd community && ./bazel.cmd test //build/rust-tools/...     # the equal tables of the hubs, and no copy-paste clone
+./community/tools/jscpd.cmd -c community/build/rust-tools/.jscpd.json --reporters ai --exit-code 1   # the same scan
+./bazel.cmd test //build/dev-dist-tools:lints_equal_test     # the same tables from the ultimate root
 cargo fmt --check && cargo clippy --all-targets             # in each workspace directory of manifestPaths
 ```
 
@@ -115,7 +150,12 @@ analyzes it too.
 
 `community/.bazelrc` gives `clippy.toml` to the Bazel clippy aspect of the community root, and the root `.bazelrc` of
 the ultimate root gives it the same file. So the bans apply under Bazel to every clippy test of the Rust tool
-workspaces, and under cargo to every workspace that has the copy.
+workspaces, and under cargo to every workspace that has the copy. The aspect does not read the added sources of
+`clippyAdditions`. So a workspace with added sources gives its copy to `rust_tool_crate` as `clippy_config`, and
+its clippy tests read the bans that cargo reads. Bazel then reads a copy, not the sources. So such a workspace also
+has a `diff_test` of its copy against the output of `sync.mjs --render`, which reads `:copy_sources`. The test
+fails when a person edits a source and does not run `sync.mjs`. `//plugins/air/native:clippy-copy_test` is the test
+of the Air native workspace.
 
 ## How a workspace joins
 
@@ -137,6 +177,8 @@ workspaces, and under cargo to every workspace that has the copy.
    `COMMUNITY_WORKSPACE_LINTS` of `defs.bzl`. An ultimate hub goes into `//build/dev-dist-tools:lints_equal_check` of
    the ultimate root.
 7. Run `cargo fmt` once over the workspace, in a commit without other changes.
+8. Add the `DEP_DATA` of the hub to `rust_tool_sources` of `duplicate-code_test` in `BUILD.bazel`, and the workspace
+   directory to `path` of `.jscpd.json`. Remove the clones that the test then finds.
 
 ## The idioms
 
@@ -153,3 +195,5 @@ written: the error model and the command line by audience, the crate rule, the t
   `allow_attributes_without_reason` is on.
 - A site that needs a banned method of `clippy.toml` says why with
   `#[expect(clippy::disallowed_methods, reason = "...")]`.
+- A ban that only some workspaces can follow goes into an added source of `clippyAdditions`, not into `clippy.toml`.
+  An added source holds its `disallowed-methods` array and comments only. `sync.mjs` refuses any other line.

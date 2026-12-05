@@ -192,6 +192,49 @@ class PyInferredVarianceJudgmentTest : PyCodeInsightTestCase() {
     """.trimIndent())
 
   @Test
+  @TestFor(issues = ["PY-87917"])
+  fun `Generic named tuple field`() = test("""
+    from typing import NamedTuple
+    class A[T](NamedTuple):
+    #       └ INFERRED_VARIANCE COVARIANT
+        attr: T
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-90863"])
+  fun `Generic subclass of a frozen dataclass`() = test("""
+    from dataclasses import dataclass
+    @dataclass(frozen=True)
+    class Base:
+        pass
+    class A[T](Base):
+    #       └ INFERRED_VARIANCE COVARIANT
+        attr: T
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-90863"])
+  @TestCaseOptions(additionalSdkRoots = [SdkRoot("packages", OrderRootTypeEnum.CLASSES)])
+  fun `Generic attrs frozen class`() = test("""
+    import attrs
+    @attrs.frozen
+    class A[T]:
+    #       └ INFERRED_VARIANCE COVARIANT
+        attr: T
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-90863"])
+  fun `Generic dataclass_transform class with frozen_default`() = test("""
+    from typing import dataclass_transform
+    @dataclass_transform(frozen_default=True)
+    class ModelBase: ...
+    class A[T](ModelBase):
+    #       └ INFERRED_VARIANCE COVARIANT
+        attr: T
+    """.trimIndent())
+
+  @Test
   fun `Generic class final attribute in quotes`() = test("""
     from typing import Final
     class A[T]:
@@ -222,7 +265,7 @@ class PyInferredVarianceJudgmentTest : PyCodeInsightTestCase() {
     from typing import Final, Callable
     class A[T]:
     #       └ INFERRED_VARIANCE COVARIANT
-        def __init__(self): self.attr = lambda a: None
+        def __init__(self): self.attr = lambda: None
         attr: Final[Callable[[], T]]
     """.trimIndent())
 
@@ -1049,5 +1092,23 @@ class PyInferredVarianceJudgmentTest : PyCodeInsightTestCase() {
 
         pass
     """.trimIndent())
+
+  @TestFor(issues = ["PY-53491"])
+  @Test
+  fun `Type parameter in a parameter annotation split over lines in another module`() = test(
+    """
+    from other import Box
+
+    def f(a: Box[object], b: Box[int]) -> None:
+        x: Box[int] = a
+        y: Box[object] = b
+    #                    └ WARNING Expected type 'Box[object]', got 'Box[int]' instead
+    """.trimIndent(),
+    "other.py" to """
+    class Box[T]:
+        def m(self, x: int
+                       | T) -> None: ...
+    """.trimIndent(),
+  )
 
 }

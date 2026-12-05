@@ -3,9 +3,14 @@ package com.intellij.codeInsight.daemon.impl
 
 import com.intellij.codeInsight.daemon.DaemonAnalyzerTestCase
 import com.intellij.codeInsight.daemon.DaemonAnalyzerTestCase.CanChangeDocumentDuringHighlighting
+import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
+import com.intellij.codeInsight.daemon.ProductionLightDaemonAnalyzerTestCase
 import com.intellij.codeInsight.multiverse.CodeInsightContext
+import com.intellij.codeInsight.multiverse.CodeInsightContextChangeListener
 import com.intellij.codeInsight.multiverse.CodeInsightContextManager
+import com.intellij.codeInsight.multiverse.CodeInsightContextManagerImpl
 import com.intellij.codeInsight.multiverse.CodeInsightContextProvider
+import com.intellij.codeInsight.multiverse.CodeInsightContextProvider.Answer
 import com.intellij.codeInsight.multiverse.EditorContextManager
 import com.intellij.codeInsight.multiverse.ModuleContext
 import com.intellij.codeInsight.multiverse.SingleEditorContext
@@ -20,25 +25,46 @@ import com.intellij.ide.highlighter.JavaFileType
 import com.intellij.multiverse.LibraryContextImpl
 import com.intellij.multiverse.ModuleContextImpl
 import com.intellij.multiverse.SdkContextImpl
-import com.intellij.openapi.module.ModuleType
+import com.intellij.openapi.application.WriteAction
+import com.intellij.openapi.application.runWriteAction
+import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.editor.Document
+import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.fileEditor.FileEditor
+import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.fileEditor.FileEditorPolicy
+import com.intellij.openapi.fileEditor.FileEditorProvider
+import com.intellij.openapi.fileEditor.FileEditorState
+import com.intellij.openapi.fileEditor.FileEditorWithTextEditors
+import com.intellij.openapi.fileEditor.TextEditor
+import com.intellij.openapi.fileEditor.impl.text.TextEditorProvider
+import com.intellij.openapi.module.ModuleType
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.rootManager
+import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.util.UserDataHolderBase
+import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.workspace.jps.entities.LibraryId
 import com.intellij.platform.workspace.jps.entities.LibraryTableId
 import com.intellij.platform.workspace.jps.entities.ModuleId
 import com.intellij.platform.workspace.jps.entities.SdkId
 import com.intellij.psi.PsiComment
+import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiElementVisitor
 import com.intellij.psi.PsiFile
 import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.enableInspectionTools
 import com.intellij.util.Processors
 import com.intellij.util.ThrowableRunnable
+import com.intellij.util.containers.ContainerUtil
 import org.intellij.lang.annotations.Language
+import java.beans.PropertyChangeListener
+import javax.swing.JComponent
+import javax.swing.JPanel
 
 @CanChangeDocumentDuringHighlighting
 class MultiverseHighlightingTest : DaemonAnalyzerTestCase() {
@@ -134,6 +160,174 @@ class MultiverseHighlightingTest : DaemonAnalyzerTestCase() {
     )
   }
 
+  // CPP-24696: a file restart dirties every context, but the daemon re-runs only the context of the editor
+  fun testAnalysisFinishesAfterEditorSwitchesContext() {
+    configureByText(JavaFileType.INSTANCE, "class C {}")
+    PsiTestUtil.addModule(project, ModuleType.EMPTY, "module2", module.rootManager.contentRoots[0])
+    val contexts = getContexts()
+    assertSize(2, contexts)
+    val (first, second) = contexts
+    val fileStatusMap = myDaemonCodeAnalyzer.fileStatusMap
+
+    ProductionLightDaemonAnalyzerTestCase.runTestInProduction(false, myDaemonCodeAnalyzer) {
+      EditorTracker.getInstance(project).setActiveEditorsInTests(listOf(editor))
+      context = first
+      myTestDaemonCodeAnalyzer.waitForDaemonToFinish(myFile)
+      assertTrue("precondition: analysis under the first context finishes", myDaemonCodeAnalyzer.isAllAnalysisFinished(myFile))
+
+      context = second
+      myDaemonCodeAnalyzer.restart(myFile, "test")
+      assertFalse("the restart dirties the context the editor left", fileStatusMap.allDirtyScopesAreNullFor(editor.document, first))
+      myTestDaemonCodeAnalyzer.waitForDaemonToFinish(myFile)
+      assertFalse("nothing re-analyzes the context the editor left", fileStatusMap.allDirtyScopesAreNullFor(editor.document, first))
+      assertTrue("analysis under the second context finishes", myDaemonCodeAnalyzer.isAllAnalysisFinished(myFile))
+      val textEditor = TextEditorProvider.getInstance().getTextEditor(editor)
+      assertTrue("the editor reports its highlighting as completed", DaemonCodeAnalyzerEx.isHighlightingCompleted(textEditor, project))
+    }
+  }
+
+  // Two split editors show one document in different contexts, and the daemon must highlight each editor in its context
+  fun testEditHighlightsBothEditorsWithDifferentContexts() {
+    enableInspectionTools(project, testRootDisposable, CommentInspection())
+    val (first, second) = configureCommentInTwoModules()
+    val document = editor.document
+    val editor2 = EditorFactory.getInstance().createEditor(document, project)
+    Disposer.register(testRootDisposable) { EditorFactory.getInstance().releaseEditor(editor2) }
+    context = first
+    EditorContextManager.getInstance(project).setEditorContext(editor2, SingleEditorContext(second))
+    val fileStatusMap = myDaemonCodeAnalyzer.fileStatusMap
+
+    ProductionLightDaemonAnalyzerTestCase.runTestInProduction(false, myDaemonCodeAnalyzer) {
+      EditorTracker.getInstance(project).setActiveEditorsInTests(listOf(editor, editor2))
+      repeat(10) { i ->
+        WriteCommandAction.runWriteCommandAction(project) {
+          document.insertString(document.text.indexOf("comment") + "comment".length, "x")
+        }
+        PsiDocumentManager.getInstance(project).commitAllDocuments()
+        myTestDaemonCodeAnalyzer.waitForDaemonToFinish(myFile)
+
+        assertTrue("edit $i: the daemon analyzes the context of the first editor", fileStatusMap.allDirtyScopesAreNullFor(document, first))
+        assertTrue("edit $i: the daemon analyzes the context of the second editor", fileStatusMap.allDirtyScopesAreNullFor(document, second))
+        assertOrderedEquals("edit $i: both contexts have a warning",
+                            getAllDocumentHighlights().map { it.description },
+                            "Comment warning module-context module2",
+                            "Comment warning module-context $name")
+      }
+    }
+  }
+
+  // Two editors of one file with an Unknown context must not merge in the dedup of the tab editors
+  fun testDaemonHighlightsEachEditorWithUnknownContext() {
+    configureByText(JavaFileType.INSTANCE, "class C {}")
+    val document = editor.document
+    val embeddedEditors = List(2) { createEditor(document) }
+    // Other subsystems resolve the context of a new editor in the background, so drop the contexts right before the daemon reads them.
+    // The daemon reads the embedded editors right before it computes their dedup keys.
+    var dropContexts = true
+    openInEditorWithTextEditors(embeddedEditors) {
+      if (dropContexts) {
+        project.messageBus.syncPublisher(CodeInsightContextManager.topic).contextsChanged()
+      }
+    }
+    val startedEditors = collectStartedEditors()
+    project.messageBus.connect(testRootDisposable).subscribe(DaemonCodeAnalyzer.DAEMON_EVENT_TOPIC, object : DaemonCodeAnalyzer.DaemonListener {
+      override fun daemonStarting(fileEditors: Collection<FileEditor>) {
+        dropContexts = false
+      }
+    })
+
+    ProductionLightDaemonAnalyzerTestCase.runTestInProduction(false, myDaemonCodeAnalyzer) {
+      EditorTracker.getInstance(project).setActiveEditorsInTests(emptyList())
+      myTestDaemonCodeAnalyzer.waitForDaemonToFinish(myFile)
+      assertSameElements("the daemon highlights each editor", startedEditors.distinct(), embeddedEditors)
+    }
+  }
+
+  // An invalid embedded editor must not claim the dedup key of a valid editor in the same context
+  fun testInvalidEmbeddedEditorDoesNotMaskValidEditor() {
+    configureByText(JavaFileType.INSTANCE, "class C {}")
+    val document = editor.document
+    val context = CodeInsightContextManager.getInstance(project).getPreferredContext(virtualFile)
+    val invalidEditor = EditorFactory.getInstance().createEditor(document, project)
+    val validEditor = createEditor(document)
+    for (embeddedEditor in listOf(invalidEditor, validEditor)) {
+      EditorContextManager.getInstance(project).setEditorContext(embeddedEditor, SingleEditorContext(context))
+    }
+    EditorFactory.getInstance().releaseEditor(invalidEditor)
+    openInEditorWithTextEditors(listOf(invalidEditor, validEditor))
+    val startedEditors = collectStartedEditors()
+
+    ProductionLightDaemonAnalyzerTestCase.runTestInProduction(false, myDaemonCodeAnalyzer) {
+      EditorTracker.getInstance(project).setActiveEditorsInTests(emptyList())
+      myTestDaemonCodeAnalyzer.waitForDaemonToFinish(myFile)
+      assertSameElements("the daemon highlights the valid editor only", startedEditors.distinct(), listOf(validEditor))
+    }
+  }
+
+  // A context switch must schedule the highlighting of the new context without an explicit restart.
+  // setEditorContext requires the write lock, and the daemon restarts when the write action finishes.
+  fun testContextSwitchRestartsDaemon() {
+    val (first, second) = configureCommentInTwoModules()
+    val document = editor.document
+    val fileStatusMap = myDaemonCodeAnalyzer.fileStatusMap
+    context = first
+
+    ProductionLightDaemonAnalyzerTestCase.runTestInProduction(false, myDaemonCodeAnalyzer) {
+      EditorTracker.getInstance(project).setActiveEditorsInTests(listOf(editor))
+      myTestDaemonCodeAnalyzer.waitForDaemonToFinish(myFile)
+      assertTrue("precondition: the daemon analyzes the first context", fileStatusMap.allDirtyScopesAreNullFor(document, first))
+      assertFalse("precondition: the second context is not analyzed", fileStatusMap.allDirtyScopesAreNullFor(document, second))
+
+      WriteAction.run<Throwable> { EditorContextManager.getInstance(project).setEditorContext(editor, SingleEditorContext(second)) }
+      // the restart goes through the file status queue before it schedules the update runnable
+      myTestDaemonCodeAnalyzer.waitForUpdateFileStatusBackgroundQueueInTests()
+      assertTrue("the context switch restarts the daemon", myDaemonCodeAnalyzer.isRunningOrPending)
+      myTestDaemonCodeAnalyzer.waitForDaemonToFinish(myFile)
+      assertTrue("the daemon analyzes the second context", fileStatusMap.allDirtyScopesAreNullFor(document, second))
+    }
+  }
+
+  private fun createEditor(document: Document): Editor {
+    val editor = EditorFactory.getInstance().createEditor(document, project)
+    Disposer.register(testRootDisposable) { EditorFactory.getInstance().releaseEditor(editor) }
+    return editor
+  }
+
+  /** Reopens the file in the tab of a [FileEditorWithTextEditors] that embeds [embeddedEditors] */
+  private fun openInEditorWithTextEditors(embeddedEditors: List<Editor>, onEmbeddedEditorsQueried: () -> Unit = {}) {
+    val file = virtualFile
+    val fileEditorManager = FileEditorManager.getInstance(project)
+    fileEditorManager.closeFile(file)
+    file.putUserData(FileEditorProvider.KEY, EditorWithTextEditorsProvider(file, embeddedEditors, onEmbeddedEditorsQueried))
+    Disposer.register(testRootDisposable) { file.putUserData(FileEditorProvider.KEY, null) }
+    fileEditorManager.openFile(file)
+  }
+
+  /** @return the live list of the editors that the daemon starts to highlight */
+  private fun collectStartedEditors(): List<Editor> {
+    val startedEditors = ContainerUtil.createConcurrentList<Editor>()
+    project.messageBus.connect(testRootDisposable).subscribe(DaemonCodeAnalyzer.DAEMON_EVENT_TOPIC, object : DaemonCodeAnalyzer.DaemonListener {
+      override fun daemonStarting(fileEditors: Collection<FileEditor>) {
+        fileEditors.mapNotNullTo(startedEditors) { (it as? TextEditor)?.editor }
+      }
+    })
+    return startedEditors
+  }
+
+  /** @return the "module2" context, then the context of the test module */
+  private fun configureCommentInTwoModules(): List<ModuleContext> {
+    @Language("JAVA")
+    val text = """
+      // comment
+    """
+    configureByText(JavaFileType.INSTANCE, text)
+    PsiTestUtil.addModule(project, ModuleType.EMPTY, "module2", module.rootManager.contentRoots[0])
+    val contexts = getContexts()
+    assertSize(2, contexts)
+    assertEquals("module2", contexts[0].getModule()!!.name)
+    return contexts
+  }
+
   private fun getAllDocumentHighlights(): List<HighlightInfo> {
     val allInfos = mutableListOf<HighlightInfo>()
     val document = editor.getDocument()
@@ -216,7 +410,7 @@ class MultiverseHighlightingTest : DaemonAnalyzerTestCase() {
     assertTrue(getRawContexts().toString(), getRawContexts().any { it is ModuleContext })
 
     val fake = FakeContext("hi")
-    registerOwningProvider(virtualFile, listOf(fake))
+    registerOwningProvider(virtualFile, Answer.Contexts(listOf(fake)))
 
     // The test provider owns the file, so the platform module context is fully suppressed for it.
     assertEquals(listOf<CodeInsightContext>(fake), getRawContexts())
@@ -224,16 +418,16 @@ class MultiverseHighlightingTest : DaemonAnalyzerTestCase() {
 
   fun testUnclaimedProviderFallsThroughToNextOwner() {
     configureByText(JavaFileType.INSTANCE, "class C {}")
-    registerOwningProvider(virtualFile, contexts = null)
+    registerOwningProvider(virtualFile, Answer.NotOwned)
 
     val contexts = getRawContexts()
     assertTrue("must fall through to the platform module context", contexts.any { it is ModuleContext })
     assertFalse("no fake context is contributed for this file", contexts.any { it is FakeContext })
   }
 
-  fun testEmptyOwnerKeepsTheFileAndShowsDefaultContext() {
+  fun testDefaultContextAnswerKeepsTheFileAndShowsDefaultContext() {
     configureByText(JavaFileType.INSTANCE, "class C {}")
-    registerOwningProvider(virtualFile, emptyList())
+    registerOwningProvider(virtualFile, Answer.DefaultContext)
 
     val contexts = getRawContexts()
     assertEquals(listOf(defaultContext()), contexts)
@@ -247,7 +441,7 @@ class MultiverseHighlightingTest : DaemonAnalyzerTestCase() {
     configureByText(JavaFileType.INSTANCE, "class C {}")
     val first = FakeContext("first")
     val second = FakeContext("second")
-    registerOwningProvider(virtualFile, listOf(first, second), preferred = second)
+    registerOwningProvider(virtualFile, Answer.Contexts(listOf(first, second)), preferred = second)
     assertEquals(second, getPreferredContext())
   }
 
@@ -255,8 +449,117 @@ class MultiverseHighlightingTest : DaemonAnalyzerTestCase() {
     configureByText(JavaFileType.INSTANCE, "class C {}")
     val first = FakeContext("first")
     val second = FakeContext("second")
-    registerOwningProvider(virtualFile, listOf(first, second))
+    registerOwningProvider(virtualFile, Answer.Contexts(listOf(first, second)))
     assertEquals(first, getPreferredContext())
+  }
+
+  fun testPerFileDropKeepsTheEditorContextOfAnotherFile() {
+    configureByText(JavaFileType.INSTANCE, "class C {}")
+    val first = FakeContext("first")
+    val second = FakeContext("second")
+    val provider = registerOwningProvider(virtualFile, Answer.Contexts(listOf(first, second)), preferred = second)
+    // The test provider does not claim it, so it carries the platform module context.
+    val otherFile = createOtherJavaFile()
+    val editorFactory = EditorFactory.getInstance()
+    val otherEditor = editorFactory.createEditor(FileDocumentManager.getInstance().getDocument(otherFile)!!, project)
+    try {
+      val editorContextManager = EditorContextManager.getInstance(project)
+      editorContextManager.getEditorContexts(editor)
+      val otherContext = editorContextManager.getEditorContexts(otherEditor).mainContext
+      val changes = recordPerFileChanges()
+
+      val third = FakeContext("third")
+      provider.answer = Answer.Contexts(listOf(first, second, third))
+      CodeInsightContextManagerImpl.getInstanceImpl(project).requestInvalidationNow(setOf(virtualFile))
+
+      assertEquals(listOf(setOf(virtualFile)), changes)
+      assertEquals(listOf(first, second, third), getRawContexts())
+      assertNull("the editor of the dropped file infers its context again", editorContextManager.getCachedEditorContexts(editor))
+      assertEquals(otherContext, editorContextManager.getCachedEditorContexts(otherEditor)?.mainContext)
+    }
+    finally {
+      editorFactory.releaseEditor(otherEditor)
+    }
+  }
+
+  fun testPerFileDropKeepsTheCachedAnswerOfAnotherFile() {
+    configureByText(JavaFileType.INSTANCE, "class C {}")
+    val provider = registerOwningProvider(virtualFile, Answer.Contexts(listOf(FakeContext("first"))))
+    val otherFile = createOtherJavaFile()
+    val otherFirst = FakeContext("other first")
+    val otherProvider = registerOwningProvider(otherFile, Answer.Contexts(listOf(otherFirst)))
+    val manager = CodeInsightContextManager.getInstance(project)
+    getRawContexts()
+    assertEquals(listOf(otherFirst), manager.getCodeInsightContexts(otherFile))
+
+    // The request names only the first file, so only a dropped answer can show this.
+    otherProvider.answer = Answer.Contexts(listOf(FakeContext("other second")))
+    val second = FakeContext("second")
+    provider.answer = Answer.Contexts(listOf(second))
+    CodeInsightContextManagerImpl.getInstanceImpl(project).requestInvalidationNow(setOf(virtualFile))
+
+    assertEquals(listOf(second), getRawContexts())
+    assertEquals("the other file keeps its cached answer", listOf(otherFirst), manager.getCodeInsightContexts(otherFile))
+  }
+
+  // A recheck builds the answer again and drops only a changed answer, so an unchanged one costs no write action.
+
+  fun testRecheckOfUnchangedAnswerKeepsTheEditorContext() {
+    configureByText(JavaFileType.INSTANCE, "class C {}")
+    val second = FakeContext("second")
+    registerOwningProvider(virtualFile, Answer.Contexts(listOf(FakeContext("first"), second)), preferred = second)
+    val editorContextManager = EditorContextManager.getInstance(project)
+    assertEquals(second, editorContextManager.getEditorContexts(editor).mainContext)
+    val changes = recordPerFileChanges()
+
+    CodeInsightContextManagerImpl.getInstanceImpl(project).requestInvalidationNow(setOf(virtualFile))
+
+    assertEmpty(changes)
+    assertEquals(second, editorContextManager.getCachedEditorContexts(editor)?.mainContext)
+  }
+
+  fun testRecheckOfChangedPreferredContextDropsTheFile() {
+    configureByText(JavaFileType.INSTANCE, "class C {}")
+    val first = FakeContext("first")
+    val second = FakeContext("second")
+    val provider = registerOwningProvider(virtualFile, Answer.Contexts(listOf(first, second)), preferred = second)
+    assertEquals(second, getPreferredContext())
+    val changes = recordPerFileChanges()
+
+    provider.preferred = first
+    CodeInsightContextManagerImpl.getInstanceImpl(project).requestInvalidationNow(setOf(virtualFile))
+
+    assertEquals(listOf(setOf(virtualFile)), changes)
+    assertEquals(first, getPreferredContext())
+  }
+
+  // The GC can clear a cached answer while the editor still uses its contexts, so the recheck cannot skip such a file.
+  fun testRecheckOfFileWithNoCachedAnswerDropsTheFile() {
+    configureByText(JavaFileType.INSTANCE, "class C {}")
+    registerOwningProvider(virtualFile, Answer.Contexts(listOf(FakeContext("first"))))
+    val changes = recordPerFileChanges()
+
+    CodeInsightContextManagerImpl.getInstanceImpl(project).requestInvalidationNow(setOf(virtualFile))
+
+    assertEquals(listOf(setOf(virtualFile)), changes)
+  }
+
+  private fun recordPerFileChanges(): List<Set<VirtualFile>> {
+    val changes = ArrayList<Set<VirtualFile>>()
+    project.messageBus.connect(testRootDisposable).subscribe(CodeInsightContextManager.topic, object : CodeInsightContextChangeListener {
+      override fun contextsChanged() {}
+
+      override fun contextsChanged(files: Set<VirtualFile>) {
+        changes.add(files)
+      }
+    })
+    return changes
+  }
+
+  private fun createOtherJavaFile(): VirtualFile = runWriteAction {
+    val file = virtualFile.parent.createChildData(this, "D.java")
+    VfsUtil.saveText(file, "class D {}")
+    file
   }
 
   private fun getRawContexts(): List<CodeInsightContext> =
@@ -267,11 +570,12 @@ class MultiverseHighlightingTest : DaemonAnalyzerTestCase() {
 
   private fun registerOwningProvider(
     targetFile: VirtualFile,
-    contexts: List<CodeInsightContext>?,
+    answer: Answer,
     preferred: CodeInsightContext? = null,
-  ) {
-    CodeInsightContextManager.getInstance(project)
-      .registerTestOnlyCodeInsightContextProvider(OwningTestContextProvider(targetFile, contexts, preferred), testRootDisposable)
+  ): OwningTestContextProvider {
+    val provider = OwningTestContextProvider(targetFile, answer, preferred)
+    CodeInsightContextManager.getInstance(project).registerTestOnlyCodeInsightContextProvider(provider, testRootDisposable)
+    return provider
   }
 
   private fun getContexts(): List<ModuleContext> {
@@ -283,20 +587,68 @@ class MultiverseHighlightingTest : DaemonAnalyzerTestCase() {
   }
 }
 
+private class EditorWithTextEditorsProvider(
+  private val file: VirtualFile,
+  private val embeddedEditors: List<Editor>,
+  private val onEmbeddedEditorsQueried: () -> Unit,
+) : FileEditorProvider, DumbAware {
+  override fun accept(project: Project, file: VirtualFile): Boolean = file == this.file
+
+  override fun createEditor(project: Project, file: VirtualFile): FileEditor =
+    EditorWithTextEditors(file, embeddedEditors, onEmbeddedEditorsQueried)
+
+  override fun getEditorTypeId(): String = "test-editor-with-text-editors"
+
+  override fun getPolicy(): FileEditorPolicy = FileEditorPolicy.HIDE_DEFAULT_EDITOR
+}
+
+private class EditorWithTextEditors(
+  private val file: VirtualFile,
+  private val embeddedEditors: List<Editor>,
+  private val onEmbeddedEditorsQueried: () -> Unit,
+) : UserDataHolderBase(), FileEditorWithTextEditors {
+  private val component = JPanel()
+
+  override fun getEmbeddedEditors(): List<Editor> {
+    onEmbeddedEditorsQueried()
+    return embeddedEditors
+  }
+
+  override fun getFile(): VirtualFile = file
+
+  override fun getComponent(): JComponent = component
+
+  override fun getPreferredFocusedComponent(): JComponent = component
+
+  override fun getName(): String = "EditorWithTextEditors"
+
+  override fun setState(state: FileEditorState) {}
+
+  override fun isModified(): Boolean = false
+
+  override fun isValid(): Boolean = true
+
+  override fun addPropertyChangeListener(listener: PropertyChangeListener) {}
+
+  override fun removePropertyChangeListener(listener: PropertyChangeListener) {}
+
+  override fun dispose() {}
+}
+
 private class FakeContext(private val name: String) : CodeInsightContext {
   override fun toString(): String = "FakeContext($name)"
 }
 
-// Answers [contexts] for [targetFile] and nominates [preferred], claiming no other file.
+// Gives [answer] for [targetFile] and nominates [preferred], claiming no other file. A test can change both.
 private class OwningTestContextProvider(
   private val targetFile: VirtualFile,
-  private val contexts: List<CodeInsightContext>?,
-  private val preferred: CodeInsightContext? = null,
+  var answer: Answer,
+  var preferred: CodeInsightContext? = null,
 ) : CodeInsightContextProvider {
   override fun isOwnerOf(context: CodeInsightContext): Boolean = context is FakeContext
 
-  override fun getContexts(file: VirtualFile, project: Project): List<CodeInsightContext>? =
-    if (file == targetFile) contexts else null
+  override fun getContexts(file: VirtualFile, project: Project): Answer =
+    if (file == targetFile) answer else Answer.NotOwned
 
   override fun subscribeToChanges(project: Project, invalidator: CodeInsightContextProvider.Invalidator) {}
 

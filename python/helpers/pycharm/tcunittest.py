@@ -1,6 +1,7 @@
 import os
+import re
 import traceback, sys
-from unittest import TestResult
+from unittest import TestCase, TestResult
 import datetime
 
 from tcmessages import TeamcityServiceMessages
@@ -35,6 +36,27 @@ def smart_str(s):
     return s.encode(encoding, errors)
   else:
     return s
+
+
+_CLASS_LEVEL_ERROR_DESCRIPTION = re.compile(r"^(?P<method>\w+) \((?P<parent>.+)\)$")
+
+
+def class_level_error_suite(test, protocol):
+  """
+  Gives the suite, the location and the suite location of an error in a method of a class or a module.
+  Examples of such methods are ``setUpClass`` and ``setUpModule``. unittest reports such an error with an
+  object that is not a ``TestCase``. Its description is the method name and the id of the class or the module,
+  for example ``setUpClass (app.tests.FooTests)``. unittest gives the class or the module only in this description.
+  The suite is the class or the module, and both locations point to it. Gives None for any other test.
+  """
+  if isinstance(test, TestCase):
+    return None
+  match = _CLASS_LEVEL_ERROR_DESCRIPTION.match(str(test))
+  if not match:
+    return None
+  suite = match.group("parent")
+  location = protocol + suite
+  return suite, location, location
 
 
 class TeamcityTestResult(TestResult):
@@ -97,7 +119,7 @@ class TeamcityTestResult(TestResult):
       return test._testMethodName
     else:
       test_name = str(test)
-      whitespace_index = test_name.index(" ")
+      whitespace_index = test_name.find(" ")
       if whitespace_index != -1:
         test_name = test_name[:whitespace_index]
       return test_name
@@ -155,7 +177,29 @@ class TeamcityTestResult(TestResult):
   def addSkip(self, test, reason):
     self.init_suite(test)
     self.current_failed = True
+    TestResult.addSkip(self, test, reason)
     self.messages.testIgnored(self.getTestName(test), message=reason)
+
+  def addExpectedFailure(self, test, err):
+    location = self.init_suite(test)
+    self.current_failed = True
+    TestResult.addExpectedFailure(self, test, err)
+
+    err = self._exc_info_to_string(err, test)
+
+    self.messages.testStarted(self.getTestName(test), location=location)
+    self.messages.testIgnored(self.getTestName(test), message='Expected failure: ' + err,
+                              duration=int(self.__getDuration(test)))
+
+  def addUnexpectedSuccess(self, test):
+    location = self.init_suite(test)
+    self.current_failed = True
+    TestResult.addUnexpectedSuccess(self, test)
+
+    self.messages.testStarted(self.getTestName(test), location=location)
+    self.messages.testFailed(self.getTestName(test), message='Unexpected success',
+                             details="Test should not succeed since it's marked with @unittest.expectedFailure",
+                             duration=self.__getDuration(test))
 
   def _getSuite(self, test):
     try:
@@ -186,6 +230,7 @@ class TeamcityTestResult(TestResult):
     return (suite, location, suite_location)
 
   def startTest(self, test):
+    TestResult.startTest(self, test)
     self.current_failed = False
     setattr(test, "startTime", datetime.datetime.now())
 
@@ -208,6 +253,8 @@ class TeamcityTestResult(TestResult):
     else:
       self.messages.testSuiteFinished(self.subtest_suite)
       self.subtest_suite = None
+    self._mirrorOutput = False
+    TestResult.stopTest(self, test)
 
   def __getDuration(self, test):
     start = getattr(test, "startTime", datetime.datetime.now())
@@ -219,6 +266,8 @@ class TeamcityTestResult(TestResult):
 
   def addSubTest(self, test, subtest, err):
     location = self.init_suite(test)
+    if hasattr(TestResult, 'addSubTest'):
+      TestResult.addSubTest(self, test, subtest, err)
     suite_name = self.getTestName(test)  # + " (subTests)"
     if not self.subtest_suite:
       self.subtest_suite = suite_name

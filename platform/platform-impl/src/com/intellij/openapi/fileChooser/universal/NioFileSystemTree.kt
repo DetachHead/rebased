@@ -32,6 +32,7 @@ import com.intellij.ui.TreeUIHelper
 import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.tree.AsyncTreeModel
 import com.intellij.ui.treeStructure.Tree
+import com.intellij.util.concurrency.annotations.RequiresEdt
 import com.intellij.util.containers.ContainerUtil
 import com.intellij.util.ui.tree.TreeUtil
 import kotlinx.coroutines.CoroutineScope
@@ -112,6 +113,8 @@ class NioFileSystemTree(
       }
 
       override fun treeCollapsed(event: TreeExpansionEvent) {
+        val nioPath = getNioPath(event.path) ?: return
+        fileTreeModel.cancelLoading(nioPath)
       }
     })
 
@@ -277,6 +280,7 @@ class NioFileSystemTree(
     fileTreeModel.setContributorRoots(roots)
   }
 
+  @RequiresEdt
   fun setRootError(path: Path, message: String? = null) {
     fileTreeModel.setRootError(path)
     if (!message.isNullOrBlank()) {
@@ -284,6 +288,7 @@ class NioFileSystemTree(
     }
   }
 
+  @RequiresEdt
   private fun showErrorBalloon(path: Path, @Nls message: String) {
     if (!myTree.isShowing) return
     var anchorRow = 0
@@ -439,8 +444,8 @@ class NioFileSystemTree(
   fun getNewFileParent(): Path? {
     val selected = getSelectedFile()
     if (selected != null) return selected
-    val descriptorRoot = descriptor.roots.takeIf({it.size == 1})?.first()
-    return descriptorRoot?.toNioPath()
+    val descriptorRoot = NioFileChooserUtil.getNioRoots(descriptor).takeIf({it.size == 1})?.first()
+    return descriptorRoot
   }
 
   fun <T> getData(key: DataKey<T>): T? = descriptor.getUserData(key)
@@ -465,11 +470,9 @@ class NioFileSystemTree(
   }
 
   fun isUnderRoots(file: VirtualFile): Boolean {
-    val roots = descriptor.roots
-    if (roots.isEmpty()) return true
+    if (descriptor.roots.isEmpty() && descriptor.pathRoots.isEmpty()) return true
     val filePath = toNioPathSafe(file) ?: return false
-    for (root in roots) {
-      val rootPath = toNioPathSafe(root) ?: continue
+    for (rootPath in NioFileChooserUtil.getNioRoots(descriptor)) {
       if (filePath.startsWith(rootPath)) return true
     }
     return false

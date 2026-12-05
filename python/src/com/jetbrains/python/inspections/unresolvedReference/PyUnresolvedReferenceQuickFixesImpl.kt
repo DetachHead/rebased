@@ -6,6 +6,7 @@ import com.intellij.ide.projectView.actions.MarkRootsManager
 import com.intellij.lang.injection.InjectedLanguageManager
 import com.intellij.openapi.module.Module
 import com.intellij.openapi.module.ModuleUtilCore
+import com.intellij.openapi.progress.runBlockingCancellable
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.openapi.util.registry.Registry
@@ -21,6 +22,7 @@ import com.intellij.python.pyproject.model.api.isPyProjectTomlBased
 import com.intellij.python.pyproject.model.evolution.findEvoPyProjectIfReady
 import com.intellij.python.sdk.backend.PythonInterpreter
 import com.intellij.python.sdk.backend.getSdkAPI
+import com.intellij.util.concurrency.annotations.RequiresBackgroundThread
 import com.intellij.util.containers.ContainerUtil
 import com.jetbrains.python.PyNames
 import com.jetbrains.python.PyPsiPackageUtil
@@ -56,8 +58,15 @@ import com.jetbrains.python.psi.resolve.resolveInRoot
 import com.jetbrains.python.sdk.isReadOnly
 import org.jetbrains.annotations.ApiStatus
 
+/**
+ * The quick fixes of an unresolved reference.
+ *
+ * [suggestInstallingPackages] is the option of the [PyUnresolvedReferencesInspection] that runs. The companion object has none,
+ * so it reads the option from the current inspection profile of the project.
+ */
 @ApiStatus.Internal
-object PyUnresolvedReferenceQuickFixesImpl : PyUnresolvedReferenceQuickFixes {
+open class PyUnresolvedReferenceQuickFixesImpl(private val suggestInstallingPackages: Boolean? = null) : PyUnresolvedReferenceQuickFixes {
+  companion object : PyUnresolvedReferenceQuickFixesImpl()
 
   override fun getInstallPackageQuickFixes(
       node: PyElement,
@@ -72,6 +81,10 @@ object PyUnresolvedReferenceQuickFixesImpl : PyUnresolvedReferenceQuickFixes {
 
     // Don't suggest installing "name" for `import pkg.name` or `from pkg.name import foo`.
     if (node !is PyReferenceExpression || node.isQualified) {
+      return emptyList()
+    }
+
+    if (!suggestsInstallingPackages(node)) {
       return emptyList()
     }
 
@@ -90,7 +103,7 @@ object PyUnresolvedReferenceQuickFixesImpl : PyUnresolvedReferenceQuickFixes {
 
     val packageManager = PythonPackageManager.forPythonInterpreter(node.project, interpreter)
 
-    val shouldBeSuggest = !interpreter.isReadOnly && packageManager.isNotInstalledAndCanBeInstalled(packageName)
+    val shouldBeSuggest = !interpreter.isReadOnly && runBlockingCancellable { packageManager.isNotInstalledAndCanBeInstalled(packageName) }
     if (!shouldBeSuggest)
       return emptyList()
     return listOfNotNull(InstallPackageQuickFix(packageName))
@@ -229,7 +242,7 @@ object PyUnresolvedReferenceQuickFixesImpl : PyUnresolvedReferenceQuickFixes {
 
     val referencedName = if (node is PyReferenceExpression && !node.isQualified) node.referencedName else null
     val interpreter = node.findEvoPyProjectIfReady(mainForOrphans = false)?.interpreter
-    if (referencedName != null && interpreter != null) {
+    if (referencedName != null && interpreter != null && suggestsInstallingPackages(node)) {
       ContainerUtil.addIfNotNull(result, createInstallAndImportQuickFix(node.project, interpreter, referencedName, null))
       val realPackageName = PY_COMMON_IMPORT_ALIASES[referencedName]
       if (realPackageName != null) {
@@ -244,10 +257,18 @@ object PyUnresolvedReferenceQuickFixesImpl : PyUnresolvedReferenceQuickFixes {
     PyUnresolvedReferenceQuickFixProvider.EP_NAME.forEachExtensionSafe { it.registerQuickFixes(reference, fixes) }
   }
 
+  private fun suggestsInstallingPackages(node: PyElement): Boolean =
+    suggestInstallingPackages ?: (PyUnresolvedReferencesInspection.getInstance(node)?.suggestInstallingPackages != false)
+
   private fun createInstallAndImportQuickFix(project: Project, interpreter: PythonInterpreter, importedModuleName: String, asName: String?): LocalQuickFix? {
+    if (!PyPsiPackageUtil.isModuleNameCaseTrusted(importedModuleName)) {
+      return null
+    }
     val packageName = PyPsiPackageUtil.moduleToPackageName(importedModuleName)
     val canBeInstalled = !interpreter.isReadOnly &&
-                         PythonPackageManager.forPythonInterpreter(project, interpreter).isNotInstalledAndCanBeInstalled(packageName)
+                         runBlockingCancellable {
+                           PythonPackageManager.forPythonInterpreter(project, interpreter).isNotInstalledAndCanBeInstalled(packageName)
+                         }
     return if (canBeInstalled)
         InstallAndImportPackageQuickFix(importedModuleName, asName)
     else

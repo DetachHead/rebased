@@ -32,9 +32,11 @@ import com.intellij.platform.searchEverywhere.SeTransferItem
 import com.intellij.platform.searchEverywhere.SeTransferSkippedItem
 import com.intellij.platform.searchEverywhere.SeTypeFilterKeys
 import com.intellij.platform.searchEverywhere.equalityProviders.SeEqualityChecker
+import com.intellij.platform.searchEverywhere.frontend.SeFilterEditor
 import com.intellij.platform.searchEverywhere.frontend.SeFrontendItemDataProvidersFacade
 import com.intellij.platform.searchEverywhere.frontend.SeFrontendOnlyItemsProviderFactory
 import com.intellij.platform.searchEverywhere.frontend.SeFrontendService
+import com.intellij.platform.searchEverywhere.frontend.tabs.target.SeTargetsFilterEditor
 import com.intellij.platform.searchEverywhere.impl.SeFindToolWindowManager
 import com.intellij.platform.searchEverywhere.impl.SeRemoteApi
 import com.intellij.platform.searchEverywhere.isWildcard
@@ -156,14 +158,36 @@ class SeTabDelegate(
     // we don't want scopes in ijLight to simplify UI: all the default scopes are equivalent to each other in ijLight
     !IdeProductMode.isLight
 
+  @ApiStatus.Internal
   suspend fun getSearchScopesInfos(): List<SearchScopesInfo> {
     if (!shouldHaveScopesFilter()) return emptyList()
     return providers.getValue().getSearchScopesInfos()
   }
 
+  @ApiStatus.Internal
   suspend fun getTypeVisibilityStates(key: String = SeTypeFilterKeys.DEFAULT): List<SeTypeVisibilityStatePresentation> {
     return providers.getValue().getTypeVisibilityStates(key)
   }
+
+  /**
+   * Creates the standard filter of a tab: the scope chooser, the preview toggle, and the type filter.
+   * The Classes, Files, and Symbols tabs show the same filter.
+   *
+   * @param tabId the id of the tab. The filter keeps the selected scope under this id when [persistScopeIfAvailable] is true.
+   * @param hasPreviewAction whether the filter shows the toggle of the preview.
+   * @param persistScopeIfAvailable whether the filter keeps the selected scope between the popups.
+   */
+  suspend fun createTargetsFilterEditor(
+    tabId: String,
+    hasPreviewAction: Boolean = true,
+    persistScopeIfAvailable: Boolean = false,
+  ): SeFilterEditor =
+    SeTargetsFilterEditor(project,
+                          tabId,
+                          getSearchScopesInfos().firstOrNull(),
+                          getTypeVisibilityStates(),
+                          hasPreviewAction = hasPreviewAction,
+                          persistScopeIfAvailable = persistScopeIfAvailable)
 
   suspend fun itemSelected(itemData: SeItemData, modifiers: Int, searchText: String): Boolean {
     return providers.getValue().itemSelected(itemData, modifiers, searchText)

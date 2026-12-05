@@ -9,6 +9,7 @@ import com.intellij.execution.target.TargetEnvironmentRequest
 import com.intellij.execution.target.getTargetType
 import com.intellij.execution.target.joinTargetPaths
 import com.intellij.execution.target.local.LocalTargetEnvironmentRequest
+import com.intellij.execution.wsl.listWindowsLocalDriveRoots
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.diagnostic.fileLogger
 import com.intellij.openapi.fileChooser.FileChooser
@@ -28,9 +29,11 @@ import com.intellij.platform.eel.EelApi
 import com.intellij.platform.eel.EelDescriptor
 import com.intellij.platform.eel.EelExecApi
 import com.intellij.platform.eel.environmentVariables
+import com.intellij.platform.eel.isWindows
 import com.intellij.platform.eel.provider.LocalEelDescriptor
 import com.intellij.platform.eel.provider.asEelPath
 import com.intellij.platform.eel.provider.asNioPath
+import com.intellij.platform.eel.provider.equalsMayBeUsingMachine
 import com.intellij.platform.eel.provider.getEelDescriptor
 import com.intellij.platform.eel.provider.localEel
 import com.intellij.platform.eel.provider.toEelApi
@@ -39,7 +42,9 @@ import com.intellij.python.community.execService.Args
 import com.intellij.python.community.execService.BinOnEel
 import com.intellij.python.community.execService.BinOnTarget
 import com.intellij.python.community.execService.BinaryToExec
+import com.intellij.python.community.execService.ExecOptions
 import com.intellij.python.community.execService.ExecService
+import com.intellij.python.community.execService.UploadConfig
 import com.intellij.python.community.execService.execGetStdout
 import com.intellij.python.community.execService.python.getLanguageLevelFromVersionStringSafe
 import com.intellij.python.community.execService.python.getVersionFromVersionStringSafe
@@ -84,12 +89,12 @@ import com.jetbrains.python.sdk.PyRemoteSdkAdditionalDataMarker
 import com.jetbrains.python.sdk.PySdkSettings
 import com.jetbrains.python.sdk.PythonSdkAdditionalData
 import com.jetbrains.python.sdk.PythonSdkType
-import com.jetbrains.python.sdk.PythonSdkUtil
 import com.jetbrains.python.sdk.ToolProbeResult
 import com.jetbrains.python.sdk.associatedModulePath
 import com.jetbrains.python.sdk.createSdk
 import com.jetbrains.python.sdk.getSdksToInstall
 import com.jetbrains.python.sdk.isSystemWide
+import com.jetbrains.python.sdk.legacy.PythonSdkUtil
 import com.jetbrains.python.target.PyTargetAwareAdditionalData
 import com.jetbrains.python.target.PythonLanguageRuntimeConfiguration
 import com.jetbrains.python.target.ui.TargetPanelExtension
@@ -138,16 +143,18 @@ data class EelFileSystem(
   ): ActionListener =
     ComponentWithBrowseButton.BrowseFolderActionListener(textField, null, descriptor.withRoots(getRootsForBrowsing()), fieldAccessor)
 
+  /**
+   * Limits the chooser to the file system of this eel: the file system roots for the local eel, and the root of the home
+   * directory for another eel. On Windows, the local roots are the fixed drives only, see [listWindowsLocalDriveRoots].
+   */
   private fun getRootsForBrowsing(): List<VirtualFile> {
+    val roots = when {
+      eelDescriptor != LocalEelDescriptor -> listOf(eelApi.userInfo.home.root.asNioPath())
+      eelDescriptor.osFamily.isWindows -> listWindowsLocalDriveRoots()
+      else -> FileSystems.getDefault().rootDirectories.toList()
+    }
     val vfs = LocalFileSystem.getInstance()
-    return if (eelDescriptor == LocalEelDescriptor) {
-      FileSystems.getDefault().rootDirectories
-    }
-    else {
-      listOf(eelApi.userInfo.home.root.asNioPath())
-    }.mapNotNull {
-      vfs.findFileByNioFile(it) ?: vfs.refreshAndFindFileByNioFile(it)
-    }
+    return roots.mapNotNull { vfs.findFileByNioFile(it) ?: vfs.refreshAndFindFileByNioFile(it) }
   }
 
   override fun getBinaryToExec(path: PathHolder.Eel, workingDir: Path?): BinaryToExec {
@@ -203,7 +210,7 @@ data class EelFileSystem(
     if (!isLocal) return@withContext emptyList()
 
     val allValidSdks = PythonSdkUtil
-      .getAllSdks()
+      .getAllSdksOn(eelApi.descriptor)
       .filter { sdk ->
         if (sdk.isCondaVirtualEnv) return@filter false
         if (sdk.sdkAdditionalData is PyRemoteSdkAdditionalDataMarker) return@filter false
@@ -235,7 +242,7 @@ data class EelFileSystem(
     catch (_: InvalidPathException) {
       null
     }
-    if (mayBeFull != null && mayBeFull.getEelDescriptor() == eelDescriptor) {
+    if (mayBeFull != null && mayBeFull.getEelDescriptor().equalsMayBeUsingMachine(eelDescriptor)) {
       return PyResult.success(PathHolder.Eel(mayBeFull))
     }
     else {
@@ -258,6 +265,8 @@ data class EelFileSystem(
   }
 
   override suspend fun fileExists(path: PathHolder.Eel): Boolean = path.path.exists()
+
+  override suspend fun directoryExists(path: PathHolder.Eel): Boolean = withContext(Dispatchers.IO) { path.path.isDirectory() }
 
   override suspend fun validateVenv(homePath: PathHolder.Eel): PyResult<Unit> = withContext(Dispatchers.IO) {
     val validationResult = when {
@@ -329,7 +338,7 @@ data class EelFileSystem(
     val context: UserDataHolder = UserDataHolderBase()
     context.putUserData(BASE_DIR, projectPathPrefix)
     val pythonBinaries = VirtualEnvSdkFlavor.getInstance().suggestLocalHomePaths(null, context)
-      .filter { it.getEelDescriptor() == this.eelDescriptor }
+      .filter { it.getEelDescriptor().equalsMayBeUsingMachine(this.eelDescriptor) }
     val suggestedPythonBinaries = VanillaPythonWithPythonInfoImpl.createByPythonBinaries(pythonBinaries)
 
     val venvs: List<VanillaPythonWithPythonInfo> = suggestedPythonBinaries.mapNotNull { (venv, r) ->
@@ -581,6 +590,8 @@ internal data class TargetFileSystem(
   override suspend fun fileExists(path: PathHolder.Target): Boolean {
     return executeCommand("test -f ${path.pathString}").isSuccess
   }
+
+  override suspend fun directoryExists(path: PathHolder.Target): Boolean = executeCommand("test -d ${path.pathString}").isSuccess
 
   override suspend fun validateVenv(homePath: PathHolder.Target): PyResult<Unit> = withContext(Dispatchers.IO) {
     val pythonBinaryPath = resolvePythonBinary(homePath)
@@ -846,7 +857,8 @@ internal data class TargetFileSystem(
   private suspend fun executeCommand(cmd: String, workingDir: Path? = null): PyResult<String> {
     val shell = getShell()
     val bin = getBinaryToExec(PathHolder.Target(shell), workingDir)
-    return ExecService().execGetStdout(bin, Args("-l", "-c", cmd))
+    // The command reads no local file. The empty upload list maps workingDir to the target and uploads none of its files.
+    return ExecService().execGetStdout(bin, Args("-l", "-c", cmd), ExecOptions(uploadBeforeExecution = UploadConfig()))
   }
 
   private suspend fun getEnvVar(envVarName: String): PyResult<String> = executeCommand("printenv ${envVarName}")
@@ -894,16 +906,23 @@ internal suspend fun Path.toEelFileSystem(): EelFileSystem = getEelDescriptor().
  */
 internal suspend fun EelDescriptor.toEelFileSystem(): EelFileSystem = EelFileSystem(toEelApi())
 
-internal fun <P : PathHolder> FileSystem<P>.getInstallableInterpreters(): List<InstallableSelectableInterpreter<P>> =
+/**
+ * The Python versions that the IDE can install on this file system. Only a local file system has them.
+ *
+ * The first call parses `sdks.json`, so the list is read on [Dispatchers.IO].
+ */
+internal suspend fun <P : PathHolder> FileSystem<P>.getInstallableInterpreters(): List<InstallableSelectableInterpreter<P>> =
   if (isLocal) {
-    getSdksToInstall()
-      .mapNotNull { sdk ->
-        LanguageLevel.fromPythonVersionSafe(sdk.installation.release.version)?.let { it to sdk }
-      }
-      .sortedByDescending { it.first }
-      .map { (languageLevel, sdk) ->
-        InstallableSelectableInterpreter(PythonInfo(languageLevel), sdk)
-      }
+    withContext(Dispatchers.IO) {
+      getSdksToInstall()
+        .mapNotNull { sdk ->
+          LanguageLevel.fromPythonVersionSafe(sdk.installation.release.version)?.let { it to sdk }
+        }
+        .sortedByDescending { it.first }
+        .map { (languageLevel, sdk) ->
+          InstallableSelectableInterpreter(PythonInfo(languageLevel), sdk)
+        }
+    }
   }
   else emptyList()
 

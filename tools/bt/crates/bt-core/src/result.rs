@@ -1,7 +1,7 @@
 //! Result collection: the BEP says which test.xml files to open, the files say what actually ran, and one decision
 //! table turns the whole into a status and an exit code.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use bt_junit::{self as junit, TestCase};
@@ -48,6 +48,28 @@ pub struct TargetResult {
     pub wrapper_exit_code: Option<i32>,
 }
 
+/// The text that the JUnit runner writes as the failure of each test that had not ended when the runner was stopped.
+/// `TestCaseXmlRenderer` of `community/platform/testFramework/bootstrap` writes it.
+pub const INTERRUPTED_DETAIL: &str = "Test timed out and was interrupted";
+
+/// One shard that Bazel stopped at the timeout of its target.
+///
+/// The JUnit runner then marks each test that had not ended as failed with [`INTERRUPTED_DETAIL`]. Such a test did not
+/// fail: the shard ran out of time. So the run reports the shard, and the test only as the place where the shard
+/// stopped.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShardTimeout {
+    pub label: String,
+    /// The shard, from 1.
+    pub shard: u32,
+    /// The shards of the target in this run.
+    pub shards: u32,
+    pub duration_ms: u64,
+    /// The tests that had not ended, as `<class>#<name>`.
+    pub interrupted: Vec<String>,
+}
+
 /// One target or shard that passed only on a retry.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlakyRun {
@@ -69,6 +91,23 @@ pub struct RunResult {
     /// digest says so, and the classifier can turn it into [`RunStatus::Infra`], because a partial reading must
     /// never be reported as a confident green.
     pub degraded: bool,
+    /// The class times of each target whose shards all ran and passed, which the shard plan records.
+    pub timings: Vec<TargetTiming>,
+    /// The class times of each target with a shard timeout. They are lower bounds, because the classes after the
+    /// timeout did not run. See [`crate::shard_plan::ShardPlan::record_lower_bound`].
+    pub lower_bounds: Vec<TargetTiming>,
+    /// The labels of the targets whose shards read different versions of the shard plan. Their shards can have split
+    /// the classes differently, so a class can have run in no shard: [`classify_run`] makes such a run INFRA.
+    pub mixed_shard_plans: Vec<String>,
+    /// The shards that Bazel stopped at their timeout. Bazel exits 3 for them, so the run is FAIL.
+    pub timeouts: Vec<ShardTimeout>,
+}
+
+/// The test seconds of each class of one target, by the suite name of test.xml, over all its shards.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TargetTiming {
+    pub label: String,
+    pub class_seconds: BTreeMap<String, f64>,
 }
 
 /// The per-target counters, summed.
@@ -98,6 +137,7 @@ pub struct ClassifyInput<'a> {
     pub targets: &'a [TargetResult],
     pub build_errors: &'a [String],
     pub degraded: bool,
+    pub mixed_shard_plans: &'a [String],
 }
 
 /// The status and exit code of a finished run.
@@ -112,8 +152,8 @@ pub struct ClassifyInput<'a> {
 /// nothing exits 3, and reading that as a test failure is a red run nobody can reproduce.
 pub fn classify_run(input: ClassifyInput<'_>) -> (RunStatus, u8) {
     let sum = totals_of(input.targets);
-    // 8 is bazel's own "command failed", 33 is "out of memory", 127 is "wrapper not found".
-    if matches!(input.bazel_exit, 8 | 33 | 127) || (input.degraded && input.targets.is_empty()) {
+    // A code that is no verdict ends the run, as it ends the run of the next invocation: see [`is_verdict`].
+    if !is_verdict(input.bazel_exit) || (input.degraded && input.targets.is_empty()) {
         return (RunStatus::Infra, exit::INFRA);
     }
     if input.bep.aborted.iter().any(|reason| reason == "ANALYSIS_FAILURE")
@@ -130,10 +170,17 @@ pub fn classify_run(input: ClassifyInput<'_>) -> (RunStatus, u8) {
     if sum.failed > 0 || input.bazel_exit == 3 {
         return (RunStatus::Fail, exit::TEST_FAILED);
     }
-    if input.bazel_exit != 0 {
+    if input.bazel_exit != 0 || !input.mixed_shard_plans.is_empty() {
         return (RunStatus::Infra, exit::INFRA);
     }
     (RunStatus::Pass, exit::GREEN)
+}
+
+/// Whether an exit code of bazel is a verdict, after which a run goes on to its next bazel command. The verdicts are 0,
+/// 1 for a failed build, 3 for a failed test or a partial answer of a query, and 4 for no test target. Each other code
+/// ends the run, such as 8 for an interrupt, 33 for no memory, 127 for a wrapper that did not start, and a signal.
+pub const fn is_verdict(code: i32) -> bool {
+    matches!(code, 0 | 1 | 3 | 4)
 }
 
 /// Whether any target's runner exited 42, "the test filter matched no test class". [`classify_run`] turns it into
@@ -156,6 +203,13 @@ pub fn relativize_testlogs(path: &str) -> String {
     }
 }
 
+/// Whether a case of `later`, the cases after `case` in its suite, passed under the class and the name of `case`.
+fn passed_later(later: &[TestCase], case: &TestCase) -> bool {
+    later
+        .iter()
+        .any(|next| next.outcome == junit::Outcome::Passed && next.class_name == case.class_name && next.name == case.name)
+}
+
 /// Strips the sandbox prefix off a compiler-reported path so it is clickable in the repo.
 pub fn relativize_source_path(path: &str) -> &str {
     path.split_once("/execroot/_main/").map_or(path, |(_, relative)| relative)
@@ -174,6 +228,13 @@ struct Aggregate {
     duration_ms: u64,
     log_path: Option<String>,
     wrapper_exit_code: Option<i32>,
+    /// Whether every shard ran and passed, and its test.xml was read: only then are the class times whole.
+    timed: bool,
+    class_seconds: BTreeMap<String, f64>,
+    /// The shard plan digest of each shard whose test.xml was read, `None` for a report without one.
+    plan_digests: BTreeSet<Option<String>>,
+    /// The shards that timed out, as [`ShardTimeout`] without the shard count, which is known only at the end.
+    timeouts: Vec<ShardTimeout>,
 }
 
 /// Reads a finished run.
@@ -216,6 +277,10 @@ pub fn collect_results(runtime: &dyn Runtime, bep: &BepSummary, duration_ms: u64
                 duration_ms: 0,
                 log_path: None,
                 wrapper_exit_code: None,
+                timed: true,
+                class_seconds: BTreeMap::new(),
+                plan_digests: BTreeSet::new(),
+                timeouts: Vec::new(),
             });
             targets.len() - 1
         });
@@ -226,6 +291,8 @@ pub fn collect_results(runtime: &dyn Runtime, bep: &BepSummary, duration_ms: u64
         target.cached &= last.cached;
         target.duration_ms = target.duration_ms.max(last.duration_ms);
         let passed = last.status == "PASSED";
+        let timed_out = last.status == "TIMEOUT";
+        target.timed &= passed && !last.cached;
         // A failing shard's log is the one worth reading, so it wins over an already-recorded green one.
         if let Some(log) = &last.log_path
             && (!passed || target.log_path.is_none())
@@ -236,36 +303,77 @@ pub fn collect_results(runtime: &dyn Runtime, bep: &BepSummary, duration_ms: u64
         let mut suites = Vec::new();
         match &last.xml_path {
             Some(xml) if runtime.exists(Path::new(xml)) => {
-                match runtime.read_text_file(Path::new(xml)) {
-                    // No error path: the reader is a scanner that answers partial suites rather than failing, so a
-                    // truncated document degrades the *counts* and not the run.
-                    Ok(text) => suites = junit::parse(&text),
-                    Err(_) => degraded = true,
+                // No error path: the reader is a scanner that answers partial suites rather than failing, so a
+                // truncated document degrades the *counts* and not the run.
+                if let Ok(text) = runtime.read_text_file(Path::new(xml)) {
+                    suites = junit::parse(&text);
+                    target.plan_digests.insert(junit::shard_plan_digest(&text));
+                } else {
+                    degraded = true;
+                    target.timed = false;
                 }
             }
             _ if !passed => degraded = true,
-            _ => {}
+            _ => target.timed = false,
         }
 
+        let mut interrupted = Vec::new();
         for suite in suites {
-            if suite.bucketing_stub {
+            if suite.empty_stub {
                 continue;
             }
             if suite.wrapper_exit_code.is_some() {
                 target.wrapper_exit_code = suite.wrapper_exit_code;
+                target.timed = false;
                 continue;
             }
+            *target.class_seconds.entry(suite.name.clone()).or_default() += suite.time_seconds;
             target.tests += suite.tests;
             target.skipped += suite.skipped;
-            let before = failures.len();
-            failures.extend(suite.cases.into_iter().filter(|case| case.outcome == junit::Outcome::Failed));
-            let counted = failures.len() - before;
+            // In a shard that timed out, a test that had not ended is the place where the shard stopped, not a failure.
+            let any_failed = suite.cases.iter().any(|case| case.outcome == junit::Outcome::Failed);
+            let mut failing = Vec::new();
+            for (index, case) in suite.cases.iter().enumerate() {
+                if case.outcome != junit::Outcome::Failed {
+                    continue;
+                }
+                if timed_out && is_interrupted(case) {
+                    interrupted.push(format!("{}#{}", case.class_name, case.name));
+                } else {
+                    failing.push((index, case));
+                }
+            }
+            // A runner that reruns a failed test, as the Air lane-run does, writes each attempt as a case of the same
+            // name. A failure that a later pass follows is flaky, not failed.
+            let (retried, failed): (Vec<_>, Vec<_>) = failing
+                .into_iter()
+                .partition(|(index, case)| passed_later(&suite.cases[index + 1..], case));
+            let retried: Vec<FlakyRun> = retried
+                .into_iter()
+                .map(|(_, case)| FlakyRun {
+                    id: format!("{} {}.{}", last.label, case.class_name, case.name),
+                    attempts: 2,
+                })
+                .collect();
             // Trust the suite header when a runner reported counts without per-case failure elements.
-            target.failed += if counted == 0 {
-                suite.failures + suite.errors
+            target.failed += if any_failed {
+                u32::try_from(failed.len()).unwrap_or(u32::MAX)
             } else {
-                u32::try_from(counted).unwrap_or(u32::MAX)
+                suite.failures + suite.errors
             };
+            failures.extend(failed.into_iter().map(|(_, case)| case.clone()));
+            target.flaky += u32::try_from(retried.len()).unwrap_or(u32::MAX);
+            flaky.extend(retried);
+        }
+
+        if timed_out {
+            target.timeouts.push(ShardTimeout {
+                label: last.label.clone(),
+                shard: u32::try_from(last.shard).unwrap_or(0),
+                shards: 0,
+                duration_ms: last.duration_ms,
+                interrupted,
+            });
         }
 
         if group.len() > 1 && passed {
@@ -297,7 +405,31 @@ pub fn collect_results(runtime: &dyn Runtime, bep: &BepSummary, duration_ms: u64
             }
         }
     }
+    // A compiler that crashed reports no located diagnostic, so the failed action names the target and the cause. Only
+    // a build that failed is read so: a test action that failed must stay a test failure.
+    if build_errors.is_empty() && (!bep.failed_to_build.is_empty() || bazel_exit == 1) {
+        build_errors = parse_action_failures(bazel_output, &runtime.repo_root().to_string_lossy());
+    }
+    // A pattern or a target that bazel could not load or analyse has no compile error and no test result.
+    for error in &bep.abort_causes {
+        if !build_errors.contains(error) {
+            build_errors.push(error.clone());
+        }
+    }
 
+    // A cached shard keeps the test.xml of the run that cached it, so its digest is the plan of that run.
+    let mixed_shard_plans: Vec<String> = targets
+        .iter()
+        .filter(|target| target.plan_digests.len() > 1)
+        .map(|target| target.label.clone())
+        .collect();
+    let timings = take_class_timings(&mut targets, |target| target.timed);
+    let lower_bounds = take_class_timings(&mut targets, |target| !target.timeouts.is_empty());
+    let mut timeouts = Vec::new();
+    for target in &mut targets {
+        let shards = u32::try_from(target.shards.len()).unwrap_or(u32::MAX);
+        timeouts.extend(target.timeouts.drain(..).map(|timeout| ShardTimeout { shards, ..timeout }));
+    }
     let mut targets: Vec<TargetResult> = targets
         .into_iter()
         .map(|target| TargetResult {
@@ -334,6 +466,7 @@ pub fn collect_results(runtime: &dyn Runtime, bep: &BepSummary, duration_ms: u64
         targets: &targets,
         build_errors: &build_errors,
         degraded,
+        mixed_shard_plans: &mixed_shard_plans,
     });
     RunResult {
         status,
@@ -344,13 +477,82 @@ pub fn collect_results(runtime: &dyn Runtime, bep: &BepSummary, duration_ms: u64
         flaky,
         build_errors,
         degraded,
+        timings,
+        lower_bounds,
+        mixed_shard_plans,
+        timeouts,
     }
+}
+
+/// The class timings of each target that `selects` keeps and that ran one plan. The timings move out of the target, so a
+/// later call does not take them again.
+fn take_class_timings(targets: &mut [Aggregate], selects: impl Fn(&Aggregate) -> bool) -> Vec<TargetTiming> {
+    targets
+        .iter_mut()
+        .filter(|target| selects(target) && target.plan_digests.len() <= 1 && !target.class_seconds.is_empty())
+        .map(|target| TargetTiming {
+            label: target.label.clone(),
+            class_seconds: std::mem::take(&mut target.class_seconds),
+        })
+        .collect()
+}
+
+/// Whether the runner marked the case as failed because it had not ended when the runner was stopped.
+fn is_interrupted(case: &TestCase) -> bool {
+    case.failure
+        .as_ref()
+        .is_some_and(|failure| failure.message.as_deref().is_none_or(str::is_empty) && failure.detail.trim() == INTERRUPTED_DETAIL)
 }
 
 /// Compiler diagnostics normalised to `file:line:col: error: message`.
 ///
 /// The input is bazel's captured output, not the BEP: the BEP's `action.stderr` URI points at
 /// bazel-out/_tmp/actions/stderr-*, which bazel deletes before this code can read it.
+/// The longest message of a failed action that [`parse_action_failures`] keeps. A compiler crash names a class and a
+/// signature, and the rest of such a line repeats them.
+const MAX_ACTION_MESSAGE: usize = 300;
+
+/// The failed actions of a bazel output, for a build error without a located diagnostic, such as a crash of the
+/// compiler. Bazel names each one on an `ERROR:` line with the BUILD file, the description of the action (its kind and
+/// its target), and the exit code:
+///
+///   ERROR: /…/plugins/x/BUILD.bazel:74:12: compile //plugins/x:x_test_lib (kt: 463, java: 0) failed: (Exit -1): java failed: …
+///   Kotlinc Runner: Error: [Internal Error] java.lang.RuntimeException: Error generating class file …: Method too large: …
+///
+/// Each answer is the BUILD file relative to `repo_root`, the description up to the exit code, and the first message of
+/// the action without a location, when the action has one before the next `ERROR:` line.
+pub fn parse_action_failures(text: &str, repo_root: &str) -> Vec<String> {
+    let action = crate::regex!(r"^ERROR: (\S+/BUILD(?:\.bazel)?):(\d+):(\d+): (.+? failed: \(Exit -?\d+\))");
+    let message = crate::regex!(r"^(?:[A-Za-z0-9_][A-Za-z0-9_ ]*: )?(?:Error|error):\s*(.+)$");
+    let execroot = crate::regex!(r"[^\s\[\]()]*/execroot/_main/");
+    let root = format!("{}/", repo_root.trim_end_matches('/'));
+    let mut failures: Vec<String> = Vec::new();
+    let mut open = false;
+    for line in text.split('\n') {
+        let line = line.trim_end();
+        if let Some(found) = action.captures(line) {
+            let file = found[1].strip_prefix(root.as_str()).unwrap_or(&found[1]);
+            failures.push(format!("{file}:{}:{}: {}", &found[2], &found[3], &found[4]));
+            open = true;
+        } else if line.starts_with("ERROR: ") {
+            open = false;
+        } else if open && let Some(found) = message.captures(line.trim_start()) {
+            let full = execroot.replace_all(found[1].trim(), "");
+            let text = if full.chars().count() > MAX_ACTION_MESSAGE {
+                format!("{}…", full.chars().take(MAX_ACTION_MESSAGE).collect::<String>())
+            } else {
+                full.into_owned()
+            };
+            if let Some(last) = failures.last_mut() {
+                last.push_str(": ");
+                last.push_str(&text);
+            }
+            open = false;
+        }
+    }
+    failures
+}
+
 pub fn parse_compile_errors(text: &str) -> Vec<String> {
     // The repo's JvmCompile worker reports the message and the location on separate lines, with the location
     // indented and absolute:

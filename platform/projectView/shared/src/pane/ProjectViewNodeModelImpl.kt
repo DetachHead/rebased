@@ -2,6 +2,7 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.intellij.platform.projectView.pane
 
+import com.intellij.ide.projectView.ProjectViewNode
 import com.intellij.ide.util.treeView.PathElementIdProvider
 import com.intellij.ide.util.treeView.TreeState
 import com.intellij.ui.BackgroundSupplier
@@ -12,7 +13,7 @@ import org.jetbrains.annotations.ApiStatus
 import java.awt.Color
 
 
-internal class ProjectViewNodeModelBuilderImpl<T : Any>(private val id: Long, private val userObject: T) : ProjectViewNodeModelBuilder {
+internal class ProjectViewNodeModelBuilderImpl<T : ProjectViewNodeUserObject>(private val id: Long, private val userObject: T) : ProjectViewNodeModelBuilder {
   private val presentationBuilder = TreeNodePresentationBuilderImpl()
   private var pathElementType: String? = null
   private var pathElementId: String? = null
@@ -22,6 +23,7 @@ internal class ProjectViewNodeModelBuilderImpl<T : Any>(private val id: Long, pr
   private var isDirectory = false
   private var isExpandOnDoubleClick = true
   private var shouldBeInitiallyExpanded: Boolean? = null
+  private var isSynthetic: Boolean = false
 
   override fun setModel(model: BackendProjectViewNodeModel<*>) {
     model as ProjectViewNodeModelImpl<*>
@@ -33,6 +35,7 @@ internal class ProjectViewNodeModelBuilderImpl<T : Any>(private val id: Long, pr
     includedInExpandAll = model.isIncludedInExpandAll()
     isDirectory = model.isDirectory()
     isExpandOnDoubleClick = model.expandOnDoubleClick()
+    isSynthetic = model.isSynthetic()
   }
 
   override fun buildPresentation(build: (TreeNodePresentationBuilder) -> Unit) {
@@ -71,6 +74,10 @@ internal class ProjectViewNodeModelBuilderImpl<T : Any>(private val id: Long, pr
     this.shouldBeInitiallyExpanded = shouldBeInitiallyExpanded
   }
 
+  override fun setIsSynthetic(isSynthetic: Boolean) {
+    this.isSynthetic = isSynthetic
+  }
+
   fun build(): ProjectViewNodeModelImpl<T> {
     val pathElementType = this.pathElementType
                           ?: (userObject as? PathElementIdProvider)?.pathElementType
@@ -79,7 +86,7 @@ internal class ProjectViewNodeModelBuilderImpl<T : Any>(private val id: Long, pr
                         ?: (userObject as? PathElementIdProvider)?.pathElementId
                         ?: TreeState.defaultPathElementId(userObject)
     return ProjectViewNodeModelImpl(
-      maybeUserObject = userObject,
+      userObject = userObject,
       id = id,
       presentation = presentationBuilder.build(),
       pathElementType = pathElementType,
@@ -90,13 +97,14 @@ internal class ProjectViewNodeModelBuilderImpl<T : Any>(private val id: Long, pr
       isDirectory = isDirectory,
       isExpandOnDoubleClick = isExpandOnDoubleClick,
       shouldBeInitiallyExpanded = shouldBeInitiallyExpanded ?: isDirectory,
+      isSynthetic = isSynthetic,
     )
   }
 }
 
 @ApiStatus.Internal
-data class ProjectViewNodeModelImpl<T : Any>(
-  private val maybeUserObject: T?,
+data class ProjectViewNodeModelImpl<T : ProjectViewNodeUserObject>(
+  override val userObject: T,
   override val id: Long,
   override val presentation: TreeNodePresentationImpl,
   private val pathElementType: String,
@@ -104,7 +112,7 @@ data class ProjectViewNodeModelImpl<T : Any>(
   val flags: Int = 0,
 ) : BackendProjectViewNodeModel<T>, PathElementIdProvider, BackgroundSupplier {
   constructor(
-    maybeUserObject: T?,
+    userObject: T,
     id: Long,
     presentation: TreeNodePresentationImpl,
     pathElementType: String,
@@ -115,8 +123,9 @@ data class ProjectViewNodeModelImpl<T : Any>(
     isDirectory: Boolean,
     isExpandOnDoubleClick: Boolean,
     shouldBeInitiallyExpanded: Boolean,
+    isSynthetic: Boolean,
   ) : this(
-    maybeUserObject,
+    userObject,
     id,
     presentation,
     pathElementType,
@@ -128,20 +137,18 @@ data class ProjectViewNodeModelImpl<T : Any>(
       isDirectory,
       isExpandOnDoubleClick,
       shouldBeInitiallyExpanded, 
+      isSynthetic, 
     ),
   )
 
   override fun getElementBackground(row: Int): Color? = presentation.background
 
-  override val userObject: T
-    get() = checkNotNull(maybeUserObject) { "The user object is only available on the backend" }
-
   override fun getPathElementType(): String {
-    return pathElementType
+    return if (ProjectViewNode.shouldUseSimplifiedProjectTreeState()) ProjectViewNode.GENERIC_PROJECT_VIEW_NODE_TYPE else pathElementType
   }
 
   override fun getPathElementId(): String {
-    return pathElementId
+    return if (ProjectViewNode.shouldUseSimplifiedProjectTreeState()) presentation.mainText else pathElementId
   }
 
   override fun canNavigate(): Boolean = (flags and FLAG_CAN_NAVIGATE) != 0
@@ -156,6 +163,8 @@ data class ProjectViewNodeModelImpl<T : Any>(
 
   override fun expandOnDoubleClick(): Boolean = (flags and FLAG_EXPAND_ON_DOUBLE_CLICK) != 0
 
+  override fun isSynthetic(): Boolean = (flags and FLAG_IS_SYNTHETIC) != 0
+
   override fun putInfo(info: MutableMap<in String, in String>) {
     info["id"] = presentation.mainText
   }
@@ -167,6 +176,7 @@ private const val FLAG_INCLUDED_IN_EXPAND_ALL = (1 shl 2)
 private const val FLAG_IS_DIRECTORY = (1 shl 3)
 private const val FLAG_EXPAND_ON_DOUBLE_CLICK = (1 shl 4)
 private const val FLAG_SHOULD_BE_INITIALLY_EXPANDED = (1 shl 5)
+private const val FLAG_IS_SYNTHETIC = (1 shl 6)
 
 private fun flags(
   canNavigate: Boolean,
@@ -175,13 +185,15 @@ private fun flags(
   isDirectory: Boolean,
   isExpandOnDoubleClick: Boolean,
   shouldBeInitiallyExpanded: Boolean,
+  isSynthetic: Boolean,
 ): Int =
   (if (canNavigate) FLAG_CAN_NAVIGATE else 0) or
   (if (canNavigateToSource) FLAG_CAN_NAVIGATE_TO_SOURCE else 0) or 
   (if (isIncludedInExpandAll) FLAG_INCLUDED_IN_EXPAND_ALL else 0) or
   (if (isDirectory) FLAG_IS_DIRECTORY else 0) or
   (if (isExpandOnDoubleClick) FLAG_EXPAND_ON_DOUBLE_CLICK else 0) or
-  (if (shouldBeInitiallyExpanded) FLAG_SHOULD_BE_INITIALLY_EXPANDED else 0)
+  (if (shouldBeInitiallyExpanded) FLAG_SHOULD_BE_INITIALLY_EXPANDED else 0) or
+  (if (isSynthetic) FLAG_IS_SYNTHETIC else 0)
 
 @ApiStatus.Experimental
 const val SUPER_ROOT_ID: Long = 0L
@@ -195,4 +207,10 @@ val SuperRootPresentation: TreeNodePresentationImpl = TreeNodePresentationBuilde
 }.build()
 
 @ApiStatus.Internal
-val SuperRootModel: ProjectViewNodeModel = ProjectViewNodeModelImpl(null, SUPER_ROOT_ID, SuperRootPresentation, "", "")
+val SuperRootModel: ProjectViewNodeModel = ProjectViewNodeModelImpl(SuperRootUserObject, SUPER_ROOT_ID, SuperRootPresentation, "", "")
+
+@ApiStatus.Internal
+object SuperRootUserObject : ProjectViewNodeUserObject {
+  override val name: String
+    get() = "SUPER_ROOT"
+}

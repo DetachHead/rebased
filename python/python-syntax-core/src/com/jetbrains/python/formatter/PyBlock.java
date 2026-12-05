@@ -59,6 +59,7 @@ import com.jetbrains.python.ast.PyAstRaiseStatement;
 import com.jetbrains.python.ast.PyAstReturnStatement;
 import com.jetbrains.python.ast.PyAstSequenceExpression;
 import com.jetbrains.python.ast.PyAstSliceItem;
+import com.jetbrains.python.ast.PyAstStarArgument;
 import com.jetbrains.python.ast.PyAstStatement;
 import com.jetbrains.python.ast.PyAstStatementList;
 import com.jetbrains.python.ast.PyAstStatementListContainer;
@@ -92,6 +93,10 @@ public class PyBlock implements ASTBlock {
   private static final TokenSet STATEMENT_OR_DECLARATION = PythonDialectsTokenSetProvider.getInstance().getStatementTokens();
 
 
+  private static final TokenSet ourHuggableArgumentTypes = TokenSet.create(PyElementTypes.LIST_LITERAL_EXPRESSION,
+                                                                          PyElementTypes.SET_LITERAL_EXPRESSION,
+                                                                          PyElementTypes.DICT_LITERAL_EXPRESSION,
+                                                                          PyElementTypes.PARENTHESIZED_EXPRESSION);
   private static final TokenSet ourListElementTypes = TokenSet.create(PyElementTypes.LIST_LITERAL_EXPRESSION,
                                                                       PyElementTypes.LIST_COMP_EXPRESSION,
                                                                       PyElementTypes.DICT_LITERAL_EXPRESSION,
@@ -147,6 +152,7 @@ public class PyBlock implements ASTBlock {
   private List<PyBlock> mySubBlocks = null;
   private Map<ASTNode, PyBlock> mySubBlockByNode = null;
   private final boolean myEmptySequence;
+  private Boolean myHasHangingIndent = null;
 
   // Shared among multiple children sub-blocks
   private Alignment myChildAlignment = null;
@@ -159,6 +165,7 @@ public class PyBlock implements ASTBlock {
   private Wrap myFromImportWrapping = null;
   private Wrap myParameterListWrapping = null;
   private Wrap myArgumentListWrapping = null;
+  private Wrap mySubscriptionWrapping = null;
 
   public PyBlock(@Nullable PyBlock parent,
                  @NotNull ASTNode node,
@@ -199,6 +206,11 @@ public class PyBlock implements ASTBlock {
     else if (node.getElementType() == PyElementTypes.ARGUMENT_LIST) {
       myArgumentListWrapping = Wrap.createWrap(settings.CALL_PARAMETERS_WRAP, settings.CALL_PARAMETERS_LPAREN_ON_NEXT_LINE);
     }
+    else if (node.getElementType() == PyElementTypes.SUBSCRIPTION_EXPRESSION && pySettings.CHOP_DOWN_LONG_SUBSCRIPTIONS &&
+             // The text of an f-string fragment, such as f"{d[ 'a' ]=}", is printed as written.
+             TreeUtil.findParent(node, PyElementTypes.FSTRING_FRAGMENT) == null) {
+      mySubscriptionWrapping = Wrap.createWrap(PyCodeStyleSettings.CHOP_DOWN_IF_LONG, true);
+    }
   }
 
   @Override
@@ -220,19 +232,30 @@ public class PyBlock implements ASTBlock {
 
   @Override
   public @NotNull List<Block> getSubBlocks() {
+    ensureSubBlocks();
+    return Collections.unmodifiableList(mySubBlocks);
+  }
+
+  private void ensureSubBlocks() {
     if (mySubBlocks == null) {
       mySubBlockByNode = buildSubBlocks();
       mySubBlocks = new ArrayList<>(mySubBlockByNode.values());
     }
-    return Collections.unmodifiableList(mySubBlocks);
   }
 
   private @Nullable PyBlock getSubBlockByNode(@NotNull ASTNode node) {
+    ensureSubBlocks();
     return mySubBlockByNode.get(node);
   }
 
-  private @Nullable PyBlock getSubBlockByIndex(int index) {
+  private @NotNull PyBlock getSubBlockByIndex(int index) {
+    ensureSubBlocks();
     return mySubBlocks.get(index);
+  }
+
+  private int getSubBlockCount() {
+    ensureSubBlocks();
+    return mySubBlocks.size();
   }
 
   private @NotNull Map<ASTNode, PyBlock> buildSubBlocks() {
@@ -347,7 +370,12 @@ public class PyBlock implements ASTBlock {
           // We omit indentation for the binary expression itself in this case (similarly to PyTupleExpression inside
           // PyParenthesisedExpression) because we indent individual operands and operators inside rather than
           // the whole contained expression.
-          childIndent = parenthesised ? Indent.getContinuationIndent() : Indent.getContinuationWithoutFirstIndent();
+          if (parenthesised && isHangingAssignedValue(binaryParentNode)) {
+            childIndent = Indent.getNormalIndent();
+          }
+          else {
+            childIndent = parenthesised ? Indent.getContinuationIndent() : Indent.getContinuationWithoutFirstIndent();
+          }
         }
         else {
           childIndent = Indent.getNormalIndent();
@@ -404,7 +432,7 @@ public class PyBlock implements ASTBlock {
         if (childType == PyTokenTypes.RPAR) {
           childIndent = Indent.getNoneIndent();
           // Don't have hanging indent and is not going to have it due to the setting about opening parenthesis
-          if (!hasHangingIndent(myNode.getPsi()) && !settings.FROM_IMPORT_NEW_LINE_AFTER_LEFT_PARENTHESIS) {
+          if (!hasOwnHangingIndent() && !settings.FROM_IMPORT_NEW_LINE_AFTER_LEFT_PARENTHESIS) {
             childAlignment = getAlignmentForChildren();
           }
           else if (settings.HANG_CLOSING_BRACKETS) {
@@ -418,7 +446,7 @@ public class PyBlock implements ASTBlock {
     }
     // TODO: merge with needChildAlignment()
     //Align elements vertically if there is an argument in the first line of parenthesized expression
-    else if (!hasHangingIndent(myNode.getPsi()) &&
+    else if (!hasOwnHangingIndent() &&
              (parentType == PyElementTypes.PARENTHESIZED_EXPRESSION ||
               (parentType == PyElementTypes.ARGUMENT_LIST && myContext.getSettings().ALIGN_MULTILINE_PARAMETERS_IN_CALLS) ||
               (parentType == PyElementTypes.PARAMETER_LIST && myContext.getSettings().ALIGN_MULTILINE_PARAMETERS)) &&
@@ -579,10 +607,22 @@ public class PyBlock implements ASTBlock {
                                            @Nullable Wrap childWrap,
                                            @Nullable IElementType parentType) {
     if (childType != PyTokenTypes.COMMA && childType != PyTokenTypes.END_OF_LINE_COMMENT) {
+      // x[...]
+      if (mySubscriptionWrapping != null && isSubscriptionIndex(child)) {
+        return child.getElementType() == PyElementTypes.TUPLE_EXPRESSION ? null : mySubscriptionWrapping;
+      }
+      if (mySubscriptionWrapping != null && isSubscriptionOperand(child)) {
+        // The subscription splits inside its brackets, not before its operand.
+        return null;
+      }
+      if (parentType == PyElementTypes.TUPLE_EXPRESSION && myParent != null && myParent.mySubscriptionWrapping != null &&
+          isSubscriptionIndex(myNode)) {
+        return myParent.mySubscriptionWrapping;
+      }
       // (...)
       if (childType != PyTokenTypes.LPAR && childType != PyTokenTypes.RPAR) {
         if (parentType == PyElementTypes.PARAMETER_LIST) return myParameterListWrapping;
-        if (parentType == PyElementTypes.ARGUMENT_LIST) return myArgumentListWrapping;
+        if (parentType == PyElementTypes.ARGUMENT_LIST) return isHuggedArgument(child) ? null : myArgumentListWrapping;
         if (parentType == PyElementTypes.TUPLE_EXPRESSION && !isInsideSubscriptionExpression(child)) return myTupleWrapping;
       }
       // [...]
@@ -598,6 +638,53 @@ public class PyBlock implements ASTBlock {
       return myDictWrapping;
     }
     return childWrap;
+  }
+
+  /**
+   * Tells if the node is the only argument of a call, the argument is a list, set or dict literal or a tuple
+   * in parentheses, and {@link PyCodeStyleSettings#HUG_SOLE_COLLECTION_ARGUMENT} puts its brackets next to
+   * the parentheses: {@code print([} ... {@code ])}. A {@code *} or {@code **} before the collection does not
+   * change this. A comma after the argument, a comment in the parentheses, or an f-string fragment around
+   * the call keeps the usual layout.
+   */
+  private boolean isHuggedArgument(@NotNull ASTNode node) {
+    if (!myContext.getPySettings().HUG_SOLE_COLLECTION_ARGUMENT) return false;
+    if (!(node.getPsi() instanceof PyAstExpression argument) || !(argument.getParent() instanceof PyAstArgumentList argumentList)) {
+      return false;
+    }
+    // The only argument is between the parentheses. This check is first, because it is the cheapest one.
+    final PsiElement beforeArgument = PsiTreeUtil.skipWhitespacesBackward(argument);
+    final PsiElement afterArgument = PsiTreeUtil.skipWhitespacesForward(argument);
+    if (beforeArgument == null || beforeArgument.getNode().getElementType() != PyTokenTypes.LPAR ||
+        afterArgument == null || afterArgument.getNode().getElementType() != PyTokenTypes.RPAR) {
+      return false;
+    }
+    if (PsiTreeUtil.getChildOfType(argumentList, PsiComment.class) != null) return false;
+    // The text of an f-string fragment, such as f"{foo( [1] )=}", is printed as written.
+    if (TreeUtil.findParent(node, PyElementTypes.FSTRING_FRAGMENT) != null) return false;
+    final PyAstExpression collection = argument instanceof PyAstStarArgument starArgument ? starArgument.getExpression() : argument;
+    return collection != null && ourHuggableArgumentTypes.contains(collection.getNode().getElementType()) &&
+           (collection.getNode().getElementType() != PyElementTypes.PARENTHESIZED_EXPRESSION ||
+            ((PyAstParenthesizedExpression)collection).getContainedExpression() instanceof PyAstTupleExpression);
+  }
+
+  private static boolean isSubscriptionIndex(@NotNull ASTNode node) {
+    final ASTNode parent = node.getTreeParent();
+    return parent != null && parent.getElementType() == PyElementTypes.SUBSCRIPTION_EXPRESSION &&
+           node.getPsi() == ((PyAstSubscriptionExpression)parent.getPsi()).getIndexExpression();
+  }
+
+  /**
+   * Tells if the node is an assigned value in parentheses with a line break after the opening parenthesis,
+   * as {@link PyLongAssignedValuePreFormatProcessor} writes it, and the processor is on.
+   * The content then has one indent level, as Black writes it.
+   */
+  private boolean isHangingAssignedValue(@NotNull ASTNode parenthesized) {
+    if (!myContext.getPySettings().WRAP_LONG_ASSIGNED_VALUE_IN_PARENTHESES) return false;
+    final ASTNode parent = parenthesized.getTreeParent();
+    if (parent == null || !isAlignableAssignmentStatement(parent)) return false;
+    final ASTNode openingParenthesis = parenthesized.getFirstChildNode();
+    return openingParenthesis != null && isWhitespaceWithLineBreaks(openingParenthesis.getTreeNext(), 1);
   }
 
   private static boolean isInsideSubscriptionExpression(ASTNode child) {
@@ -686,6 +773,16 @@ public class PyBlock implements ASTBlock {
       return PyUtilCore.onSameLine(header, myNode.getPsi()) && !PyUtilCore.onSameLine(header, statementList);
     }
     return false;
+  }
+
+  /**
+   * Returns {@link #hasHangingIndent(PsiElement)} for {@link #myNode}, computed once for this block.
+   */
+  private boolean hasOwnHangingIndent() {
+    if (myHasHangingIndent == null) {
+      myHasHangingIndent = hasHangingIndent(myNode.getPsi());
+    }
+    return myHasHangingIndent;
   }
 
   // Check https://www.python.org/dev/peps/pep-0008/#indentation
@@ -936,7 +1033,7 @@ public class PyBlock implements ASTBlock {
           myContext.getMode() == FormattingMode.ADJUST_INDENT) {
         return true;
       }
-      return !hasHangingIndent(myNode.getPsi())
+      return !hasOwnHangingIndent()
              && !(myNode.getElementType() == PyElementTypes.DICT_LITERAL_EXPRESSION &&
                   myContext.getPySettings().DICT_NEW_LINE_AFTER_LEFT_BRACE)
              && !(myNode.getElementType() == PyElementTypes.LIST_LITERAL_EXPRESSION &&
@@ -948,7 +1045,7 @@ public class PyBlock implements ASTBlock {
                   myContext.getPySettings().TUPLE_NEW_LINE_AFTER_LEFT_PARENTHESIS);
     }
     if (myNode.getElementType() == PyElementTypes.ARGUMENT_LIST) {
-      if (!myContext.getSettings().ALIGN_MULTILINE_PARAMETERS_IN_CALLS || hasHangingIndent(myNode.getPsi())) {
+      if (!myContext.getSettings().ALIGN_MULTILINE_PARAMETERS_IN_CALLS || hasOwnHangingIndent()) {
         return false;
       }
       if (childType == PyTokenTypes.COMMA) {
@@ -957,7 +1054,7 @@ public class PyBlock implements ASTBlock {
       return true;
     }
     if (myNode.getElementType() == PyElementTypes.PARAMETER_LIST) {
-      return !hasHangingIndent(myNode.getPsi()) && myContext.getSettings().ALIGN_MULTILINE_PARAMETERS;
+      return !hasOwnHangingIndent() && myContext.getSettings().ALIGN_MULTILINE_PARAMETERS;
     }
     if (myNode.getElementType() == PyElementTypes.SUBSCRIPTION_EXPRESSION) {
       return false;
@@ -974,7 +1071,7 @@ public class PyBlock implements ASTBlock {
       }
     }
     if (myNode.getElementType() == PyElementTypes.WITH_STATEMENT) {
-      return myNode.findChildByType(PyTokenTypes.LPAR) != null && !hasHangingIndent(myNode.getPsi());
+      return myNode.findChildByType(PyTokenTypes.LPAR) != null && !hasOwnHangingIndent();
     }
     if (myNode.getElementType() == PyElementTypes.TUPLE_EXPRESSION) {
       final ASTNode prevNode = myNode.getTreeParent();
@@ -982,7 +1079,7 @@ public class PyBlock implements ASTBlock {
         return false;
       }
     }
-    return myContext.getPySettings().ALIGN_COLLECTIONS_AND_COMPREHENSIONS && !hasHangingIndent(myNode.getPsi());
+    return myContext.getPySettings().ALIGN_COLLECTIONS_AND_COMPREHENSIONS && !hasOwnHangingIndent();
   }
 
   private static @Nullable ASTNode findPrevNonSpaceNode(@NotNull ASTNode node) {
@@ -1068,6 +1165,28 @@ public class PyBlock implements ASTBlock {
 
       PsiElement psi2 = node2.getPsi();
 
+      if (myNode.getElementType() == PyElementTypes.ARGUMENT_LIST &&
+          (childType1 == PyTokenTypes.LPAR && isHuggedArgument(node2) ||
+           node2.getElementType() == PyTokenTypes.RPAR && isHuggedArgument(node1))) {
+        final int spaces = settings.SPACE_WITHIN_METHOD_CALL_PARENTHESES ? 1 : 0;
+        return Spacing.createSpacing(spaces, spaces, 0, false, 0);
+      }
+
+      if (mySubscriptionWrapping != null &&
+          (childType1 == PyTokenTypes.LBRACKET || node2.getElementType() == PyTokenTypes.RBRACKET) &&
+          !(psi1 instanceof PsiComment) && !(psi2 instanceof PsiComment)) {
+        final Spacing bracketSpacing = getSubscriptionBracketSpacing();
+        if (bracketSpacing != null) return bracketSpacing;
+      }
+
+      if (myNode.getElementType() == PyElementTypes.PARENTHESIZED_EXPRESSION &&
+          (childType1 == PyTokenTypes.LPAR || node2.getElementType() == PyTokenTypes.RPAR) &&
+          !(psi1 instanceof PsiComment) && !(psi2 instanceof PsiComment) &&
+          isHangingAssignedValue(myNode)) {
+        // Also when KEEP_LINE_BREAKS is off, the value stays on its own line between the parentheses.
+        return Spacing.createSpacing(0, 0, 1, true, 0);
+      }
+
       if (psi2 instanceof PyAstStatementList) {
         // Quite odd getSpacing() doesn't get called with child1=null for the first statement
         // in the statement list of a class, yet it does get called for the preceding colon and
@@ -1078,6 +1197,9 @@ public class PyBlock implements ASTBlock {
           if (statements.length > 0 && statements[0] instanceof PyAstFunction) {
             return getBlankLinesForOption(pySettings.BLANK_LINES_BEFORE_FIRST_METHOD);
           }
+        }
+        if (childType1 == PyTokenTypes.COLON && isEllipsisBodyOnSameLine((PyAstStatementList)psi2)) {
+          return Spacing.createSpacing(1, 1, 0, false, 0);
         }
         if (childType1 == PyTokenTypes.COLON && (needLineBreakInStatement())) {
           return Spacing.createSpacing(0, 0, 1, true, settings.KEEP_BLANK_LINES_IN_CODE);
@@ -1174,11 +1296,43 @@ public class PyBlock implements ASTBlock {
     return myContext.getSpacingBuilder().getSpacing(this, child1, child2);
   }
 
+  /**
+   * Puts the index of a subscription on its own lines when it does not fit on one line, as Black and Ruff do:
+   * a line break after "[" and before "]".
+   */
+  private @Nullable Spacing getSubscriptionBracketSpacing() {
+    final ASTNode openingBracket = myNode.findChildByType(PyTokenTypes.LBRACKET);
+    final ASTNode closingBracket = myNode.findChildByType(PyTokenTypes.RBRACKET);
+    if (openingBracket == null || closingBracket == null) return null;
+    final CommonCodeStyleSettings settings = myContext.getSettings();
+    final int spaces = settings.SPACE_WITHIN_BRACKETS ? 1 : 0;
+    final TextRange dependency = new TextRange(openingBracket.getStartOffset(), closingBracket.getTextRange().getEndOffset());
+    return Spacing.createDependentLFSpacing(spaces, spaces, dependency, settings.KEEP_LINE_BREAKS, 0);
+  }
+
   private @NotNull Spacing getBlankLinesForOption(int minBlankLines) {
     final int lineFeeds = minBlankLines + 1;
     return Spacing.createSpacing(0, 0, lineFeeds,
                                  myContext.getSettings().KEEP_LINE_BREAKS,
                                  myContext.getSettings().KEEP_BLANK_LINES_IN_DECLARATIONS);
+  }
+
+  /**
+   * Tells if the statement list is the body of this class or function, the body is only {@code ...},
+   * and {@link PyCodeStyleSettings#ELLIPSIS_BODY_ON_SAME_LINE} puts it on the line of the colon.
+   * A comment before the ellipsis, or on a line after it, is a sibling of the ellipsis in the statement list,
+   * and keeps the body on its own line. A comment on the line of the ellipsis is part of its statement,
+   * and moves with it.
+   */
+  private boolean isEllipsisBodyOnSameLine(@NotNull PyAstStatementList statementList) {
+    if (!myContext.getPySettings().ELLIPSIS_BODY_ON_SAME_LINE) return false;
+    final PsiElement container = myNode.getPsi();
+    if (!(container instanceof PyAstFunction || container instanceof PyAstClass)) return false;
+    final PsiElement onlyChild = statementList.getFirstChild();
+    return onlyChild != null &&
+           onlyChild == statementList.getLastChild() &&
+           onlyChild instanceof PyAstStatement statement &&
+           isEllipsis(statement);
   }
 
   private boolean needLineBreakInStatement() {
@@ -1217,7 +1371,7 @@ public class PyBlock implements ASTBlock {
       if (myNode.getElementType() == PyElementTypes.WITH_STATEMENT && isInsideWithStatementParentheses(myNode, prevNode)) {
         ASTNode openingParenthesis = myNode.findChildByType(PyTokenTypes.LPAR);
         for (int i = newChildIndex - 1; i >= 0 ; i--) {
-          PyBlock prevBlock = mySubBlocks.get(i);
+          PyBlock prevBlock = getSubBlockByIndex(i);
           if (prevBlock.myNode == openingParenthesis) {
             break;
           }
@@ -1350,7 +1504,8 @@ public class PyBlock implements ASTBlock {
     final IElementType parentType = myNode.getElementType();
     final ASTNode afterNode = getAfterNode(newChildIndex);
     final ASTNode lastChild = getLastNonSpaceChild(myNode, false);
-    if (lastChild != null && lastChild.getElementType() == PyElementTypes.STATEMENT_LIST && mySubBlocks.size() >= newChildIndex) {
+    if (lastChild != null && lastChild.getElementType() == PyElementTypes.STATEMENT_LIST &&
+        (newChildIndex == 0 || getSubBlockCount() >= newChildIndex)) {
       if (afterNode == null) {
         return Indent.getNoneIndent();
       }

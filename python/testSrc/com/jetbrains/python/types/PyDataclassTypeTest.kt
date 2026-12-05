@@ -2,13 +2,30 @@
 package com.jetbrains.python.types
 
 import com.intellij.idea.TestFor
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.WriteAction
+import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.psi.util.QualifiedName
+import com.intellij.testFramework.junit5.TestDisposable
+import com.intellij.testFramework.runInEdtAndWait
 import com.jetbrains.python.allure.Components
 import com.jetbrains.python.allure.Layers
 import com.jetbrains.python.allure.Subsystems
+import com.jetbrains.python.codeInsight.PyDataclassCopyFunction
+import com.jetbrains.python.codeInsight.PyDataclassParameters
+import com.jetbrains.python.codeInsight.PyDataclassParametersProvider
+import com.jetbrains.python.codeInsight.stdlib.PyDataclassResolver
+import com.jetbrains.python.codeInsight.stdlib.PyDataclassTypeProvider
+import com.jetbrains.python.codeInsight.stdlib.PyStdlibDataclassType
+import com.jetbrains.python.documentation.PythonDocumentationProvider
 import com.jetbrains.python.fixtures.PyCodeInsightTestCase
 import com.jetbrains.python.inspections.PyArgumentListInspection
 import com.jetbrains.python.inspections.PyDataclassInspection
 import com.jetbrains.python.inspections.PyStdlibDataclassInspection
+import com.jetbrains.python.psi.PyCallExpression
+import com.jetbrains.python.psi.PyFile
+import com.jetbrains.python.psi.types.TypeEvalContext
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 
@@ -252,6 +269,24 @@ class PyDataclassTypeTest : PyCodeInsightTestCase() {
 
   @Nested
   inner class DataclassTransformConstructorSignature {
+    @Test
+    @TestFor(issues = ["PY-93910"])
+    fun `class in another file with a decorator expression is not a dataclass`() = test("""
+      from mod import Document
+      
+      expr = Document()
+      #└ TYPE Document
+      """.trimIndent(),
+      "mod.py" to """
+        registry = [lambda cls: cls]
+        
+        
+        @registry[0]
+        class Document:
+            name: str
+      """.trimIndent()
+    )
+
     @Test
     fun `dataclass_transform constructor signature`() = test("""
       from typing import dataclass_transform
@@ -521,7 +556,7 @@ class PyDataclassTypeTest : PyCodeInsightTestCase() {
       def my_dataclass(cls): ...
       
       expr = my_dataclass
-      #└ TYPE (cls: Unknown) -> None
+      #└ TYPE def my_dataclass(cls: Unknown) -> None
       """.trimIndent())
 
     @Test
@@ -876,6 +911,113 @@ class PyDataclassTypeTest : PyCodeInsightTestCase() {
       
       C().attr = "foo" # WARNING Expected type 'int', got 'Literal["foo"]' instead
       """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyDataclassTypeProvider::class])
+    fun `kw_only subclass keeps the base fields positional`() = test("""
+      from dataclasses import dataclass
+
+      @dataclass
+      class Base:
+          x: int
+
+      @dataclass(kw_only=True)
+      class Child(Base):
+          y: int
+
+      Child(1, y=2)
+      #     │     └ WARNING Parameter 'x' unfilled FIXME
+      #     └ WARNING Unexpected argument FIXME
+      """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyDataclassTypeProvider::class])
+    fun `field in a kw_only class is keyword only`() = test("""
+      from dataclasses import dataclass, field
+
+      @dataclass(kw_only=True)
+      class KW:
+          x: int = field(default=0)
+
+      KW(1) # WARNING FIXME Unexpected argument
+      """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyDataclassTypeProvider::class])
+    fun `dataclass base with its own __init__ still contributes its fields`() = test("""
+      from dataclasses import dataclass
+
+      @dataclass
+      class Base:
+          x: int
+          def __init__(self, x: int) -> None:
+              self.x = x
+
+      @dataclass
+      class Child(Base):
+          y: int
+
+      Child(1, 2)
+      #        └ WARNING Unexpected argument FIXME
+      """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyDataclassTypeProvider::class])
+    fun `copy replace returns the dataclass and accepts its fields`() = test("""
+      import copy
+      from dataclasses import dataclass
+
+      @dataclass
+      class Point:
+          x: int
+
+      res = copy.replace(Point(1), x=2)
+      # │                │         ^^^ WARNING Unexpected argument (from ParamSpec '_P') FIXME
+      # │                ^^^^^^^^ WARNING Expected type '_SupportsReplace[**_P, _RT_co]', got 'Point' instead FIXME
+      # └ TYPE Unknown FIXME Point
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-92925"])
+    fun `copy function of a provider registered after the first replace call`(@TestDisposable disposable: Disposable) {
+      // A `dataclasses.replace` call reads the registered resolvers before the test provider is added.
+      runInEdtAndWait {
+        val file = myFixture.configureByText("prime.py", """
+          import dataclasses
+
+          @dataclasses.dataclass
+          class Point:
+              x: int
+
+          dataclasses.replace(Point(1), x=2)
+          """.trimIndent())
+        val call = PsiTreeUtil.findChildrenOfType(file, PyCallExpression::class.java).single { it.callee?.text == "dataclasses.replace" }
+        assertEquals("Point", TypeEvalContext.codeAnalysis(myFixture.project, file).getType(call)?.name)
+      }
+
+      val copyResolver = object : PyDataclassResolver by PyStdlibDataclassType.resolver {
+        override fun copyFunctions() = listOf(PyDataclassCopyFunction(QualifiedName.fromDottedString("mylib.replace"), "obj"))
+      }
+      val provider = object : PyDataclassParametersProvider {
+        override fun getType() = object : PyDataclassParameters.Type {
+          override val name = "TEST"
+          override val resolver = copyResolver
+        }
+      }
+      PyDataclassParametersProvider.EP_NAME.point.registerExtension(provider, disposable)
+
+      test("""
+        import dataclasses
+        import mylib
+
+        @dataclasses.dataclass
+        class Point:
+            x: int
+
+        expr = mylib.replace(Point(1), x=2)
+        #└ TYPE Point
+        """.trimIndent(), "mylib.py" to "def replace(obj, /, **changes): ...")
+    }
   }
 
   @Nested
@@ -989,6 +1131,25 @@ class PyDataclassTypeTest : PyCodeInsightTestCase() {
       
       
       v5: Hashable = DC5(0)
+      """.trimIndent())
+  }
+
+  @Nested
+  inner class FrozenAttributes {
+    @Test
+    @TestFor(classes = [PyDataclassInspection::class])
+    fun `plain subclass of a frozen dataclass can add an attribute`() = test("""
+      from dataclasses import dataclass
+
+      @dataclass(frozen=True)
+      class Frozen:
+          x: int
+
+      class PlainSub(Frozen):
+          def __init__(self) -> None:
+              super().__init__(1)
+              self.cache = {}
+      #       ^^^^^^^^^^ ERROR 'PlainSub' object attribute 'cache' is read-only FIXME
       """.trimIndent())
   }
 
@@ -1466,6 +1627,50 @@ class PyDataclassTypeTest : PyCodeInsightTestCase() {
 
       a = Adapter()
       a.do(a.Command(1))
+      """.trimIndent())
+  }
+
+  @Nested
+  inner class GeneratedMembers {
+    @Test
+    @TestFor(issues = ["PY-92943"])
+    fun `generated match args after a field type class is deleted`() = runInEdtAndWait {
+      val fieldTypeFile = myFixture.addFileToProject("other.py", "class B: ...").virtualFile
+      val file = myFixture.configureByText("main.py", """
+        from dataclasses import dataclass
+        from other import B
+
+        @dataclass
+        class A:
+            b: B
+
+        expr = A.__match_args__
+        """.trimIndent()) as PyFile
+      val expr = file.findTopLevelAttribute("expr")!!
+
+      fun matchArgsType(): String {
+        val context = TypeEvalContext.codeAnalysis(myFixture.project, file)
+        return PythonDocumentationProvider.getTypeName(context.getType(expr), context)
+      }
+
+      assertEquals("tuple[Literal[\"b\"]]", matchArgsType())
+      WriteAction.run<Throwable> { fieldTypeFile.delete(this) }
+      assertEquals("tuple[Literal[\"b\"]]", matchArgsType())
+    }
+
+    @Test
+    @TestFor(issues = ["PY-92943"])
+    fun `generated comparison methods of two parameterizations of a generic dataclass`() = test("""
+      from dataclasses import dataclass
+
+      @dataclass(order=True)
+      class Box[T]:
+          value: T
+
+      expr = Box[int].__lt__
+      # └ TYPE (self: Box[int], other: Box[int]) -> bool
+      expr = Box[str].__lt__
+      # └ TYPE (self: Box[str], other: Box[str]) -> bool
       """.trimIndent())
   }
 }

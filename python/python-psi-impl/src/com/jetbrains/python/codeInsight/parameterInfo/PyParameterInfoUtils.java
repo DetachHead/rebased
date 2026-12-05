@@ -7,6 +7,8 @@ import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.util.containers.CollectionFactory;
+import com.intellij.util.containers.HashingStrategy;
 import com.intellij.util.text.CharArrayUtil;
 import com.jetbrains.python.ast.PyAstSingleStarParameter;
 import com.jetbrains.python.ast.PyAstSlashParameter;
@@ -41,14 +43,40 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @ApiStatus.Internal
 public final class PyParameterInfoUtils {
+
+  private static final Pattern SYNTHETIC_POSITIONAL_NAME = Pattern.compile("__p\\d+");
+
+  /**
+   * Matches a parameter by its PSI, or by identity when it has no PSI.
+   * Two parameters without PSI can be equal, for example the parameters of {@code Callable[[int, int], None]}.
+   */
+  private static final HashingStrategy<PyCallableParameter> PARAMETER_STRATEGY = new HashingStrategy<>() {
+    @Override
+    public int hashCode(@Nullable PyCallableParameter parameter) {
+      if (parameter == null) return 0;
+      final PyParameter psi = parameter.getParameter();
+      return psi != null ? psi.hashCode() : System.identityHashCode(parameter);
+    }
+
+    @Override
+    public boolean equals(@Nullable PyCallableParameter p1, @Nullable PyCallableParameter p2) {
+      if (p1 == p2) return true;
+      if (p1 == null || p2 == null) return false;
+      final PyParameter psi = p1.getParameter();
+      return psi != null && psi.equals(p2.getParameter());
+    }
+  };
 
   public static @Nullable PyArgumentList findArgumentList(PsiFile file, int contextOffset, int parameterListStart) {
     final PyArgumentList argumentList =
@@ -94,6 +122,12 @@ public final class PyParameterInfoUtils {
                                                                   final @NotNull Map<Integer, EnumSet<ParameterFlag>> hintFlags,
                                                                   @NotNull TypeEvalContext context) {
     final int[] currentParameterIndex = new int[]{0};
+    final int[] parameterPosition = new int[]{0};
+    final Set<String> usedNames = StreamEx.of(parameters)
+      .remove(PyParameterInfoUtils::hasSyntheticName)
+      .map(PyCallableParameter::getName)
+      .nonNull()
+      .toCollection(HashSet::new);
     final List<ParameterDescription> parameterDescriptions = new ArrayList<>();
     final Map<PyParameter, PyCallableParameter> parameterMap = StreamEx.of(parameters)
       .filter(p -> p.getParameter() != null)
@@ -146,7 +180,10 @@ public final class PyParameterInfoUtils {
         public void visitNonPsiParameter(@NotNull PyCallableParameter parameter, boolean first, boolean last) {
           indexToNamedParameter.put(currentParameterIndex[0], parameter);
           final StringBuilder stringBuilder = new StringBuilder();
-          ParameterDescription parameterDescription = new ParameterDescription(parameter.getName(), "", last);
+          final String name = parameter.getName();
+          final String syntheticName = hasSyntheticName(parameter) ? getSyntheticName(parameter, parameterPosition[0], usedNames) : null;
+          parameterPosition[0]++;
+          ParameterDescription parameterDescription = new ParameterDescription(syntheticName != null ? syntheticName : name, "", last);
           if (parameter.getParameter() instanceof PyNamedParameter) {
             final String annotation = ((PyNamedParameter)parameter.getParameter()).getAnnotationValue();
             if (annotation != null) {
@@ -155,8 +192,12 @@ public final class PyParameterInfoUtils {
               parameterDescription.setAnnotation(last ? annotationText : (annotationText + ", "));
             }
           }
-          stringBuilder.append(parameter.getPresentableText(true, context, EnumSet.of(PyTypeRendererFeature.TYPE_VAR_BOUNDS),
-                                                             type -> isAnyOrUnknown(type) || type instanceof PyStructuralType));
+          String presentableText = parameter.getPresentableText(true, context, EnumSet.of(PyTypeRendererFeature.TYPE_VAR_BOUNDS),
+                                                                type -> isAnyOrUnknown(type) || type instanceof PyStructuralType);
+          if (syntheticName != null) {
+            presentableText = replaceNameInSignature(presentableText, parameter, syntheticName);
+          }
+          stringBuilder.append(presentableText);
           if (!last) stringBuilder.append(", ");
           final int hintIndex = parameterDescriptions.size();
           parameterToHintIndex.put(parameter, hintIndex);
@@ -168,6 +209,57 @@ public final class PyParameterInfoUtils {
       }
     );
     return parameterDescriptions;
+  }
+
+  /**
+   * Tells if parameter info shows a synthetic name for the parameter.
+   * This is true for a parameter without a name, for example a parameter of {@code Callable[[int, str], None]}.
+   * It is also true for an expanded tuple element, which has no PSI and a {@code __p<i>} name
+   * from {@link com.jetbrains.python.psi.types.PyUnpackedTupleType#asCallableParameters()}.
+   */
+  private static boolean hasSyntheticName(@NotNull PyCallableParameter parameter) {
+    final String name = parameter.getName();
+    if (name == null) return true;
+    return parameter.getParameter() == null &&
+           !parameter.isPositionalContainer() &&
+           !parameter.isKeywordContainer() &&
+           SYNTHETIC_POSITIONAL_NAME.matcher(name).matches();
+  }
+
+  /**
+   * Returns a synthetic name for the parameter.
+   * <p>
+   * A positional parameter gets {@code __p<i>}, where {@code i} is its 0-based position among the shown parameters.
+   * If a parameter with a real name already has this name, {@code i} goes up to the next free number.
+   * A positional container gets {@code __args}, and a keyword container gets {@code __kwargs}.
+   * The new name goes into {@code usedNames}.
+   */
+  private static @NotNull String getSyntheticName(@NotNull PyCallableParameter parameter, int position, @NotNull Set<String> usedNames) {
+    String name;
+    if (parameter.isPositionalContainer()) {
+      name = "__args";
+    }
+    else if (parameter.isKeywordContainer()) {
+      name = "__kwargs";
+    }
+    else {
+      int index = position;
+      while (usedNames.contains("__p" + index)) {
+        index++;
+      }
+      name = "__p" + index;
+    }
+    usedNames.add(name);
+    return name;
+  }
+
+  private static @NotNull String replaceNameInSignature(@NotNull String presentableText,
+                                                        @NotNull PyCallableParameter parameter,
+                                                        @NotNull String name) {
+    final String nameInSignature = ParamHelper.getNameInSignature(parameter);
+    if (!presentableText.startsWith(nameInSignature)) return presentableText;
+    final String prefix = parameter.isPositionalContainer() ? "*" : parameter.isKeywordContainer() ? "**" : "";
+    return prefix + name + presentableText.substring(nameInSignature.length());
   }
 
   public static void highlightParameter(final @NotNull PyCallableParameter parameter,
@@ -207,6 +299,10 @@ public final class PyParameterInfoUtils {
     final PyCallableType callableType = mapping.getCallableType();
     assert callableType != null;
     int lastParamIndex = 0;
+    final Map<PyCallableParameter, Integer> parameterPositions = CollectionFactory.createCustomHashingStrategyMap(PARAMETER_STRATEGY);
+    for (int i = 0; i < parameterList.size(); i++) {
+      parameterPositions.putIfAbsent(parameterList.get(i), i);
+    }
     final Map<PyExpression, PyCallableParameter> mappedParameters = mapping.getMappedParameters();
     final Map<PyExpression, PyCallableParameter> mappedTupleParameters = mapping.getMappedTupleParameters();
     for (PyExpression arg : flatArgs) {
@@ -218,20 +314,20 @@ public final class PyParameterInfoUtils {
       }
       if (seeker instanceof PyExpression) {
         final PyCallableParameter parameter = mappedParameters.get((PyExpression)seeker);
-        lastParamIndex = Math.max(lastParamIndex, parameterList.indexOf(parameter));
+        lastParamIndex = Math.max(lastParamIndex, parameterPositions.getOrDefault(parameter, -1));
         if (parameter != null) {
           highlightParameter(parameter, parameterHintToIndex, hintFlags, mustHighlight);
         }
       }
       else if (PyCallExpressionHelper.isVariadicPositionalArgument(arg)) {
         for (PyCallableParameter parameter : mapping.getParametersMappedToVariadicPositionalArguments()) {
-          lastParamIndex = Math.max(lastParamIndex, parameterList.indexOf(parameter));
+          lastParamIndex = Math.max(lastParamIndex, parameterPositions.getOrDefault(parameter, -1));
           highlightParameter(parameter, parameterHintToIndex, hintFlags, mustHighlight);
         }
       }
       else if (PyCallExpressionHelper.isVariadicKeywordArgument(arg)) {
         for (PyCallableParameter parameter : mapping.getParametersMappedToVariadicKeywordArguments()) {
-          lastParamIndex = Math.max(lastParamIndex, parameterList.indexOf(parameter));
+          lastParamIndex = Math.max(lastParamIndex, parameterPositions.getOrDefault(parameter, -1));
           highlightParameter(parameter, parameterHintToIndex, hintFlags, mustHighlight);
         }
       }
@@ -244,7 +340,7 @@ public final class PyParameterInfoUtils {
 
         if (tupleParameter != null) {
           for (PyCallableParameter parameter : getFlattenedTupleParameterComponents(tupleParameter)) {
-            lastParamIndex = Math.max(lastParamIndex, parameterList.indexOf(parameter));
+            lastParamIndex = Math.max(lastParamIndex, parameterPositions.getOrDefault(parameter, -1));
             highlightParameter(parameter, parameterHintToIndex, hintFlags, mustHighlight);
           }
         }
@@ -280,8 +376,9 @@ public final class PyParameterInfoUtils {
         }
       }
       else if (lastParamIndex == parameterList.size() - 1) { // we're right after the end of param list
+        // A `/` or a bare `*` marker has an index but no named parameter.
         final PyCallableParameter parameter = indexToNamedParameter.get(lastParamIndex);
-        if (parameter.isPositionalContainer() || parameter.isKeywordContainer()) {
+        if (parameter != null && (parameter.isPositionalContainer() || parameter.isKeywordContainer())) {
           highlightIndex = lastParamIndex; // stick to *arg
         }
       }
@@ -335,18 +432,20 @@ public final class PyParameterInfoUtils {
     PyPsiUtils.assertValid(callExpression);
 
     final TypeEvalContext typeEvalContext = TypeEvalContext.codeAnalysis(callExpression.getProject(), callExpression.getContainingFile());
-    final PyCallableType callableType = callAndCallee.getSecond();
+    final PyCallableType callableType =
+      PyCallExpressionHelper.expandParamSpecArgsKwargs(callExpression, callAndCallee.getSecond(), typeEvalContext);
 
     List<PyCallableParameter> parameters = callableType.getUnpackedParameters(typeEvalContext);
     if (parameters == null) return null;
 
-    final PyCallExpression.PyArgumentsMapping mapping = PyCallExpressionHelper.mapArguments(callExpression, callableType, typeEvalContext);
+    final PyCallExpression.PyArgumentsMapping mapping =
+      PyCallExpressionHelper.mapArguments(callExpression, List.of(callExpression.getArguments()), callableType, parameters, typeEvalContext);
     if (mapping.getCallableType() == null) return null;
 
     final Map<Integer, PyCallableParameter> indexToNamedParameter = new HashMap<>(parameters.size());
 
     // param -> hint index. indexes are not contiguous, because some hints are parentheses.
-    final Map<PyCallableParameter, Integer> parameterToHintIndex = new HashMap<>();
+    final Map<PyCallableParameter, Integer> parameterToHintIndex = CollectionFactory.createCustomHashingStrategyMap(PARAMETER_STRATEGY);
     // formatting of hints: hint index -> flags. this includes flags for parens.
     final Map<Integer, EnumSet<ParameterFlag>> hintFlags = new HashMap<>();
 

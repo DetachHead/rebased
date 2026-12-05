@@ -803,8 +803,6 @@ f:git4idea.branch.GitRebaseParams
 - f:getUpstream():git4idea.branch.GitRebaseParams$RebaseUpstream
 - f:isInteractive():Z
 f:git4idea.branch.GitRebaseParams$Companion
-- f:editCommits(git4idea.config.GitVersion,git4idea.branch.GitRebaseParams$RebaseUpstream,git4idea.rebase.GitRebaseEditorHandler,Z):git4idea.branch.GitRebaseParams
-- f:editCommits(git4idea.config.GitVersion,java.lang.String,git4idea.rebase.GitRebaseEditorHandler,Z):git4idea.branch.GitRebaseParams
 git4idea.branch.GitRebaseParams$RebaseUpstream
 - sf:Companion:git4idea.branch.GitRebaseParams$RebaseUpstream$Companion
 f:git4idea.branch.GitRebaseParams$RebaseUpstream$Commit
@@ -1943,7 +1941,6 @@ f:git4idea.config.gpg.GitGpgConfigUtilsKt
 - sf:getGpgSignKeyCached(git4idea.repo.GitRepository):java.lang.String
 - sf:isGpgSignEnabled(com.intellij.openapi.project.Project,com.intellij.openapi.vfs.VirtualFile):Z
 - sf:isGpgSignEnabledCached(git4idea.repo.GitRepository):Z
-- sf:writeGitGpgConfig(git4idea.repo.GitRepository,git4idea.config.gpg.GpgKey):V
 f:git4idea.config.gpg.GitGpgMultiRootConfigDialog
 - com.intellij.openapi.ui.DialogWrapper
 - sf:Companion:git4idea.config.gpg.GitGpgMultiRootConfigDialog$Companion
@@ -1967,7 +1964,6 @@ f:git4idea.config.gpg.GpgSignConfigurableRow
 f:git4idea.config.gpg.GpgSignConfigurableRow$Companion
 - f:createGpgSignRow(com.intellij.ui.dsl.builder.Panel,com.intellij.openapi.project.Project,com.intellij.openapi.Disposable):V
 f:git4idea.config.gpg.RepoConfig
-- <init>(git4idea.config.gpg.GpgKey):V
 - f:getKey():git4idea.config.gpg.GpgKey
 f:git4idea.config.gpg.RepoConfigValue
 - git4idea.config.gpg.Value

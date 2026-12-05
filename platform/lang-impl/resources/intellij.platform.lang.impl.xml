@@ -103,8 +103,8 @@
   <!-- endregion -->
 
   <extensionPoints>
-    <extensionPoint qualifiedName="com.intellij.canBeSelectedInProjectPaneProvider"
-                    interface="com.intellij.ide.projectView.impl.canBeSelected.CanBeSelectedInProjectPaneProvider"
+    <extensionPoint qualifiedName="com.intellij.projectPaneSelectableFileContributor"
+                    interface="com.intellij.ide.projectView.ProjectPaneSelectableFileContributor"
                     dynamic="true"/>
     <extensionPoint qualifiedName="com.intellij.scratchLanguageFilter"
                     interface="com.intellij.ide.scratch.ScratchFileTypeFilter"
@@ -492,6 +492,8 @@
     </extensionPoint>
     <!--<extensionPoint interface="com.intellij.facet.impl.invalid.FacetIgnorer" qualifiedName="com.intellij.facetIgnorer" dynamic="true"/>-->
     <extensionPoint qualifiedName="com.intellij.autoHintsSuppressor" interface="com.intellij.codeInsight.daemon.impl.AutoHintsSuppressor" dynamic="true"/>
+    <extensionPoint qualifiedName="com.intellij.watchRootExcludePolicy" interface="com.intellij.openapi.roots.impl.WatchRootExcludePolicy"
+                    dynamic="true"/>
   </extensionPoints>
 
   <extensions defaultExtensionNs="com.intellij">
@@ -508,12 +510,12 @@
                         serviceImplementation="com.intellij.ide.actions.NewProjectEntryPointImpl"/>
     <applicationService serviceInterface="com.intellij.openapi.module.ModuleTypeManager" open="true"
                         serviceImplementation="com.intellij.openapi.module.impl.ModuleTypeManagerImpl"/>
-    <canBeSelectedInProjectPaneProvider
-      implementation="com.intellij.ide.projectView.impl.canBeSelected.SourceOrLibraryCanBeSelectedInProjectPaneProvider"/>
-    <canBeSelectedInProjectPaneProvider
-      implementation="com.intellij.ide.projectView.impl.canBeSelected.ArchiveCanBeSelectedInProjectPaneProvider"/>
-    <canBeSelectedInProjectPaneProvider
-      implementation="com.intellij.ide.projectView.impl.canBeSelected.ScratchCanBeSelectedInProjectPaneProvider"/>
+    <projectPaneSelectableFileContributor
+      implementation="com.intellij.ide.projectView.impl.selection.SourceOrLibraryProjectPaneSelectableFileContributor"/>
+    <projectPaneSelectableFileContributor
+      implementation="com.intellij.ide.projectView.impl.selection.ArchiveProjectPaneSelectableFileContributor"/>
+    <projectPaneSelectableFileContributor
+      implementation="com.intellij.ide.projectView.impl.selection.ScratchProjectPaneSelectableFileContributor"/>
 
     <completion.frontendFriendlyPrefixMatcher target="com.intellij.codeInsight.completion.command.LimitedToleranceMatcher"
                                               converter="com.intellij.codeInsight.completion.command.LimitedToleranceMatcher$Converter"
@@ -900,8 +902,8 @@
     <scratch.rootType implementation="com.intellij.execution.console.HistoryRootType"/>
     <scratch.rootType implementation="com.intellij.ide.actions.WelcomeFilesRootType"/>
     <nonProjectFileWritingAccessExtension implementation="com.intellij.ide.actions.WelcomeNonProjectFileWritingAccessExtension"/>
-    <virtualFilePreCloseCheck implementation="com.intellij.ide.actions.WelcomeFilePreCloseCheck"/>
     <projectCloseHandler implementation="com.intellij.ide.actions.WelcomeProjectCloseHandler" order="last"/>
+    <postStartupActivity implementation="com.intellij.ide.actions.WelcomeFilesReopenActivity"/>
     <!--  Inlay hints  -->
     <editorFactoryMouseListener implementation="com.intellij.codeInsight.hints.declarative.impl.DeclarativeInlayEditorMouseListener"/>
     <editorFactoryMouseListener implementation="com.intellij.codeInsight.hints.presentation.listeners.InlayEditorMouseListener"/>
@@ -1157,7 +1159,7 @@
                            dynamic="true"/>
     <editorOptionsProvider instance="com.intellij.application.options.editor.EditorAppearanceConfigurable"
                            id="editor.preferences.appearance" bundle="messages.ApplicationBundle"
-                           key="tab.editor.settings.appearance" newOptions="true"/>
+                           key="tab.editor.settings.appearance"/>
     <editorAppearanceInlineDocHandler instance="com.intellij.application.options.editor.EditorAppearanceConfigurable$DefaultInlineDocAdditionalConfigurable"
                                       id="default"/>
     <editorOptionsProvider instance="com.intellij.application.options.editor.GutterIconsConfigurable" id="editor.preferences.gutterIcons"
@@ -1287,6 +1289,7 @@
                     serviceImplementation="com.intellij.ide.projectView.impl.ProjectViewImpl"/>
     <pathMacroFilter implementation="com.intellij.ide.projectView.impl.ProjectViewPathMacroFilter"/>
     <projectService serviceImplementation="com.intellij.ide.projectView.impl.ProjectViewState"/>
+    <projectService serviceImplementation="com.intellij.ide.projectView.impl.ProjectViewFrontendState"/>
     <applicationService serviceInterface="com.intellij.codeInsight.documentation.render.DocRenderItemManager"
                         serviceImplementation="com.intellij.codeInsight.documentation.render.DocRenderItemManagerImpl" />
     <codeInsight.documentation.render.itemUpdateProvider implementation="com.intellij.codeInsight.documentation.render.DefaultDocRenderItemUpdateProvider"/>
@@ -1416,6 +1419,8 @@
       implementationClass="com.intellij.openapi.fileTypes.impl.associate.OSFileAssociationFeatureUsagesUtil"/>
     <statistics.counterUsagesCollector implementationClass="com.intellij.codeInsight.hints.declarative.impl.InlayActionHandlerUsagesCollector"/>
     <statistics.counterUsagesCollector implementationClass="com.intellij.ide.actions.AttachDirectoryUsagesCollector"/>
+    <statistics.counterUsagesCollector implementationClass="com.intellij.ide.actions.WelcomeFilesUsageCollector"/>
+    <statistics.collectorExtension implementation="com.intellij.ide.actions.WelcomeNewFileFusEventFields"/>
     <renamePsiElementProcessor implementation="com.intellij.refactoring.rename.RenamePsiFileProcessor" order="last" id="renamePsiFile"/>
     <headlessRenamePsiElementProcessor implementation="com.intellij.refactoring.rename.RenamePsiFileProcessor$HeadlessRenamePsiFileProcessor" order="last" id="renamePsiFile"/>
     <renamePsiElementProcessor implementation="com.intellij.refactoring.rename.RenamePsiFileDumbProcessor"/>
@@ -1743,6 +1748,7 @@
     <projectSettings service="com.intellij.ide.projectView.impl.ProjectViewImpl"/>
     <applicationSettings service="com.intellij.lang.LocalizationStateServiceImpl"/>
     <projectSettings service="com.intellij.ide.projectView.impl.ProjectViewState"/>
+    <projectSettings service="com.intellij.ide.projectView.impl.ProjectViewFrontendState"/>
     <applicationSettings service="com.intellij.ide.projectView.impl.ProjectViewSharedSettings"/>
     <projectSettings service="com.intellij.ide.fileTemplates.impl.FileTemplateSettings"/>
     <applicationSettings service="com.intellij.codeInsight.intention.impl.config.IntentionManagerSettings"/>

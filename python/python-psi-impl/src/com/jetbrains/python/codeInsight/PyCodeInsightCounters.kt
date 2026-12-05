@@ -8,8 +8,16 @@ import org.jetbrains.annotations.TestOnly
 import java.util.concurrent.atomic.LongAdder
 
 /**
- * Counts the work of the native Python code insight: type evaluations, type contexts, type matches, overload checks
- * and control flow builds.
+ * Counts the work of the Python code insight. For the native Python support, it counts type evaluations, type contexts,
+ * type matches, type walks, overload checks, control flow builds, the reachability results that the data flow keeps,
+ * the scopes visited for `global` names and
+ * resolve path cache clears.
+ * For the Django template support of the Django plugin, it counts the scans for the calls that get the value of an assignment.
+ * For the constraint solver of the native type inference, it counts the constraint problems built
+ * and the inference variables added to them, which tell a larger problem from a problem built more than once.
+ * For the pytest support, it counts the stub index scans for the fixture decorators.
+ * For the modifier of a function, it counts the siblings visited in the search for an assignment such as `f = staticmethod(f)`.
+ * [Counter] is a closed set, so the counters of a plugin that builds on the Python support are here too.
  *
  * The counting is off by default. Then each hook costs one volatile read. A test turns the counting on with [enable],
  * runs an action, and compares two [snapshot] values. The hooks do not change a result.
@@ -28,9 +36,25 @@ object PyCodeInsightCounters {
     CONTEXT_LOOKUP_MISSES("type.context.lookupMisses"),
     ASSUME_TYPE_CALLS("type.assumeType.calls"),
     MATCH_STEPS("type.match.steps"),
+    TYPE_TRAVERSAL_VISITS("type.traversal.visits"),
     OVERLOAD_CANDIDATES_CHECKED("overload.candidatesChecked"),
     CFG_BUILDS("cfg.builds"),
     CFG_INSTRUCTIONS("cfg.instructions"),
+    /** The reachability results that a cache of the data flow keeps. */
+    REACHABILITY_ENTRIES("cfg.reachability.entries"),
+    SCOPE_GLOBALS_VISITS("scope.globals.visits"),
+    PATH_CACHE_CLEARS("resolve.pathCache.clears"),
+    DJANGO_ASSIGNMENT_CALL_SCANS("django.assignment.callScans"),
+    DJANGO_SETTINGS_FILE_SCANS("django.settings.fileScans"),
+    CSP_PROBLEMS_BUILT("csp.problemsBuilt"),
+    CSP_INFERENCE_VARIABLES("csp.inferenceVariables"),
+    FIXTURE_INDEX_SCANS("pytest.fixture.indexScans"),
+    /** The parses of the default and the bound of a PEP 695 type parameter from their text. */
+    TYPE_PARAMETER_FRAGMENT_PARSES("type.typeParameter.fragmentParses"),
+    FUNCTION_MODIFIER_SIBLING_VISITS("psi.function.modifier.siblingVisits"),
+    DEFINED_BEFORE_INSTRUCTION_VISITS("flow.definedBefore.instructionVisits"),
+    CLASS_DECORATOR_METACLASS_RESOLVES("psi.class.decoratorMetaclass.resolves"),
+    PYTEST_FIXTURE_SCANS("testing.pytest.fixtureScans"),
   }
 
   /** The counter values at one moment. */

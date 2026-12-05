@@ -11,11 +11,14 @@ import com.jetbrains.python.allure.Layers
 import com.jetbrains.python.allure.Subsystems
 import com.jetbrains.python.fixtures.PyCodeInsightTestCase
 import com.jetbrains.python.inspections.unresolvedReference.PyUnresolvedReferencesInspection
+import com.jetbrains.python.psi.LanguageLevel
 import com.jetbrains.python.psi.PyClass
 import com.jetbrains.python.psi.PyFile
 import com.jetbrains.python.psi.PyFunction
+import com.jetbrains.python.psi.PyTargetExpression
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertInstanceOf
@@ -126,6 +129,41 @@ class PyInspectionTooltipLinkTest : PyCodeInsightTestCase() {
   }
 
   @Test
+  @TestFor(issues = ["PY-90867"])
+  fun `union member without the attribute has clickable type links`() {
+    val info = highlight<PyUnresolvedReferencesInspection>(
+      """
+      class Node:
+          next: "Node | None"
+
+      def foo(node: Node) -> None:
+          node.next.next
+      """.trimIndent(),
+      "Member"
+    )
+    assertEquals("Member 'None' of 'Node | None' does not have attribute 'next'", info.description)
+    assertTrue(Regex("""<a href="#element/[\w.]*\bNode">""").containsMatchIn(info.toolTip!!), info.toolTip!!)
+    // the member slot and the union slot each link `None`
+    assertLinkCount(info, "types.NoneType", 2)
+  }
+
+  @Test
+  @TestFor(issues = ["PY-90867"])
+  fun `union with no member that has the attribute has clickable type links`() {
+    val info = highlight<PyUnresolvedReferencesInspection>(
+      """
+      def foo(x: int | str) -> None:
+          x.missing
+      """.trimIndent(),
+      "Member"
+    )
+    assertEquals("Member 'int' of 'int | str' does not have attribute 'missing'", info.description)
+    // the member slot and the union slot each link `int`
+    assertLinkCount(info, "builtins.int", 2)
+    assertLink(info, "builtins.str")
+  }
+
+  @Test
   @TestFor(issues = ["PY-90264"])
   fun `collections abc type is a clickable link`() {
     val info = highlight<PyTypeCheckerInspection>(
@@ -169,6 +207,54 @@ class PyInspectionTooltipLinkTest : PyCodeInsightTestCase() {
     )
     assertEquals("Expected type 'int', got 'list[Any]' instead", info.description)
     assertLink(info, "typing.Any")
+  }
+
+  @Test
+  @TestFor(issues = ["PY-91660"])
+  fun `typing Never is a clickable link`() {
+    val info = highlight<PyTypeCheckerInspection>(
+      """
+      from typing import assert_never
+      assert_never(42)
+      """.trimIndent(),
+      "Expected type"
+    )
+    assertEquals("Expected type 'Never', got 'Literal[42]' instead", info.description)
+    assertTrue("""<a href="#element/typing.Never">Never</a>""" in info.toolTip!!, info.toolTip!!)
+    assertResolvesToModuleAttribute("typing.Never")
+  }
+
+  @Test
+  @TestFor(issues = ["PY-91660"])
+  fun `typing NoReturn is a clickable link`() {
+    val info = highlight<PyTypeCheckerInspection>(
+      """
+      from typing import NoReturn
+      def stop() -> NoReturn: ...
+      x: int = stop
+      """.trimIndent(),
+      "Expected type"
+    )
+    assertEquals("Expected type 'int', got 'def stop() -> NoReturn' instead", info.description)
+    assertTrue("""<a href="#element/typing.NoReturn">NoReturn</a>""" in info.toolTip!!, info.toolTip!!)
+    assertResolvesToModuleAttribute("typing.NoReturn")
+  }
+
+  // `typing` declares `Never` since Python 3.11, so the link of an older version goes to `typing_extensions`.
+  @Test
+  @TestFor(issues = ["PY-91660"])
+  @TestCaseOptions(languageLevel = LanguageLevel.PYTHON310)
+  fun `typing Never before Python 3_11 is a clickable link to typing_extensions`() {
+    val info = highlight<PyTypeCheckerInspection>(
+      """
+      from typing_extensions import assert_never
+      assert_never(42)
+      """.trimIndent(),
+      "Expected type"
+    )
+    assertEquals("Expected type 'Never', got 'Literal[42]' instead", info.description)
+    assertTrue("""<a href="#element/typing_extensions.Never">Never</a>""" in info.toolTip!!, info.toolTip!!)
+    assertResolvesToModuleAttribute("typing_extensions.Never")
   }
 
   // a module type renders as its qualified name, which is also a navigable link to the module.
@@ -224,6 +310,64 @@ class PyInspectionTooltipLinkTest : PyCodeInsightTestCase() {
     assertResolves("builtins.str")
   }
 
+  @Test
+  @TestFor(issues = ["PY-90723"])
+  fun `protocol member breakdown links the member`() {
+    val info = highlight<PyTypeCheckerInspection>(
+      """
+      from typing import Protocol
+      class A(Protocol):
+          def foo(self) -> str: ...
+      class C:
+          def foo(self) -> int: ...
+      _: A = C()
+      """.trimIndent(),
+      "Expected type"
+    )
+    assertTrue("Attribute <code>" in info.toolTip!!, info.toolTip!!)
+    assertLink(info, "aaa.C.foo")
+    assertInstanceOf<PyFunction>(runReadActionBlocking { QualifiedNameProviderUtil.qualifiedNameToElement("aaa.C.foo", myFixture.project) })
+  }
+
+  @Test
+  @TestFor(issues = ["PY-90723"])
+  fun `protocol data attribute link resolves to the attribute`() {
+    val info = highlight<PyTypeCheckerInspection>(
+      """
+      from typing import Protocol
+      class A(Protocol):
+          a: int
+      class C:
+          a: str
+      _: A = C()
+      """.trimIndent(),
+      "Expected type"
+    )
+    assertLink(info, "aaa.C.a")
+    val target = runReadActionBlocking { QualifiedNameProviderUtil.qualifiedNameToElement("aaa.C.a", myFixture.project) }
+    val attribute = assertInstanceOf<PyTargetExpression>(target)
+    assertEquals("aaa.C.a", runReadActionBlocking { attribute.qualifiedName })
+  }
+
+  @Test
+  @TestFor(issues = ["PY-90723"])
+  fun `protocol member that is not writable links the member`() {
+    val info = highlight<PyTypeCheckerInspection>(
+      """
+      from typing import Protocol
+      class A(Protocol):
+          x: int
+      class C:
+          @property
+          def x(self) -> int: ...
+      _: A = C()
+      """.trimIndent(),
+      "Expected type"
+    )
+    assertTrue("not writable" in info.toolTip!!, info.toolTip!!)
+    assertLink(info, "aaa.C.x")
+  }
+
   // PY-80221: the invariance breakdown links the owner class (e.g. `Box`), which resolves. The type variable
   // itself stays a plain <code> span, since the tooltip link handler resolves only classes and functions.
   @Test
@@ -248,14 +392,52 @@ class PyInspectionTooltipLinkTest : PyCodeInsightTestCase() {
     assertInstanceOf<PyClass>(runReadActionBlocking { QualifiedNameProviderUtil.qualifiedNameToElement(linkTargets.first { it.endsWith(".Box") }, myFixture.project) })
   }
 
+  @Test
+  @TestFor(issues = ["PY-90559"])
+  fun `not iterable expected type is a clickable link`() {
+    val info = highlight<PyTypeCheckerInspection>("for _ in 1: ...", "Expected type")
+    assertEquals("Expected type 'Iterable', got 'Literal[1]' instead", info.description)
+    assertLink(info, "typing.Iterable")
+    assertResolves("typing.Iterable")
+  }
+
+  @Test
+  @TestFor(issues = ["PY-90559"])
+  fun `not context manager expected type is a clickable link`() {
+    val info = highlight<PyTypeCheckerInspection>("with None: ...", "Expected type")
+    assertEquals("Expected type 'AbstractContextManager', got 'None' instead", info.description)
+    assertLink(info, "contextlib.AbstractContextManager")
+    assertResolves("contextlib.AbstractContextManager")
+  }
+
+  // A tooltip links a module-level type variable and `typing.Any` by qualified name, so those links must resolve too.
+  @Test
+  fun `module-level variable links resolve`() {
+    myFixture.configureByText("links.py", "from typing import TypeVar\nT = TypeVar(\"T\")\n")
+    val typeVariable = runReadActionBlocking { QualifiedNameProviderUtil.qualifiedNameToElement("links.T", myFixture.project) }
+    assertEquals("T", runReadActionBlocking { assertInstanceOf<PyTargetExpression>(typeVariable).name })
+    assertNotNull(runReadActionBlocking { QualifiedNameProviderUtil.qualifiedNameToElement("typing.Any", myFixture.project) })
+  }
+
   private fun assertLink(info: HighlightInfo, name: String) {
     assertTrue("""href="#element/$name"""" in info.toolTip!!, info.toolTip!!)
+  }
+
+  private fun assertLinkCount(info: HighlightInfo, name: String, expected: Int) {
+    assertEquals(expected, info.toolTip!!.split("""href="#element/$name"""").size - 1, info.toolTip!!)
   }
 
   /** The `#element/<fqn>` link target must resolve, so clicking it in the tooltip navigates. */
   private fun assertResolves(fqn: String) {
     // resolution queries the stub index, which requires a read action (the test body itself runs without one)
     assertInstanceOf<PyClass>(runReadActionBlocking { QualifiedNameProviderUtil.qualifiedNameToElement(fqn, myFixture.project) })
+  }
+
+  /** The `#element/<fqn>` link target of a module-level variable, such as `typing.Never`, must resolve to its declaration. */
+  private fun assertResolvesToModuleAttribute(fqn: String) {
+    val target = runReadActionBlocking { QualifiedNameProviderUtil.qualifiedNameToElement(fqn, myFixture.project) }
+    val attribute = assertInstanceOf<PyTargetExpression>(target)
+    assertEquals(fqn, runReadActionBlocking { attribute.qualifiedName })
   }
 
   private inline fun <reified T: LocalInspectionTool> highlight(text: String, descriptionPrefix: String): HighlightInfo {

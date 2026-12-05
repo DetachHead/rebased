@@ -10,15 +10,16 @@ import com.intellij.terminal.emulator.ColorScheme
 import com.intellij.terminal.emulator.Cursor
 import com.intellij.terminal.emulator.CursorShape
 import com.intellij.terminal.emulator.HistoryMark
+import com.intellij.terminal.emulator.KittyKeyboardFlag
 import com.intellij.terminal.emulator.MouseEncoding
 import com.intellij.terminal.emulator.MouseProtocol
 import com.intellij.terminal.emulator.ScreenChange
 import com.intellij.terminal.emulator.TerminalColor
 import com.intellij.terminal.emulator.TerminalCustomCommandListener
 import com.intellij.terminal.emulator.TerminalEmulator
+import com.intellij.terminal.emulator.TerminalGridGeometry
 import com.intellij.terminal.emulator.TerminalInputModifier
 import com.intellij.terminal.emulator.TerminalKeyAction
-import com.intellij.terminal.emulator.KittyKeyboardFlag
 import com.intellij.terminal.emulator.TerminalKeyEvent
 import com.intellij.terminal.emulator.TerminalListener
 import com.intellij.terminal.emulator.TerminalMouseAction
@@ -35,6 +36,7 @@ import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyCellWide
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyColorScheme
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyCursorVisualStyle
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyKeyAction
+import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyKeyEncoderOption
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyLayouts
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyLayouts.C_BYTE
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyLayouts.C_FLOAT
@@ -64,16 +66,14 @@ import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyLayouts.STYLE
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyLayouts.STYLE_OFF_INVISIBLE
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyLayouts.STYLE_OFF_ITALIC
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyLayouts.STYLE_OFF_UNDERLINE
-import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyLayouts.STRING
-import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyLayouts.STRING_OFF_LEN
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyLayouts.STYLE_SIZE
-import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyKeyEncoderOption
+import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyLayouts.allocateString
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyMode
-import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyOptionAsAlt
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyMods
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyMouseAction
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyMouseButton
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyMouseEncoderOption
+import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyOptionAsAlt
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyPointTag
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyRenderStateData
 import com.intellij.terminal.emulator.impl.ghostty.bindings.GhosttyRenderStateDirty
@@ -136,7 +136,7 @@ import java.nio.charset.StandardCharsets
  *   far fewer real characters per byte than dense output (lines that fill the width).
  */
 internal class GhosttyTerminalEmulator(
-  initialSize: TerminalSize,
+  initialGeometry: TerminalGridGeometry,
   maxScrollbackBytes: Long,
 ) : TerminalEmulator {
 
@@ -171,6 +171,23 @@ internal class GhosttyTerminalEmulator(
 
   // The color scheme that the color-scheme callback reports (see [setColorScheme]); null leaves the query unanswered.
   private var colorScheme: ColorScheme? = null
+
+  private val sizeHandler: GhosttySizeHandler = GhosttySizeHandler(initialGeometry.cellSize, ::terminalGetU16)
+  private val xtversion: GhosttyXtversion = GhosttyXtversion()
+
+  // One instance for each place that makes a native call with callbacks. See [GhosttyWindowsCallbackStackCommitter].
+
+  /**
+   * Covers the callbacks from `ghostty_terminal_vt_write`: [onWritePty], [onBell], [onProgressReport],
+   * [onColorSchemeQuery], the size query, the XTVERSION query, and the log callback.
+   */
+  private val writeStackCommitter: GhosttyWindowsCallbackStackCommitter = GhosttyWindowsCallbackStackCommitter()
+
+  /**
+   * Covers the callbacks from `ghostty_terminal_resize`: [onWritePty] for the in-band size report (mode 2048),
+   * and the log callback.
+   */
+  private val resizeStackCommitter: GhosttyWindowsCallbackStackCommitter = GhosttyWindowsCallbackStackCommitter()
 
   // Reusable scratch buffers + cell holder (this instance is single-threaded).
   private val scratchPoint: MemorySegment = scratchArena.allocate(POINT)
@@ -256,7 +273,8 @@ internal class GhosttyTerminalEmulator(
     try {
       val outTerminal = arena.allocate(C_PTR)
       val result = try {
-        LibGhosttyVt.terminalNew(MemorySegment.NULL, outTerminal, initialSize.columns.toShort(), initialSize.rows.toShort())
+        val (columns, rows) = initialGeometry.gridSize
+        LibGhosttyVt.terminalNew(MemorySegment.NULL, outTerminal, columns.toShort(), rows.toShort())
       } catch (t: Throwable) {
         throw RuntimeException("ghostty_terminal_new failed", t)
       }
@@ -278,6 +296,9 @@ internal class GhosttyTerminalEmulator(
       } catch (t: Throwable) {
         throw RuntimeException("setting the scrollback byte limit failed", t)
       }
+
+      GhosttyKittyGraphics.disable(terminalHandle)
+      GhosttyGlyphProtocol.disable(terminalHandle)
 
       val outRenderState = arena.allocate(C_PTR)
       val renderResult = try {
@@ -357,6 +378,9 @@ internal class GhosttyTerminalEmulator(
         throw RuntimeException("installing color-scheme callback failed", t)
       }
 
+      sizeHandler.install(terminalHandle, arena)
+      xtversion.install(terminalHandle, arena)
+
       keyEncoderHandle = createInputHandle("ghostty_key_encoder_new", LibGhosttyVt::keyEncoderNew)
       keyEventHandle = createInputHandle("ghostty_key_event_new", LibGhosttyVt::keyEventNew)
       mouseEncoderHandle = createInputHandle("ghostty_mouse_encoder_new", LibGhosttyVt::mouseEncoderNew)
@@ -420,7 +444,7 @@ internal class GhosttyTerminalEmulator(
   // ---- geometry / state ----
 
   override val size: TerminalSize
-    get() = TerminalSize(terminalGetU16(GhosttyTerminalData.COLS), terminalGetU16(GhosttyTerminalData.ROWS))
+    get() = TerminalSize(sizeHandler.columns, sizeHandler.rows)
 
   // The native count is a size_t, but the row count is bounded by the scrollback size limit (see
   // createTerminalEmulator): even the largest possible limit holds only a few hundred million rows,
@@ -478,16 +502,10 @@ internal class GhosttyTerminalEmulator(
 
   override fun setTerminfoName(name: String) {
     ensureOpen()
-    val bytes = name.encodeToByteArray()
     // The engine copies the name, so the memory is only needed during the call.
     val result = try {
       Arena.ofConfined().use { callArena ->
-        val data = callArena.allocate(bytes.size.toLong())
-        MemorySegment.copy(bytes, 0, data, C_BYTE, 0L, bytes.size)
-        val string = callArena.allocate(STRING)
-        string.set(C_PTR, 0L, data)
-        string.set(C_LONG, STRING_OFF_LEN, bytes.size.toLong())
-        LibGhosttyVt.terminalSet(terminal, GhosttyTerminalOption.TERMINFO_NAME.code, string)
+        LibGhosttyVt.terminalSet(terminal, GhosttyTerminalOption.TERMINFO_NAME.code, allocateString(callArena, name))
       }
     } catch (t: Throwable) {
       throw RuntimeException("ghostty_terminal_set(TERMINFO_NAME) failed", t)
@@ -617,6 +635,7 @@ internal class GhosttyTerminalEmulator(
    * slices must see what the slices before it changed.
    */
   private fun writeToVt(data: ByteArray, offset: Int, length: Int) {
+    writeStackCommitter.commit()
     paletteDirty = true // a write may change the palette (OSC 4 / 104 / RIS)
 
     // Feed [scratchWrite]-sized chunks.
@@ -635,17 +654,10 @@ internal class GhosttyTerminalEmulator(
     while (written < length)
   }
 
-  override fun resize(size: TerminalSize) {
+  override fun resize(geometry: TerminalGridGeometry) {
     ensureOpen()
-    try {
-      // cell pixel size is irrelevant for grid reflow; pass 1x1.
-      val r = LibGhosttyVt.terminalResize(terminal, size.columns.toShort(), size.rows.toShort(), 1, 1)
-      if (r != GhosttyResult.SUCCESS) {
-        throw IllegalStateException("ghostty_terminal_resize returned $r")
-      }
-    } catch (t: Throwable) {
-      throw RuntimeException("ghostty_terminal_resize failed", t)
-    }
+    resizeStackCommitter.commit()
+    sizeHandler.resize(terminal, geometry)
   }
 
   override fun setResizePullScrollback(pull: Boolean) {
@@ -698,8 +710,9 @@ internal class GhosttyTerminalEmulator(
       // is the best this cell-based API can do.
       scratchMouseSize.fill(0)
       scratchMouseSize.set(C_LONG, 0L, GhosttyLayouts.MOUSE_ENCODER_SIZE_BYTES)
-      scratchMouseSize.set(C_INT, GhosttyLayouts.MOUSE_ENCODER_SIZE_OFF_SCREEN_WIDTH, terminalGetU16(GhosttyTerminalData.COLS))
-      scratchMouseSize.set(C_INT, GhosttyLayouts.MOUSE_ENCODER_SIZE_OFF_SCREEN_HEIGHT, terminalGetU16(GhosttyTerminalData.ROWS))
+      val (columns, rows) = size
+      scratchMouseSize.set(C_INT, GhosttyLayouts.MOUSE_ENCODER_SIZE_OFF_SCREEN_WIDTH, columns)
+      scratchMouseSize.set(C_INT, GhosttyLayouts.MOUSE_ENCODER_SIZE_OFF_SCREEN_HEIGHT, rows)
       scratchMouseSize.set(C_INT, GhosttyLayouts.MOUSE_ENCODER_SIZE_OFF_CELL_WIDTH, 1)
       scratchMouseSize.set(C_INT, GhosttyLayouts.MOUSE_ENCODER_SIZE_OFF_CELL_HEIGHT, 1)
       LibGhosttyVt.mouseEncoderSetopt(mouseEncoder, GhosttyMouseEncoderOption.SIZE.code, scratchMouseSize)
@@ -810,7 +823,7 @@ internal class GhosttyTerminalEmulator(
   private fun buildRow(pointTag: GhosttyPointTag, y: Int): TerminalRow {
     ensureOpen()
     rowStyleCache.clear() // style ids are only comparable within one page; a row never spans pages
-    val width = terminalGetU16(GhosttyTerminalData.COLS)
+    val width = sizeHandler.columns
     val cells = ArrayList<Cell>(width)
     for (x in 0 until width) {
       cells.add(if (readCell(pointTag, x, y, scratchCellData)) scratchCellData.toCell() else Cell.Empty)
@@ -935,8 +948,8 @@ internal class GhosttyTerminalEmulator(
    * Invoked from native code (the upcall stub) when the program reports progress via OSC 9;4; [report]
    * points at a borrowed `GhosttyTerminalProgressReport` valid only for this call.
    *
-   * Deliberately total: an unmodeled state or an out-of-range percentage is dropped or coerced rather than
-   * raised, because an exception thrown out of an FFM upcall unwinds into ghostty's own stack frames.
+   * Never throws: an unmodeled state or an out-of-range percentage is dropped or coerced
+   * rather than raised. An exception thrown out of an FFM upcall terminates the JVM.
    */
   @Suppress("unused", "UNUSED_PARAMETER")
   private fun onProgressReport(terminal: MemorySegment, userdata: MemorySegment, report: MemorySegment) {
@@ -1392,13 +1405,14 @@ internal class GhosttyTerminalEmulator(
   private fun terminalGetU16(dataKind: GhosttyTerminalData): Int {
     ensureOpen()
     scratchOut.set(C_SHORT, 0L, 0.toShort())
-    try {
-      val r = LibGhosttyVt.terminalGet(terminal, dataKind.code, scratchOut)
-      if (r != GhosttyResult.SUCCESS) {
-        throw IllegalStateException("ghostty_terminal_get($dataKind) returned $r")
-      }
-    } catch (t: Throwable) {
-      throw RuntimeException("ghostty_terminal_get failed", t)
+    val result = try {
+      LibGhosttyVt.terminalGet(terminal, dataKind.code, scratchOut)
+    }
+    catch (t: Throwable) {
+      throw RuntimeException("ghostty_terminal_get($dataKind) failed", t)
+    }
+    if (result != GhosttyResult.SUCCESS) {
+      throw IllegalStateException("ghostty_terminal_get($dataKind) returned $result")
     }
     return scratchOut.get(C_SHORT, 0L).toInt() and 0xFFFF
   }

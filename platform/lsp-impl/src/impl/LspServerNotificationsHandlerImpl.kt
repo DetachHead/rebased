@@ -9,8 +9,8 @@ import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.application.EDT
 import com.intellij.openapi.application.readAndEdtWriteAction
-import com.intellij.openapi.application.runInEdt
 import com.intellij.openapi.command.writeCommandAction
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
@@ -26,13 +26,18 @@ import com.intellij.platform.lsp.impl.features.LspFeaturesRefreshing
 import com.intellij.platform.lsp.impl.features.executeCommandExpectingWorkspaceEdit
 import com.intellij.platform.lsp.impl.serviceView.LspClientConsole
 import com.intellij.platform.lsp.impl.serviceView.LspServiceViewSupport
+import com.intellij.platform.lsp.impl.serviceView.ShowLspServerLogAction
 import com.intellij.platform.lsp.impl.util.LspWorkspaceEditApplier
 import com.intellij.platform.lsp.util.getOffsetInDocument
 import com.intellij.platform.util.progress.reportRawProgress
+import com.intellij.util.concurrency.annotations.RequiresEdt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.future.future
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.eclipse.lsp4j.ApplyWorkspaceEditParams
 import org.eclipse.lsp4j.ApplyWorkspaceEditResponse
 import org.eclipse.lsp4j.ConfigurationParams
@@ -60,6 +65,7 @@ import java.util.Collections
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletableFuture.completedFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 
 internal class LspServerNotificationsHandlerImpl(private val lspClient: LspClientImpl) : LspServerNotificationsHandler {
@@ -73,6 +79,14 @@ internal class LspServerNotificationsHandlerImpl(private val lspClient: LspClien
 
   private val progressTasks = ConcurrentHashMap<String, ProgressTask>()
   private val progressJobs = ConcurrentHashMap<String, Job>()
+
+  /**
+   * The responses to the `window/showMessageRequest` requests that the user has not answered yet.
+   * The Notifications tool window can keep a notification for a long time. Through the response, lsp4j holds the old client.
+   * So [releasePendingMessageRequests] clears these references when the client stops.
+   */
+  private val pendingMessageRequests: MutableSet<AtomicReference<CompletableFuture<MessageActionItem>?>> = ConcurrentHashMap.newKeySet()
+
   private val ansiDecoder = AnsiEscapeDecoder()
 
   /**
@@ -197,46 +211,35 @@ internal class LspServerNotificationsHandlerImpl(private val lspClient: LspClien
       return completedFuture(ShowDocumentResult(true))
     }
 
-    lspClient.descriptor.findFileByUri(uri)?.let { file ->
-      return openFile(file, focusEditor = params.takeFocus != false, params.selection)
+    // the target can be a dynamic file, whose text needs a server request: never wait for it on the LSP message thread.
+    // A server `$/cancelRequest` cancels the returned future, and so the coroutine and the content request.
+    return LspClientManagerImpl.getInstanceImpl(project).cs.future {
+      val file = lspClient.dynamicFiles.findTargetFile(uri) ?: return@future ShowDocumentResult(false)
+      val opened = withContext(Dispatchers.EDT) { openFile(file, focusEditor = params.takeFocus != false, params.selection) }
+      ShowDocumentResult(opened)
     }
-
-    return completedFuture(ShowDocumentResult(false))
   }
 
-  private fun openFile(file: VirtualFile, focusEditor: Boolean, selection: Range?): CompletableFuture<ShowDocumentResult> {
-    val future = CompletableFuture<ShowDocumentResult>()
+  /** Opens [file] in an editor and selects [selection]. Returns `false` when no text editor opens. */
+  @RequiresEdt
+  private fun openFile(file: VirtualFile, focusEditor: Boolean, selection: Range?): Boolean {
+    if (!file.isValid) return false
 
-    runInEdt {
-      try {
-        if (file.isValid) {
-          if (selection != null) {
-            val document = FileDocumentManager.getInstance().getDocument(file)
-            if (document != null) {
-              val startOffset = getOffsetInDocument(document, selection.start)
-              val endOffset = getOffsetInDocument(document, selection.end)
-              if (startOffset != null && endOffset != null) {
-                val editor =
-                  FileEditorManager.getInstance(project).openTextEditor(OpenFileDescriptor(project, file, startOffset), focusEditor)
-                editor?.takeIf { startOffset != endOffset }?.selectionModel?.setSelection(startOffset, endOffset)
-                future.complete(ShowDocumentResult(editor != null))
-                return@runInEdt
-              }
-            }
-          }
-
-          val editor = FileEditorManager.getInstance(project).openTextEditor(OpenFileDescriptor(project, file), focusEditor)
-          future.complete(ShowDocumentResult(editor != null))
-        }
-      }
-      finally {
-        if (!future.isDone) {
-          future.complete(ShowDocumentResult(false))
+    if (selection != null) {
+      val document = FileDocumentManager.getInstance().getDocument(file)
+      if (document != null) {
+        val startOffset = getOffsetInDocument(document, selection.start)
+        val endOffset = getOffsetInDocument(document, selection.end)
+        if (startOffset != null && endOffset != null) {
+          val editor =
+            FileEditorManager.getInstance(project).openTextEditor(OpenFileDescriptor(project, file, startOffset), focusEditor)
+          editor?.takeIf { startOffset != endOffset }?.selectionModel?.setSelection(startOffset, endOffset)
+          return editor != null
         }
       }
     }
 
-    return future
+    return FileEditorManager.getInstance(project).openTextEditor(OpenFileDescriptor(project, file), focusEditor) != null
   }
 
   override fun workspaceFolders(): CompletableFuture<List<WorkspaceFolder>> {
@@ -339,6 +342,12 @@ internal class LspServerNotificationsHandlerImpl(private val lspClient: LspClien
     progressJobs.clear()
   }
 
+  /** Drops the responses to the unanswered `window/showMessageRequest` requests. The server is gone and cannot get them. */
+  internal fun releasePendingMessageRequests() {
+    pendingMessageRequests.forEach { it.set(null) }
+    pendingMessageRequests.clear()
+  }
+
   override fun refreshSemanticTokens(): CompletableFuture<Void> {
     if (!project.isDisposed) {
       lspClient.refreshSemanticTokens()
@@ -429,6 +438,16 @@ internal class LspServerNotificationsHandlerImpl(private val lspClient: LspClien
     }
 
     val presentableMessage: @NlsSafe String = "${lspClient.descriptor.presentableName}: $cleanedMessage"
+    // The actions use only local values. A reference to this handler would keep the old client.
+    val pendingResult = AtomicReference<CompletableFuture<MessageActionItem>?>(result)
+    val pendingRequests = pendingMessageRequests
+    if (!actionItems.isNullOrEmpty()) {
+      pendingRequests.add(pendingResult)
+      // releasePendingMessageRequests() could have run before the add and missed this request
+      if (lspClient.state == LspServerState.ShutdownNormally || lspClient.state == LspServerState.ShutdownUnexpectedly) {
+        releasePendingMessageRequests()
+      }
+    }
     NotificationGroupManager.getInstance()
       .getNotificationGroup(notificationGroup)
       .createNotification(presentableMessage, type)
@@ -439,9 +458,13 @@ internal class LspServerNotificationsHandlerImpl(private val lspClient: LspClien
           notification.addAction(object : AnAction(actionLabel) {
             override fun actionPerformed(e: AnActionEvent) {
               notification.expire()
-              result.complete(actionItem)
+              pendingRequests.remove(pendingResult)
+              pendingResult.getAndSet(null)?.complete(actionItem)
             }
           })
+        }
+        if (lspClient.descriptor.offerServerLogInNotifications && (type == NotificationType.ERROR || type == NotificationType.WARNING)) {
+          notification.addAction(ShowLspServerLogAction(lspClient))
         }
       }
       .notify(project)

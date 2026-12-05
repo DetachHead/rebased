@@ -243,17 +243,17 @@ jvm_import(
 )
 
 copy_file(
-    name = "com.jetbrains.fus.reporting/fus-api-2.0.248.jar_copy",
-    src = "@com_jetbrains_fus_reporting-fus-api-2_0_248_http//file",
-    out = "com.jetbrains.fus.reporting/fus-api-2.0.248.jar",
+    name = "com.jetbrains.fus.reporting/fus-api-2.0.251.jar_copy",
+    src = "@com_jetbrains_fus_reporting-fus-api-2_0_251_http//file",
+    out = "com.jetbrains.fus.reporting/fus-api-2.0.251.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "com-jetbrains-fus-reporting-fus-api",
-    jar = "@com_jetbrains_fus_reporting-fus-api-2_0_248_http//file",
-    source_jar = "@com_jetbrains_fus_reporting-fus-api-2_0_248-sources_http//file",
+    jar = "@com_jetbrains_fus_reporting-fus-api-2_0_251_http//file",
+    source_jar = "@com_jetbrains_fus_reporting-fus-api-2_0_251-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -847,9 +847,9 @@ jvm_import(
 )
 
 copy_file(
-    name = "org.jetbrains.diogen/diogen-analysis-1.0.0.jar_copy",
-    src = "@org_jetbrains_diogen-diogen-analysis-1_0_0_http//file",
-    out = "org.jetbrains.diogen/diogen-analysis-1.0.0.jar",
+    name = "org.jetbrains.diogen/diogen-analysis-1.4.0.jar_copy",
+    src = "@org_jetbrains_diogen-diogen-analysis-1_4_0_http//file",
+    out = "org.jetbrains.diogen/diogen-analysis-1.4.0.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
@@ -867,15 +867,15 @@ java_library(
     visibility = ["//visibility:public"],
     exports = [
         # do not sort,
-        ":org_jetbrains_diogen-diogen-analysis-1_0_0_http_import",
+        ":org_jetbrains_diogen-diogen-analysis-1_4_0_http_import",
         ":com_hankcs-aho-corasick-double-array-trie-1_2_3_http_import",
     ],
 )
 
 jvm_import(
-    name = "org_jetbrains_diogen-diogen-analysis-1_0_0_http_import",
-    jar = "@org_jetbrains_diogen-diogen-analysis-1_0_0_http//file",
-    source_jar = "@org_jetbrains_diogen-diogen-analysis-1_0_0-sources_http//file",
+    name = "org_jetbrains_diogen-diogen-analysis-1_4_0_http_import",
+    jar = "@org_jetbrains_diogen-diogen-analysis-1_4_0_http//file",
+    source_jar = "@org_jetbrains_diogen-diogen-analysis-1_4_0-sources_http//file",
 )
 
 jvm_import(
@@ -2665,17 +2665,17 @@ jvm_import(
 )
 
 copy_file(
-    name = "ai.grazie.gec/gec-util-0.9.8.jar_copy",
-    src = "@ai_grazie_gec-gec-util-0_9_8_http//file",
-    out = "ai.grazie.gec/gec-util-0.9.8.jar",
+    name = "ai.grazie.gec/gec-util-0.9.9.jar_copy",
+    src = "@ai_grazie_gec-gec-util-0_9_9_http//file",
+    out = "ai.grazie.gec/gec-util-0.9.9.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "grazie-core-ai-grazie-gec-util",
-    jar = "@ai_grazie_gec-gec-util-0_9_8_http//file",
-    source_jar = "@ai_grazie_gec-gec-util-0_9_8-sources_http//file",
+    jar = "@ai_grazie_gec-gec-util-0_9_9_http//file",
+    source_jar = "@ai_grazie_gec-gec-util-0_9_9-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -2695,17 +2695,17 @@ jvm_import(
 )
 
 copy_file(
-    name = "ai.grazie.nlp/nlp-common-jvm-0.9.8.jar_copy",
-    src = "@ai_grazie_nlp-nlp-common-jvm-0_9_8_http//file",
-    out = "ai.grazie.nlp/nlp-common-jvm-0.9.8.jar",
+    name = "ai.grazie.nlp/nlp-common-jvm-0.9.9.jar_copy",
+    src = "@ai_grazie_nlp-nlp-common-jvm-0_9_9_http//file",
+    out = "ai.grazie.nlp/nlp-common-jvm-0.9.9.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "grazie-core-ai-grazie-nlp-common-jvm",
-    jar = "@ai_grazie_nlp-nlp-common-jvm-0_9_8_http//file",
-    source_jar = "@ai_grazie_nlp-nlp-common-jvm-0_9_8-sources_http//file",
+    jar = "@ai_grazie_nlp-nlp-common-jvm-0_9_9_http//file",
+    source_jar = "@ai_grazie_nlp-nlp-common-jvm-0_9_9-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -3024,44 +3024,44 @@ jvm_import(
 )
 
 copy_file(
-    name = "ai.grazie.spell/hunspell-de-0.9.8.jar_copy",
-    src = "@ai_grazie_spell-hunspell-de-0_9_8_http//file",
-    out = "ai.grazie.spell/hunspell-de-0.9.8.jar",
+    name = "ai.grazie.spell/hunspell-de-0.9.9.jar_copy",
+    src = "@ai_grazie_spell-hunspell-de-0_9_9_http//file",
+    out = "ai.grazie.spell/hunspell-de-0.9.9.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "grazie-tests-ai-grazie-spell-hunspell-de",
-    jar = "@ai_grazie_spell-hunspell-de-0_9_8_http//file",
+    jar = "@ai_grazie_spell-hunspell-de-0_9_9_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "ai.grazie.spell/hunspell-ru-0.9.8.jar_copy",
-    src = "@ai_grazie_spell-hunspell-ru-0_9_8_http//file",
-    out = "ai.grazie.spell/hunspell-ru-0.9.8.jar",
+    name = "ai.grazie.spell/hunspell-ru-0.9.9.jar_copy",
+    src = "@ai_grazie_spell-hunspell-ru-0_9_9_http//file",
+    out = "ai.grazie.spell/hunspell-ru-0.9.9.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "grazie-tests-ai-grazie-spell-hunspell-ru",
-    jar = "@ai_grazie_spell-hunspell-ru-0_9_8_http//file",
+    jar = "@ai_grazie_spell-hunspell-ru-0_9_9_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "ai.grazie.spell/hunspell-uk-0.9.8.jar_copy",
-    src = "@ai_grazie_spell-hunspell-uk-0_9_8_http//file",
-    out = "ai.grazie.spell/hunspell-uk-0.9.8.jar",
+    name = "ai.grazie.spell/hunspell-uk-0.9.9.jar_copy",
+    src = "@ai_grazie_spell-hunspell-uk-0_9_9_http//file",
+    out = "ai.grazie.spell/hunspell-uk-0.9.9.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "grazie-tests-ai-grazie-spell-hunspell-uk",
-    jar = "@ai_grazie_spell-hunspell-uk-0_9_8_http//file",
+    jar = "@ai_grazie_spell-hunspell-uk-0_9_9_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -3878,17 +3878,17 @@ jvm_import(
 )
 
 copy_file(
-    name = "com.jetbrains.fus.reporting/fus-api-jvm-2.0.248.jar_copy",
-    src = "@com_jetbrains_fus_reporting-fus-api-jvm-2_0_248_http//file",
-    out = "com.jetbrains.fus.reporting/fus-api-jvm-2.0.248.jar",
+    name = "com.jetbrains.fus.reporting/fus-api-jvm-2.0.251.jar_copy",
+    src = "@com_jetbrains_fus_reporting-fus-api-jvm-2_0_251_http//file",
+    out = "com.jetbrains.fus.reporting/fus-api-jvm-2.0.251.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "jetbrains-fus-reporting-api-jvm",
-    jar = "@com_jetbrains_fus_reporting-fus-api-jvm-2_0_248_http//file",
-    source_jar = "@com_jetbrains_fus_reporting-fus-api-jvm-2_0_248-sources_http//file",
+    jar = "@com_jetbrains_fus_reporting-fus-api-jvm-2_0_251_http//file",
+    source_jar = "@com_jetbrains_fus_reporting-fus-api-jvm-2_0_251-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -4586,17 +4586,17 @@ jvm_import(
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/incremental-compilation-impl-tests-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-incremental-compilation-impl-tests-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/incremental-compilation-impl-tests-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/incremental-compilation-impl-tests-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-incremental-compilation-impl-tests-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/incremental-compilation-impl-tests-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "kotlinc-incremental-compilation-impl-tests",
-    jar = "@org_jetbrains_kotlin-incremental-compilation-impl-tests-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-incremental-compilation-impl-tests-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-incremental-compilation-impl-tests-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-incremental-compilation-impl-tests-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -4608,17 +4608,17 @@ java_library(
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-build-common-tests-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-build-common-tests-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-build-common-tests-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-build-common-tests-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-build-common-tests-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-build-common-tests-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "kotlinc-kotlin-build-common-tests",
-    jar = "@org_jetbrains_kotlin-kotlin-build-common-tests-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-build-common-tests-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-build-common-tests-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-build-common-tests-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -4630,17 +4630,17 @@ java_library(
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-build-tools-api-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-build-tools-api-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-build-tools-api-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-build-tools-api-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-build-tools-api-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-build-tools-api-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "kotlinc-kotlin-build-tools-api",
-    jar = "@org_jetbrains_kotlin-kotlin-build-tools-api-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-build-tools-api-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-build-tools-api-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-build-tools-api-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -4652,17 +4652,17 @@ java_library(
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-build-tools-cri-impl-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-build-tools-cri-impl-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-build-tools-cri-impl-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-build-tools-cri-impl-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-build-tools-cri-impl-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-build-tools-cri-impl-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "kotlinc-kotlin-build-tools-cri-impl",
-    jar = "@org_jetbrains_kotlin-kotlin-build-tools-cri-impl-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-build-tools-cri-impl-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-build-tools-cri-impl-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-build-tools-cri-impl-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -4674,17 +4674,17 @@ java_library(
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-build-tools-impl-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-build-tools-impl-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-build-tools-impl-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-build-tools-impl-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-build-tools-impl-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-build-tools-impl-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "kotlinc-kotlin-build-tools-impl",
-    jar = "@org_jetbrains_kotlin-kotlin-build-tools-impl-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-build-tools-impl-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-build-tools-impl-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-build-tools-impl-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -4696,17 +4696,17 @@ java_library(
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-compiler-cli-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-compiler-cli-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-compiler-cli-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-compiler-cli-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-compiler-cli-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-compiler-cli-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "kotlinc-kotlin-compiler-cli",
-    jar = "@org_jetbrains_kotlin-kotlin-compiler-cli-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-compiler-cli-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-compiler-cli-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-compiler-cli-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -4718,17 +4718,17 @@ java_library(
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-compiler-tests-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-compiler-tests-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-compiler-tests-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-compiler-tests-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-compiler-tests-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-compiler-tests-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "kotlinc-kotlin-compiler-tests",
-    jar = "@org_jetbrains_kotlin-kotlin-compiler-tests-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-compiler-tests-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-compiler-tests-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-compiler-tests-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -4762,17 +4762,17 @@ java_library(
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-gradle-statistics-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-gradle-statistics-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-gradle-statistics-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-gradle-statistics-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-gradle-statistics-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-gradle-statistics-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "kotlinc-kotlin-gradle-statistics",
-    jar = "@org_jetbrains_kotlin-kotlin-gradle-statistics-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-gradle-statistics-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-gradle-statistics-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-gradle-statistics-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -4806,17 +4806,17 @@ java_library(
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-jps-plugin-classpath-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-jps-plugin-classpath-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-jps-plugin-classpath-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-jps-plugin-classpath-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-jps-plugin-classpath-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-jps-plugin-classpath-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "kotlinc-kotlin-jps-plugin-classpath-bootstrap-for-tests",
-    jar = "@org_jetbrains_kotlin-kotlin-jps-plugin-classpath-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-jps-plugin-classpath-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-jps-plugin-classpath-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-jps-plugin-classpath-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -4850,17 +4850,17 @@ java_library(
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-objcexport-header-generator-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-objcexport-header-generator-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-objcexport-header-generator-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-objcexport-header-generator-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-objcexport-header-generator-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-objcexport-header-generator-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "kotlinc-kotlin-objcexport-header-generator",
-    jar = "@org_jetbrains_kotlin-kotlin-objcexport-header-generator-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-objcexport-header-generator-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-objcexport-header-generator-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-objcexport-header-generator-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -4872,17 +4872,17 @@ java_library(
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-swift-export-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-swift-export-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-swift-export-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-swift-export-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-swift-export-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-swift-export-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "kotlinc-kotlin-swift-export",
-    jar = "@org_jetbrains_kotlin-kotlin-swift-export-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-swift-export-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-swift-export-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-swift-export-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -4970,17 +4970,17 @@ jvm_import(
 )
 
 copy_file(
-    name = "ai.grazie/grazie-rules-llm-0.4.31.jar_copy",
-    src = "@ai_grazie-grazie-rules-llm-0_4_31_http//file",
-    out = "ai.grazie/grazie-rules-llm-0.4.31.jar",
+    name = "ai.grazie/grazie-rules-llm-0.4.84.jar_copy",
+    src = "@ai_grazie-grazie-rules-llm-0_4_84_http//file",
+    out = "ai.grazie/grazie-rules-llm-0.4.84.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-ai-grazie-semantic-engine-ai-grazie-semantic-engine",
-    jar = "@ai_grazie-grazie-rules-llm-0_4_31_http//file",
-    source_jar = "@ai_grazie-grazie-rules-llm-0_4_31-sources_http//file",
+    jar = "@ai_grazie-grazie-rules-llm-0_4_84_http//file",
+    source_jar = "@ai_grazie-grazie-rules-llm-0_4_84-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -5029,17 +5029,17 @@ jvm_import(
 )
 
 copy_file(
-    name = "ai.grazie.nlp/nlp-detect-jvm-0.9.8.jar_copy",
-    src = "@ai_grazie_nlp-nlp-detect-jvm-0_9_8_http//file",
-    out = "ai.grazie.nlp/nlp-detect-jvm-0.9.8.jar",
+    name = "ai.grazie.nlp/nlp-detect-jvm-0.9.9.jar_copy",
+    src = "@ai_grazie_nlp-nlp-detect-jvm-0_9_9_http//file",
+    out = "ai.grazie.nlp/nlp-detect-jvm-0.9.9.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-ai-grazie-spell-gec-engine-local-ai-grazie-nlp-detect",
-    jar = "@ai_grazie_nlp-nlp-detect-jvm-0_9_8_http//file",
-    source_jar = "@ai_grazie_nlp-nlp-detect-jvm-0_9_8-sources_http//file",
+    jar = "@ai_grazie_nlp-nlp-detect-jvm-0_9_9_http//file",
+    source_jar = "@ai_grazie_nlp-nlp-detect-jvm-0_9_9-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -5089,25 +5089,25 @@ jvm_import(
 )
 
 copy_file(
-    name = "ai.grazie.spell/gec-spell-engine-local-0.9.8.jar_copy",
-    src = "@ai_grazie_spell-gec-spell-engine-local-0_9_8_http//file",
-    out = "ai.grazie.spell/gec-spell-engine-local-0.9.8.jar",
+    name = "ai.grazie.spell/gec-spell-engine-local-0.9.9.jar_copy",
+    src = "@ai_grazie_spell-gec-spell-engine-local-0_9_9_http//file",
+    out = "ai.grazie.spell/gec-spell-engine-local-0.9.9.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "ai.grazie.nlp/nlp-patterns-jvm-0.9.8.jar_copy",
-    src = "@ai_grazie_nlp-nlp-patterns-jvm-0_9_8_http//file",
-    out = "ai.grazie.nlp/nlp-patterns-jvm-0.9.8.jar",
+    name = "ai.grazie.nlp/nlp-patterns-jvm-0.9.9.jar_copy",
+    src = "@ai_grazie_nlp-nlp-patterns-jvm-0_9_9_http//file",
+    out = "ai.grazie.nlp/nlp-patterns-jvm-0.9.9.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "ai.grazie.nlp/nlp-tokenizer-jvm-0.9.8.jar_copy",
-    src = "@ai_grazie_nlp-nlp-tokenizer-jvm-0_9_8_http//file",
-    out = "ai.grazie.nlp/nlp-tokenizer-jvm-0.9.8.jar",
+    name = "ai.grazie.nlp/nlp-tokenizer-jvm-0.9.9.jar_copy",
+    src = "@ai_grazie_nlp-nlp-tokenizer-jvm-0_9_9_http//file",
+    out = "ai.grazie.nlp/nlp-tokenizer-jvm-0.9.9.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
@@ -5117,55 +5117,55 @@ java_library(
     visibility = ["//visibility:public"],
     exports = [
         # do not sort,
-        ":ai_grazie_spell-gec-spell-engine-local-0_9_8_http_import",
-        ":ai_grazie_nlp-nlp-common-jvm-0_9_8_http_import",
-        ":ai_grazie_nlp-nlp-patterns-jvm-0_9_8_http_import",
-        ":ai_grazie_nlp-nlp-tokenizer-jvm-0_9_8_http_import",
-        ":ai_grazie_nlp-nlp-detect-jvm-0_9_8_http_import",
+        ":ai_grazie_spell-gec-spell-engine-local-0_9_9_http_import",
+        ":ai_grazie_nlp-nlp-common-jvm-0_9_9_http_import",
+        ":ai_grazie_nlp-nlp-patterns-jvm-0_9_9_http_import",
+        ":ai_grazie_nlp-nlp-tokenizer-jvm-0_9_9_http_import",
+        ":ai_grazie_nlp-nlp-detect-jvm-0_9_9_http_import",
     ],
 )
 
 jvm_import(
-    name = "ai_grazie_spell-gec-spell-engine-local-0_9_8_http_import",
-    jar = "@ai_grazie_spell-gec-spell-engine-local-0_9_8_http//file",
-    source_jar = "@ai_grazie_spell-gec-spell-engine-local-0_9_8-sources_http//file",
+    name = "ai_grazie_spell-gec-spell-engine-local-0_9_9_http_import",
+    jar = "@ai_grazie_spell-gec-spell-engine-local-0_9_9_http//file",
+    source_jar = "@ai_grazie_spell-gec-spell-engine-local-0_9_9-sources_http//file",
 )
 
 jvm_import(
-    name = "ai_grazie_nlp-nlp-common-jvm-0_9_8_http_import",
-    jar = "@ai_grazie_nlp-nlp-common-jvm-0_9_8_http//file",
-    source_jar = "@ai_grazie_nlp-nlp-common-jvm-0_9_8-sources_http//file",
+    name = "ai_grazie_nlp-nlp-common-jvm-0_9_9_http_import",
+    jar = "@ai_grazie_nlp-nlp-common-jvm-0_9_9_http//file",
+    source_jar = "@ai_grazie_nlp-nlp-common-jvm-0_9_9-sources_http//file",
 )
 
 jvm_import(
-    name = "ai_grazie_nlp-nlp-patterns-jvm-0_9_8_http_import",
-    jar = "@ai_grazie_nlp-nlp-patterns-jvm-0_9_8_http//file",
-    source_jar = "@ai_grazie_nlp-nlp-patterns-jvm-0_9_8-sources_http//file",
+    name = "ai_grazie_nlp-nlp-patterns-jvm-0_9_9_http_import",
+    jar = "@ai_grazie_nlp-nlp-patterns-jvm-0_9_9_http//file",
+    source_jar = "@ai_grazie_nlp-nlp-patterns-jvm-0_9_9-sources_http//file",
 )
 
 jvm_import(
-    name = "ai_grazie_nlp-nlp-tokenizer-jvm-0_9_8_http_import",
-    jar = "@ai_grazie_nlp-nlp-tokenizer-jvm-0_9_8_http//file",
-    source_jar = "@ai_grazie_nlp-nlp-tokenizer-jvm-0_9_8-sources_http//file",
+    name = "ai_grazie_nlp-nlp-tokenizer-jvm-0_9_9_http_import",
+    jar = "@ai_grazie_nlp-nlp-tokenizer-jvm-0_9_9_http//file",
+    source_jar = "@ai_grazie_nlp-nlp-tokenizer-jvm-0_9_9-sources_http//file",
 )
 
 jvm_import(
-    name = "ai_grazie_nlp-nlp-detect-jvm-0_9_8_http_import",
-    jar = "@ai_grazie_nlp-nlp-detect-jvm-0_9_8_http//file",
-    source_jar = "@ai_grazie_nlp-nlp-detect-jvm-0_9_8-sources_http//file",
+    name = "ai_grazie_nlp-nlp-detect-jvm-0_9_9_http_import",
+    jar = "@ai_grazie_nlp-nlp-detect-jvm-0_9_9_http//file",
+    source_jar = "@ai_grazie_nlp-nlp-detect-jvm-0_9_9-sources_http//file",
 )
 
 copy_file(
-    name = "ai.grazie.spell/hunspell-en-0.9.8.jar_copy",
-    src = "@ai_grazie_spell-hunspell-en-0_9_8_http//file",
-    out = "ai.grazie.spell/hunspell-en-0.9.8.jar",
+    name = "ai.grazie.spell/hunspell-en-0.9.9.jar_copy",
+    src = "@ai_grazie_spell-hunspell-en-0_9_9_http//file",
+    out = "ai.grazie.spell/hunspell-en-0.9.9.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-ai-grazie-spell-gec-engine-local-ai-grazie-spell-hunspell-en",
-    jar = "@ai_grazie_spell-hunspell-en-0_9_8_http//file",
+    jar = "@ai_grazie_spell-hunspell-en-0_9_9_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -6422,65 +6422,73 @@ jvm_import(
 )
 
 copy_file(
-    name = "org.jetbrains.compose.foundation/foundation-desktop-1.12.1.jar_copy",
-    src = "@org_jetbrains_compose_foundation-foundation-desktop-1_12_1_http//file",
-    out = "org.jetbrains.compose.foundation/foundation-desktop-1.12.1.jar",
+    name = "org.jetbrains.compose.foundation/foundation-desktop-1.13.0-beta01.jar_copy",
+    src = "@org_jetbrains_compose_foundation-foundation-desktop-1_13_0-beta01_http//file",
+    out = "org.jetbrains.compose.foundation/foundation-desktop-1.13.0-beta01.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.compose.animation/animation-desktop-1.12.1.jar_copy",
-    src = "@org_jetbrains_compose_animation-animation-desktop-1_12_1_http//file",
-    out = "org.jetbrains.compose.animation/animation-desktop-1.12.1.jar",
+    name = "androidx.graphics/graphics-shapes-desktop-1.1.0.jar_copy",
+    src = "@androidx_graphics-graphics-shapes-desktop-1_1_0_http//file",
+    out = "androidx.graphics/graphics-shapes-desktop-1.1.0.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.compose.animation/animation-core-desktop-1.12.1.jar_copy",
-    src = "@org_jetbrains_compose_animation-animation-core-desktop-1_12_1_http//file",
-    out = "org.jetbrains.compose.animation/animation-core-desktop-1.12.1.jar",
+    name = "org.jetbrains.compose.animation/animation-desktop-1.13.0-beta01.jar_copy",
+    src = "@org_jetbrains_compose_animation-animation-desktop-1_13_0-beta01_http//file",
+    out = "org.jetbrains.compose.animation/animation-desktop-1.13.0-beta01.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.compose.ui/ui-geometry-desktop-1.12.1.jar_copy",
-    src = "@org_jetbrains_compose_ui-ui-geometry-desktop-1_12_1_http//file",
-    out = "org.jetbrains.compose.ui/ui-geometry-desktop-1.12.1.jar",
+    name = "org.jetbrains.compose.animation/animation-core-desktop-1.13.0-beta01.jar_copy",
+    src = "@org_jetbrains_compose_animation-animation-core-desktop-1_13_0-beta01_http//file",
+    out = "org.jetbrains.compose.animation/animation-core-desktop-1.13.0-beta01.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.compose.ui/ui-graphics-desktop-1.12.1.jar_copy",
-    src = "@org_jetbrains_compose_ui-ui-graphics-desktop-1_12_1_http//file",
-    out = "org.jetbrains.compose.ui/ui-graphics-desktop-1.12.1.jar",
+    name = "org.jetbrains.compose.ui/ui-geometry-desktop-1.13.0-beta01.jar_copy",
+    src = "@org_jetbrains_compose_ui-ui-geometry-desktop-1_13_0-beta01_http//file",
+    out = "org.jetbrains.compose.ui/ui-geometry-desktop-1.13.0-beta01.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.compose.foundation/foundation-layout-desktop-1.12.1.jar_copy",
-    src = "@org_jetbrains_compose_foundation-foundation-layout-desktop-1_12_1_http//file",
-    out = "org.jetbrains.compose.foundation/foundation-layout-desktop-1.12.1.jar",
+    name = "org.jetbrains.compose.ui/ui-graphics-desktop-1.13.0-beta01.jar_copy",
+    src = "@org_jetbrains_compose_ui-ui-graphics-desktop-1_13_0-beta01_http//file",
+    out = "org.jetbrains.compose.ui/ui-graphics-desktop-1.13.0-beta01.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.compose.ui/ui-unit-desktop-1.12.1.jar_copy",
-    src = "@org_jetbrains_compose_ui-ui-unit-desktop-1_12_1_http//file",
-    out = "org.jetbrains.compose.ui/ui-unit-desktop-1.12.1.jar",
+    name = "org.jetbrains.compose.foundation/foundation-layout-desktop-1.13.0-beta01.jar_copy",
+    src = "@org_jetbrains_compose_foundation-foundation-layout-desktop-1_13_0-beta01_http//file",
+    out = "org.jetbrains.compose.foundation/foundation-layout-desktop-1.13.0-beta01.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.compose.ui/ui-desktop-1.12.1.jar_copy",
-    src = "@org_jetbrains_compose_ui-ui-desktop-1_12_1_http//file",
-    out = "org.jetbrains.compose.ui/ui-desktop-1.12.1.jar",
+    name = "org.jetbrains.compose.ui/ui-unit-desktop-1.13.0-beta01.jar_copy",
+    src = "@org_jetbrains_compose_ui-ui-unit-desktop-1_13_0-beta01_http//file",
+    out = "org.jetbrains.compose.ui/ui-unit-desktop-1.13.0-beta01.jar",
+    allow_symlink = True,
+    visibility = ["//visibility:public"],
+)
+
+copy_file(
+    name = "org.jetbrains.compose.ui/ui-desktop-1.13.0-beta01.jar_copy",
+    src = "@org_jetbrains_compose_ui-ui-desktop-1_13_0-beta01_http//file",
+    out = "org.jetbrains.compose.ui/ui-desktop-1.13.0-beta01.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
@@ -6518,17 +6526,25 @@ copy_file(
 )
 
 copy_file(
-    name = "org.jetbrains.compose.ui/ui-text-desktop-1.12.1.jar_copy",
-    src = "@org_jetbrains_compose_ui-ui-text-desktop-1_12_1_http//file",
-    out = "org.jetbrains.compose.ui/ui-text-desktop-1.12.1.jar",
+    name = "org.jetbrains.compose.ui/ui-skiko-desktop-1.13.0-beta01.jar_copy",
+    src = "@org_jetbrains_compose_ui-ui-skiko-desktop-1_13_0-beta01_http//file",
+    out = "org.jetbrains.compose.ui/ui-skiko-desktop-1.13.0-beta01.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.compose.ui/ui-util-desktop-1.12.1.jar_copy",
-    src = "@org_jetbrains_compose_ui-ui-util-desktop-1_12_1_http//file",
-    out = "org.jetbrains.compose.ui/ui-util-desktop-1.12.1.jar",
+    name = "org.jetbrains.compose.ui/ui-text-desktop-1.13.0-beta01.jar_copy",
+    src = "@org_jetbrains_compose_ui-ui-text-desktop-1_13_0-beta01_http//file",
+    out = "org.jetbrains.compose.ui/ui-text-desktop-1.13.0-beta01.jar",
+    allow_symlink = True,
+    visibility = ["//visibility:public"],
+)
+
+copy_file(
+    name = "org.jetbrains.compose.ui/ui-util-desktop-1.13.0-beta01.jar_copy",
+    src = "@org_jetbrains_compose_ui-ui-util-desktop-1_13_0-beta01_http//file",
+    out = "org.jetbrains.compose.ui/ui-util-desktop-1.13.0-beta01.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
@@ -6546,70 +6562,78 @@ java_library(
     visibility = ["//visibility:public"],
     exports = [
         # do not sort,
-        ":org_jetbrains_compose_foundation-foundation-desktop-1_12_1_http_import",
-        ":org_jetbrains_compose_animation-animation-desktop-1_12_1_http_import",
-        ":org_jetbrains_compose_animation-animation-core-desktop-1_12_1_http_import",
-        ":org_jetbrains_compose_ui-ui-geometry-desktop-1_12_1_http_import",
-        ":org_jetbrains_compose_ui-ui-graphics-desktop-1_12_1_http_import",
-        ":org_jetbrains_compose_foundation-foundation-layout-desktop-1_12_1_http_import",
-        ":org_jetbrains_compose_ui-ui-unit-desktop-1_12_1_http_import",
-        ":org_jetbrains_compose_ui-ui-desktop-1_12_1_http_import",
+        ":org_jetbrains_compose_foundation-foundation-desktop-1_13_0-beta01_http_import",
+        ":androidx_graphics-graphics-shapes-desktop-1_1_0_http_import",
+        ":org_jetbrains_compose_animation-animation-desktop-1_13_0-beta01_http_import",
+        ":org_jetbrains_compose_animation-animation-core-desktop-1_13_0-beta01_http_import",
+        ":org_jetbrains_compose_ui-ui-geometry-desktop-1_13_0-beta01_http_import",
+        ":org_jetbrains_compose_ui-ui-graphics-desktop-1_13_0-beta01_http_import",
+        ":org_jetbrains_compose_foundation-foundation-layout-desktop-1_13_0-beta01_http_import",
+        ":org_jetbrains_compose_ui-ui-unit-desktop-1_13_0-beta01_http_import",
+        ":org_jetbrains_compose_ui-ui-desktop-1_13_0-beta01_http_import",
         ":androidx_lifecycle-lifecycle-viewmodel-compose-desktop-2_11_0_http_import",
         ":androidx_lifecycle-lifecycle-viewmodel-desktop-2_11_0_http_import",
         ":androidx_lifecycle-lifecycle-runtime-compose-desktop-2_11_0_http_import",
         ":androidx_lifecycle-lifecycle-viewmodel-savedstate-desktop-2_11_0_http_import",
-        ":org_jetbrains_compose_ui-ui-text-desktop-1_12_1_http_import",
-        ":org_jetbrains_compose_ui-ui-util-desktop-1_12_1_http_import",
+        ":org_jetbrains_compose_ui-ui-skiko-desktop-1_13_0-beta01_http_import",
+        ":org_jetbrains_compose_ui-ui-text-desktop-1_13_0-beta01_http_import",
+        ":org_jetbrains_compose_ui-ui-util-desktop-1_13_0-beta01_http_import",
         ":org_jetbrains_kotlinx-atomicfu-jvm-0_28_0_http_import",
     ],
 )
 
 jvm_import(
-    name = "org_jetbrains_compose_foundation-foundation-desktop-1_12_1_http_import",
-    jar = "@org_jetbrains_compose_foundation-foundation-desktop-1_12_1_http//file",
-    source_jar = "@org_jetbrains_compose_foundation-foundation-desktop-1_12_1-sources_http//file",
+    name = "org_jetbrains_compose_foundation-foundation-desktop-1_13_0-beta01_http_import",
+    jar = "@org_jetbrains_compose_foundation-foundation-desktop-1_13_0-beta01_http//file",
+    source_jar = "@org_jetbrains_compose_foundation-foundation-desktop-1_13_0-beta01-sources_http//file",
 )
 
 jvm_import(
-    name = "org_jetbrains_compose_animation-animation-desktop-1_12_1_http_import",
-    jar = "@org_jetbrains_compose_animation-animation-desktop-1_12_1_http//file",
-    source_jar = "@org_jetbrains_compose_animation-animation-desktop-1_12_1-sources_http//file",
+    name = "androidx_graphics-graphics-shapes-desktop-1_1_0_http_import",
+    jar = "@androidx_graphics-graphics-shapes-desktop-1_1_0_http//file",
+    source_jar = "@androidx_graphics-graphics-shapes-desktop-1_1_0-sources_http//file",
 )
 
 jvm_import(
-    name = "org_jetbrains_compose_animation-animation-core-desktop-1_12_1_http_import",
-    jar = "@org_jetbrains_compose_animation-animation-core-desktop-1_12_1_http//file",
-    source_jar = "@org_jetbrains_compose_animation-animation-core-desktop-1_12_1-sources_http//file",
+    name = "org_jetbrains_compose_animation-animation-desktop-1_13_0-beta01_http_import",
+    jar = "@org_jetbrains_compose_animation-animation-desktop-1_13_0-beta01_http//file",
+    source_jar = "@org_jetbrains_compose_animation-animation-desktop-1_13_0-beta01-sources_http//file",
 )
 
 jvm_import(
-    name = "org_jetbrains_compose_ui-ui-geometry-desktop-1_12_1_http_import",
-    jar = "@org_jetbrains_compose_ui-ui-geometry-desktop-1_12_1_http//file",
-    source_jar = "@org_jetbrains_compose_ui-ui-geometry-desktop-1_12_1-sources_http//file",
+    name = "org_jetbrains_compose_animation-animation-core-desktop-1_13_0-beta01_http_import",
+    jar = "@org_jetbrains_compose_animation-animation-core-desktop-1_13_0-beta01_http//file",
+    source_jar = "@org_jetbrains_compose_animation-animation-core-desktop-1_13_0-beta01-sources_http//file",
 )
 
 jvm_import(
-    name = "org_jetbrains_compose_ui-ui-graphics-desktop-1_12_1_http_import",
-    jar = "@org_jetbrains_compose_ui-ui-graphics-desktop-1_12_1_http//file",
-    source_jar = "@org_jetbrains_compose_ui-ui-graphics-desktop-1_12_1-sources_http//file",
+    name = "org_jetbrains_compose_ui-ui-geometry-desktop-1_13_0-beta01_http_import",
+    jar = "@org_jetbrains_compose_ui-ui-geometry-desktop-1_13_0-beta01_http//file",
+    source_jar = "@org_jetbrains_compose_ui-ui-geometry-desktop-1_13_0-beta01-sources_http//file",
 )
 
 jvm_import(
-    name = "org_jetbrains_compose_foundation-foundation-layout-desktop-1_12_1_http_import",
-    jar = "@org_jetbrains_compose_foundation-foundation-layout-desktop-1_12_1_http//file",
-    source_jar = "@org_jetbrains_compose_foundation-foundation-layout-desktop-1_12_1-sources_http//file",
+    name = "org_jetbrains_compose_ui-ui-graphics-desktop-1_13_0-beta01_http_import",
+    jar = "@org_jetbrains_compose_ui-ui-graphics-desktop-1_13_0-beta01_http//file",
+    source_jar = "@org_jetbrains_compose_ui-ui-graphics-desktop-1_13_0-beta01-sources_http//file",
 )
 
 jvm_import(
-    name = "org_jetbrains_compose_ui-ui-unit-desktop-1_12_1_http_import",
-    jar = "@org_jetbrains_compose_ui-ui-unit-desktop-1_12_1_http//file",
-    source_jar = "@org_jetbrains_compose_ui-ui-unit-desktop-1_12_1-sources_http//file",
+    name = "org_jetbrains_compose_foundation-foundation-layout-desktop-1_13_0-beta01_http_import",
+    jar = "@org_jetbrains_compose_foundation-foundation-layout-desktop-1_13_0-beta01_http//file",
+    source_jar = "@org_jetbrains_compose_foundation-foundation-layout-desktop-1_13_0-beta01-sources_http//file",
 )
 
 jvm_import(
-    name = "org_jetbrains_compose_ui-ui-desktop-1_12_1_http_import",
-    jar = "@org_jetbrains_compose_ui-ui-desktop-1_12_1_http//file",
-    source_jar = "@org_jetbrains_compose_ui-ui-desktop-1_12_1-sources_http//file",
+    name = "org_jetbrains_compose_ui-ui-unit-desktop-1_13_0-beta01_http_import",
+    jar = "@org_jetbrains_compose_ui-ui-unit-desktop-1_13_0-beta01_http//file",
+    source_jar = "@org_jetbrains_compose_ui-ui-unit-desktop-1_13_0-beta01-sources_http//file",
+)
+
+jvm_import(
+    name = "org_jetbrains_compose_ui-ui-desktop-1_13_0-beta01_http_import",
+    jar = "@org_jetbrains_compose_ui-ui-desktop-1_13_0-beta01_http//file",
+    source_jar = "@org_jetbrains_compose_ui-ui-desktop-1_13_0-beta01-sources_http//file",
 )
 
 jvm_import(
@@ -6637,15 +6661,21 @@ jvm_import(
 )
 
 jvm_import(
-    name = "org_jetbrains_compose_ui-ui-text-desktop-1_12_1_http_import",
-    jar = "@org_jetbrains_compose_ui-ui-text-desktop-1_12_1_http//file",
-    source_jar = "@org_jetbrains_compose_ui-ui-text-desktop-1_12_1-sources_http//file",
+    name = "org_jetbrains_compose_ui-ui-skiko-desktop-1_13_0-beta01_http_import",
+    jar = "@org_jetbrains_compose_ui-ui-skiko-desktop-1_13_0-beta01_http//file",
+    source_jar = "@org_jetbrains_compose_ui-ui-skiko-desktop-1_13_0-beta01-sources_http//file",
 )
 
 jvm_import(
-    name = "org_jetbrains_compose_ui-ui-util-desktop-1_12_1_http_import",
-    jar = "@org_jetbrains_compose_ui-ui-util-desktop-1_12_1_http//file",
-    source_jar = "@org_jetbrains_compose_ui-ui-util-desktop-1_12_1-sources_http//file",
+    name = "org_jetbrains_compose_ui-ui-text-desktop-1_13_0-beta01_http_import",
+    jar = "@org_jetbrains_compose_ui-ui-text-desktop-1_13_0-beta01_http//file",
+    source_jar = "@org_jetbrains_compose_ui-ui-text-desktop-1_13_0-beta01-sources_http//file",
+)
+
+jvm_import(
+    name = "org_jetbrains_compose_ui-ui-util-desktop-1_13_0-beta01_http_import",
+    jar = "@org_jetbrains_compose_ui-ui-util-desktop-1_13_0-beta01_http//file",
+    source_jar = "@org_jetbrains_compose_ui-ui-util-desktop-1_13_0-beta01-sources_http//file",
 )
 
 jvm_import(
@@ -6655,17 +6685,17 @@ jvm_import(
 )
 
 copy_file(
-    name = "org.jetbrains.compose.ui/ui-test-junit4-desktop-1.12.1.jar_copy",
-    src = "@org_jetbrains_compose_ui-ui-test-junit4-desktop-1_12_1_http//file",
-    out = "org.jetbrains.compose.ui/ui-test-junit4-desktop-1.12.1.jar",
+    name = "org.jetbrains.compose.ui/ui-test-junit4-desktop-1.13.0-beta01.jar_copy",
+    src = "@org_jetbrains_compose_ui-ui-test-junit4-desktop-1_13_0-beta01_http//file",
+    out = "org.jetbrains.compose.ui/ui-test-junit4-desktop-1.13.0-beta01.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.compose.ui/ui-test-desktop-1.12.1.jar_copy",
-    src = "@org_jetbrains_compose_ui-ui-test-desktop-1_12_1_http//file",
-    out = "org.jetbrains.compose.ui/ui-test-desktop-1.12.1.jar",
+    name = "org.jetbrains.compose.ui/ui-test-desktop-1.13.0-beta01.jar_copy",
+    src = "@org_jetbrains_compose_ui-ui-test-desktop-1_13_0-beta01_http//file",
+    out = "org.jetbrains.compose.ui/ui-test-desktop-1.13.0-beta01.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
@@ -6675,43 +6705,35 @@ java_library(
     visibility = ["//visibility:public"],
     exports = [
         # do not sort,
-        ":org_jetbrains_compose_ui-ui-test-junit4-desktop-1_12_1_http_import",
-        ":org_jetbrains_compose_ui-ui-test-desktop-1_12_1_http_import",
+        ":org_jetbrains_compose_ui-ui-test-junit4-desktop-1_13_0-beta01_http_import",
+        ":org_jetbrains_compose_ui-ui-test-desktop-1_13_0-beta01_http_import",
     ],
 )
 
 jvm_import(
-    name = "org_jetbrains_compose_ui-ui-test-junit4-desktop-1_12_1_http_import",
-    jar = "@org_jetbrains_compose_ui-ui-test-junit4-desktop-1_12_1_http//file",
-    source_jar = "@org_jetbrains_compose_ui-ui-test-junit4-desktop-1_12_1-sources_http//file",
+    name = "org_jetbrains_compose_ui-ui-test-junit4-desktop-1_13_0-beta01_http_import",
+    jar = "@org_jetbrains_compose_ui-ui-test-junit4-desktop-1_13_0-beta01_http//file",
+    source_jar = "@org_jetbrains_compose_ui-ui-test-junit4-desktop-1_13_0-beta01-sources_http//file",
 )
 
 jvm_import(
-    name = "org_jetbrains_compose_ui-ui-test-desktop-1_12_1_http_import",
-    jar = "@org_jetbrains_compose_ui-ui-test-desktop-1_12_1_http//file",
-    source_jar = "@org_jetbrains_compose_ui-ui-test-desktop-1_12_1-sources_http//file",
+    name = "org_jetbrains_compose_ui-ui-test-desktop-1_13_0-beta01_http_import",
+    jar = "@org_jetbrains_compose_ui-ui-test-desktop-1_13_0-beta01_http//file",
+    source_jar = "@org_jetbrains_compose_ui-ui-test-desktop-1_13_0-beta01-sources_http//file",
 )
 
 copy_file(
-    name = "androidx.compose.runtime/runtime-desktop-1.12.1.jar_copy",
-    src = "@androidx_compose_runtime-runtime-desktop-1_12_1_http//file",
-    out = "androidx.compose.runtime/runtime-desktop-1.12.1.jar",
+    name = "androidx.compose.runtime/runtime-desktop-1.13.0-beta01.jar_copy",
+    src = "@androidx_compose_runtime-runtime-desktop-1_13_0-beta01_http//file",
+    out = "androidx.compose.runtime/runtime-desktop-1.13.0-beta01.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "androidx.collection/collection-jvm-1.5.0.jar_copy",
-    src = "@androidx_collection-collection-jvm-1_5_0_http//file",
-    out = "androidx.collection/collection-jvm-1.5.0.jar",
-    allow_symlink = True,
-    visibility = ["//visibility:public"],
-)
-
-copy_file(
-    name = "androidx.compose.runtime/runtime-annotation-jvm-1.12.1.jar_copy",
-    src = "@androidx_compose_runtime-runtime-annotation-jvm-1_12_1_http//file",
-    out = "androidx.compose.runtime/runtime-annotation-jvm-1.12.1.jar",
+    name = "androidx.compose.runtime/runtime-annotation-jvm-1.13.0-beta01.jar_copy",
+    src = "@androidx_compose_runtime-runtime-annotation-jvm-1_13_0-beta01_http//file",
+    out = "androidx.compose.runtime/runtime-annotation-jvm-1.13.0-beta01.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
@@ -6721,90 +6743,84 @@ java_library(
     visibility = ["//visibility:public"],
     exports = [
         # do not sort,
-        ":androidx_compose_runtime-runtime-desktop-1_12_1_http_import",
-        ":androidx_collection-collection-jvm-1_5_0_http_import",
+        ":androidx_compose_runtime-runtime-desktop-1_13_0-beta01_http_import",
+        ":androidx_collection-collection-jvm-1_6_0_http_import",
         ":androidx_annotation-annotation-jvm-1_9_1_http_import",
-        ":androidx_compose_runtime-runtime-annotation-jvm-1_12_1_http_import",
+        ":androidx_compose_runtime-runtime-annotation-jvm-1_13_0-beta01_http_import",
     ],
 )
 
 jvm_import(
-    name = "androidx_compose_runtime-runtime-desktop-1_12_1_http_import",
-    jar = "@androidx_compose_runtime-runtime-desktop-1_12_1_http//file",
-    source_jar = "@androidx_compose_runtime-runtime-desktop-1_12_1-sources_http//file",
+    name = "androidx_compose_runtime-runtime-desktop-1_13_0-beta01_http_import",
+    jar = "@androidx_compose_runtime-runtime-desktop-1_13_0-beta01_http//file",
+    source_jar = "@androidx_compose_runtime-runtime-desktop-1_13_0-beta01-sources_http//file",
 )
 
 jvm_import(
-    name = "androidx_collection-collection-jvm-1_5_0_http_import",
-    jar = "@androidx_collection-collection-jvm-1_5_0_http//file",
-    source_jar = "@androidx_collection-collection-jvm-1_5_0-sources_http//file",
-)
-
-jvm_import(
-    name = "androidx_compose_runtime-runtime-annotation-jvm-1_12_1_http_import",
-    jar = "@androidx_compose_runtime-runtime-annotation-jvm-1_12_1_http//file",
-    source_jar = "@androidx_compose_runtime-runtime-annotation-jvm-1_12_1-sources_http//file",
+    name = "androidx_compose_runtime-runtime-annotation-jvm-1_13_0-beta01_http_import",
+    jar = "@androidx_compose_runtime-runtime-annotation-jvm-1_13_0-beta01_http//file",
+    source_jar = "@androidx_compose_runtime-runtime-annotation-jvm-1_13_0-beta01-sources_http//file",
 )
 
 copy_file(
-    name = "androidx.compose.runtime/runtime-retain-desktop-1.12.1.jar_copy",
-    src = "@androidx_compose_runtime-runtime-retain-desktop-1_12_1_http//file",
-    out = "androidx.compose.runtime/runtime-retain-desktop-1.12.1.jar",
+    name = "androidx.compose.runtime/runtime-retain-desktop-1.13.0-beta01.jar_copy",
+    src = "@androidx_compose_runtime-runtime-retain-desktop-1_13_0-beta01_http//file",
+    out = "androidx.compose.runtime/runtime-retain-desktop-1.13.0-beta01.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-compose-runtime-desktop-androidx-compose-runtime-retain-desktop",
-    jar = "@androidx_compose_runtime-runtime-retain-desktop-1_12_1_http//file",
-    source_jar = "@androidx_compose_runtime-runtime-retain-desktop-1_12_1-sources_http//file",
+    jar = "@androidx_compose_runtime-runtime-retain-desktop-1_13_0-beta01_http//file",
+    source_jar = "@androidx_compose_runtime-runtime-retain-desktop-1_13_0-beta01-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "androidx.compose.runtime/runtime-saveable-desktop-1.12.1.jar_copy",
-    src = "@androidx_compose_runtime-runtime-saveable-desktop-1_12_1_http//file",
-    out = "androidx.compose.runtime/runtime-saveable-desktop-1.12.1.jar",
+    name = "androidx.compose.runtime/runtime-saveable-desktop-1.13.0-beta01.jar_copy",
+    src = "@androidx_compose_runtime-runtime-saveable-desktop-1_13_0-beta01_http//file",
+    out = "androidx.compose.runtime/runtime-saveable-desktop-1.13.0-beta01.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "androidx.savedstate/savedstate-compose-desktop-1.3.2.jar_copy",
-    src = "@androidx_savedstate-savedstate-compose-desktop-1_3_2_http//file",
-    out = "androidx.savedstate/savedstate-compose-desktop-1.3.2.jar",
+    name = "androidx.savedstate/savedstate-compose-desktop-1.5.0.jar_copy",
+    src = "@androidx_savedstate-savedstate-compose-desktop-1_5_0_http//file",
+    out = "androidx.savedstate/savedstate-compose-desktop-1.5.0.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "androidx.savedstate/savedstate-desktop-1.3.2.jar_copy",
-    src = "@androidx_savedstate-savedstate-desktop-1_3_2_http//file",
-    out = "androidx.savedstate/savedstate-desktop-1.3.2.jar",
+    name = "androidx.savedstate/savedstate-desktop-1.5.0.jar_copy",
+    src = "@androidx_savedstate-savedstate-desktop-1_5_0_http//file",
+    out = "androidx.savedstate/savedstate-desktop-1.5.0.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "androidx.lifecycle/lifecycle-runtime-compose-desktop-2.9.4.jar_copy",
-    src = "@androidx_lifecycle-lifecycle-runtime-compose-desktop-2_9_4_http//file",
-    out = "androidx.lifecycle/lifecycle-runtime-compose-desktop-2.9.4.jar",
+    name = "androidx.lifecycle/lifecycle-runtime-compose-desktop-2.10.0.jar_copy",
+    src = "@androidx_lifecycle-lifecycle-runtime-compose-desktop-2_10_0_http//file",
+    out = "androidx.lifecycle/lifecycle-runtime-compose-desktop-2.10.0.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "androidx.lifecycle/lifecycle-runtime-desktop-2.9.4.jar_copy",
-    src = "@androidx_lifecycle-lifecycle-runtime-desktop-2_9_4_http//file",
-    out = "androidx.lifecycle/lifecycle-runtime-desktop-2.9.4.jar",
+    name = "androidx.lifecycle/lifecycle-runtime-desktop-2.10.0.jar_copy",
+    src = "@androidx_lifecycle-lifecycle-runtime-desktop-2_10_0_http//file",
+    out = "androidx.lifecycle/lifecycle-runtime-desktop-2.10.0.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "androidx.lifecycle/lifecycle-common-jvm-2.9.4.jar_copy",
-    src = "@androidx_lifecycle-lifecycle-common-jvm-2_9_4_http//file",
-    out = "androidx.lifecycle/lifecycle-common-jvm-2.9.4.jar",
+    name = "androidx.lifecycle/lifecycle-common-jvm-2.10.0.jar_copy",
+    src = "@androidx_lifecycle-lifecycle-common-jvm-2_10_0_http//file",
+    out = "androidx.lifecycle/lifecycle-common-jvm-2.10.0.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
@@ -6830,51 +6846,51 @@ java_library(
     visibility = ["//visibility:public"],
     exports = [
         # do not sort,
-        ":androidx_compose_runtime-runtime-saveable-desktop-1_12_1_http_import",
-        ":androidx_savedstate-savedstate-compose-desktop-1_3_2_http_import",
-        ":androidx_savedstate-savedstate-desktop-1_3_2_http_import",
-        ":androidx_lifecycle-lifecycle-runtime-compose-desktop-2_9_4_http_import",
-        ":androidx_lifecycle-lifecycle-runtime-desktop-2_9_4_http_import",
-        ":androidx_lifecycle-lifecycle-common-jvm-2_9_4_http_import",
+        ":androidx_compose_runtime-runtime-saveable-desktop-1_13_0-beta01_http_import",
+        ":androidx_savedstate-savedstate-compose-desktop-1_5_0_http_import",
+        ":androidx_savedstate-savedstate-desktop-1_5_0_http_import",
+        ":androidx_lifecycle-lifecycle-runtime-compose-desktop-2_10_0_http_import",
+        ":androidx_lifecycle-lifecycle-runtime-desktop-2_10_0_http_import",
+        ":androidx_lifecycle-lifecycle-common-jvm-2_10_0_http_import",
         ":androidx_arch_core-core-common-2_2_0_http_import",
         ":androidx_annotation-annotation-1_1_0_http_import",
     ],
 )
 
 jvm_import(
-    name = "androidx_compose_runtime-runtime-saveable-desktop-1_12_1_http_import",
-    jar = "@androidx_compose_runtime-runtime-saveable-desktop-1_12_1_http//file",
-    source_jar = "@androidx_compose_runtime-runtime-saveable-desktop-1_12_1-sources_http//file",
+    name = "androidx_compose_runtime-runtime-saveable-desktop-1_13_0-beta01_http_import",
+    jar = "@androidx_compose_runtime-runtime-saveable-desktop-1_13_0-beta01_http//file",
+    source_jar = "@androidx_compose_runtime-runtime-saveable-desktop-1_13_0-beta01-sources_http//file",
 )
 
 jvm_import(
-    name = "androidx_savedstate-savedstate-compose-desktop-1_3_2_http_import",
-    jar = "@androidx_savedstate-savedstate-compose-desktop-1_3_2_http//file",
-    source_jar = "@androidx_savedstate-savedstate-compose-desktop-1_3_2-sources_http//file",
+    name = "androidx_savedstate-savedstate-compose-desktop-1_5_0_http_import",
+    jar = "@androidx_savedstate-savedstate-compose-desktop-1_5_0_http//file",
+    source_jar = "@androidx_savedstate-savedstate-compose-desktop-1_5_0-sources_http//file",
 )
 
 jvm_import(
-    name = "androidx_savedstate-savedstate-desktop-1_3_2_http_import",
-    jar = "@androidx_savedstate-savedstate-desktop-1_3_2_http//file",
-    source_jar = "@androidx_savedstate-savedstate-desktop-1_3_2-sources_http//file",
+    name = "androidx_savedstate-savedstate-desktop-1_5_0_http_import",
+    jar = "@androidx_savedstate-savedstate-desktop-1_5_0_http//file",
+    source_jar = "@androidx_savedstate-savedstate-desktop-1_5_0-sources_http//file",
 )
 
 jvm_import(
-    name = "androidx_lifecycle-lifecycle-runtime-compose-desktop-2_9_4_http_import",
-    jar = "@androidx_lifecycle-lifecycle-runtime-compose-desktop-2_9_4_http//file",
-    source_jar = "@androidx_lifecycle-lifecycle-runtime-compose-desktop-2_9_4-sources_http//file",
+    name = "androidx_lifecycle-lifecycle-runtime-compose-desktop-2_10_0_http_import",
+    jar = "@androidx_lifecycle-lifecycle-runtime-compose-desktop-2_10_0_http//file",
+    source_jar = "@androidx_lifecycle-lifecycle-runtime-compose-desktop-2_10_0-sources_http//file",
 )
 
 jvm_import(
-    name = "androidx_lifecycle-lifecycle-runtime-desktop-2_9_4_http_import",
-    jar = "@androidx_lifecycle-lifecycle-runtime-desktop-2_9_4_http//file",
-    source_jar = "@androidx_lifecycle-lifecycle-runtime-desktop-2_9_4-sources_http//file",
+    name = "androidx_lifecycle-lifecycle-runtime-desktop-2_10_0_http_import",
+    jar = "@androidx_lifecycle-lifecycle-runtime-desktop-2_10_0_http//file",
+    source_jar = "@androidx_lifecycle-lifecycle-runtime-desktop-2_10_0-sources_http//file",
 )
 
 jvm_import(
-    name = "androidx_lifecycle-lifecycle-common-jvm-2_9_4_http_import",
-    jar = "@androidx_lifecycle-lifecycle-common-jvm-2_9_4_http//file",
-    source_jar = "@androidx_lifecycle-lifecycle-common-jvm-2_9_4-sources_http//file",
+    name = "androidx_lifecycle-lifecycle-common-jvm-2_10_0_http_import",
+    jar = "@androidx_lifecycle-lifecycle-common-jvm-2_10_0_http//file",
+    source_jar = "@androidx_lifecycle-lifecycle-common-jvm-2_10_0-sources_http//file",
 )
 
 jvm_import(
@@ -6890,9 +6906,9 @@ jvm_import(
 )
 
 copy_file(
-    name = "org.jetbrains.compose.swing/swing-ui-0.1.0-alpha06.jar_copy",
-    src = "@org_jetbrains_compose_swing-swing-ui-0_1_0-alpha06_http//file",
-    out = "org.jetbrains.compose.swing/swing-ui-0.1.0-alpha06.jar",
+    name = "org.jetbrains.compose.swing/swing-ui-0.1.0-alpha07.jar_copy",
+    src = "@org_jetbrains_compose_swing-swing-ui-0_1_0-alpha07_http//file",
+    out = "org.jetbrains.compose.swing/swing-ui-0.1.0-alpha07.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
@@ -6918,16 +6934,16 @@ java_library(
     visibility = ["//visibility:public"],
     exports = [
         # do not sort,
-        ":org_jetbrains_compose_swing-swing-ui-0_1_0-alpha06_http_import",
+        ":org_jetbrains_compose_swing-swing-ui-0_1_0-alpha07_http_import",
         ":org_jetbrains_kotlinx-kotlinx-coroutines-swing-1_9_0_http_import",
         ":androidx_tracing-tracing-desktop-2_0_0_http_import",
     ],
 )
 
 jvm_import(
-    name = "org_jetbrains_compose_swing-swing-ui-0_1_0-alpha06_http_import",
-    jar = "@org_jetbrains_compose_swing-swing-ui-0_1_0-alpha06_http//file",
-    source_jar = "@org_jetbrains_compose_swing-swing-ui-0_1_0-alpha06-sources_http//file",
+    name = "org_jetbrains_compose_swing-swing-ui-0_1_0-alpha07_http_import",
+    jar = "@org_jetbrains_compose_swing-swing-ui-0_1_0-alpha07_http//file",
+    source_jar = "@org_jetbrains_compose_swing-swing-ui-0_1_0-alpha07-sources_http//file",
 )
 
 jvm_import(
@@ -6943,39 +6959,39 @@ jvm_import(
 )
 
 copy_file(
-    name = "org.jetbrains.compose.swing/swing-ui-animation-0.1.0-alpha06.jar_copy",
-    src = "@org_jetbrains_compose_swing-swing-ui-animation-0_1_0-alpha06_http//file",
-    out = "org.jetbrains.compose.swing/swing-ui-animation-0.1.0-alpha06.jar",
+    name = "org.jetbrains.compose.swing/swing-ui-animation-0.1.0-alpha07.jar_copy",
+    src = "@org_jetbrains_compose_swing-swing-ui-animation-0_1_0-alpha07_http//file",
+    out = "org.jetbrains.compose.swing/swing-ui-animation-0.1.0-alpha07.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-compose-swing-org-jetbrains-compose-swing-swing-ui-animation",
-    jar = "@org_jetbrains_compose_swing-swing-ui-animation-0_1_0-alpha06_http//file",
-    source_jar = "@org_jetbrains_compose_swing-swing-ui-animation-0_1_0-alpha06-sources_http//file",
+    jar = "@org_jetbrains_compose_swing-swing-ui-animation-0_1_0-alpha07_http//file",
+    source_jar = "@org_jetbrains_compose_swing-swing-ui-animation-0_1_0-alpha07-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.compose.swing/swing-ui-foundation-0.1.0-alpha06.jar_copy",
-    src = "@org_jetbrains_compose_swing-swing-ui-foundation-0_1_0-alpha06_http//file",
-    out = "org.jetbrains.compose.swing/swing-ui-foundation-0.1.0-alpha06.jar",
+    name = "org.jetbrains.compose.swing/swing-ui-foundation-0.1.0-alpha07.jar_copy",
+    src = "@org_jetbrains_compose_swing-swing-ui-foundation-0_1_0-alpha07_http//file",
+    out = "org.jetbrains.compose.swing/swing-ui-foundation-0.1.0-alpha07.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-compose-swing-org-jetbrains-compose-swing-swing-ui-foundation",
-    jar = "@org_jetbrains_compose_swing-swing-ui-foundation-0_1_0-alpha06_http//file",
-    source_jar = "@org_jetbrains_compose_swing-swing-ui-foundation-0_1_0-alpha06-sources_http//file",
+    jar = "@org_jetbrains_compose_swing-swing-ui-foundation-0_1_0-alpha07_http//file",
+    source_jar = "@org_jetbrains_compose_swing-swing-ui-foundation-0_1_0-alpha07-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.compose.swing/swing-ui-test-0.1.0-alpha06.jar_copy",
-    src = "@org_jetbrains_compose_swing-swing-ui-test-0_1_0-alpha06_http//file",
-    out = "org.jetbrains.compose.swing/swing-ui-test-0.1.0-alpha06.jar",
+    name = "org.jetbrains.compose.swing/swing-ui-test-0.1.0-alpha07.jar_copy",
+    src = "@org_jetbrains_compose_swing-swing-ui-test-0_1_0-alpha07_http//file",
+    out = "org.jetbrains.compose.swing/swing-ui-test-0.1.0-alpha07.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
@@ -7001,7 +7017,7 @@ java_library(
     visibility = ["//visibility:public"],
     exports = [
         # do not sort,
-        ":org_jetbrains_compose_swing-swing-ui-test-0_1_0-alpha06_http_import",
+        ":org_jetbrains_compose_swing-swing-ui-test-0_1_0-alpha07_http_import",
         ":org_jetbrains_kotlin-kotlin-test-2_4_20_http_import",
         ":org_jetbrains_kotlinx-kotlinx-coroutines-test-jvm-1_9_0_http_import",
         ":org_jetbrains_kotlinx-kotlinx-coroutines-swing-1_9_0_http_import",
@@ -7009,9 +7025,9 @@ java_library(
 )
 
 jvm_import(
-    name = "org_jetbrains_compose_swing-swing-ui-test-0_1_0-alpha06_http_import",
-    jar = "@org_jetbrains_compose_swing-swing-ui-test-0_1_0-alpha06_http//file",
-    source_jar = "@org_jetbrains_compose_swing-swing-ui-test-0_1_0-alpha06-sources_http//file",
+    name = "org_jetbrains_compose_swing-swing-ui-test-0_1_0-alpha07_http_import",
+    jar = "@org_jetbrains_compose_swing-swing-ui-test-0_1_0-alpha07_http//file",
+    source_jar = "@org_jetbrains_compose_swing-swing-ui-test-0_1_0-alpha07-sources_http//file",
 )
 
 jvm_import(
@@ -8305,17 +8321,17 @@ jvm_import(
 )
 
 copy_file(
-    name = "com.jetbrains.fus.reporting/ap-validation-all-2.0.248.jar_copy",
-    src = "@com_jetbrains_fus_reporting-ap-validation-all-2_0_248_http//file",
-    out = "com.jetbrains.fus.reporting/ap-validation-all-2.0.248.jar",
+    name = "com.jetbrains.fus.reporting/ap-validation-all-2.0.251.jar_copy",
+    src = "@com_jetbrains_fus_reporting-ap-validation-all-2_0_251_http//file",
+    out = "com.jetbrains.fus.reporting/ap-validation-all-2.0.251.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-fus-ap-validation-com-jetbrains-fus-reporting-ap-validation-all",
-    jar = "@com_jetbrains_fus_reporting-ap-validation-all-2_0_248_http//file",
-    source_jar = "@com_jetbrains_fus_reporting-ap-validation-all-2_0_248-sources_http//file",
+    jar = "@com_jetbrains_fus_reporting-ap-validation-all-2_0_251_http//file",
+    source_jar = "@com_jetbrains_fus_reporting-ap-validation-all-2_0_251-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -9462,17 +9478,17 @@ jvm_import(
 )
 
 copy_file(
-    name = "org.jetbrains.intellij.deps.jcef/jcef-150.0.14-g7c1aa68-chromium-150.0.7871.129-api-1.21-263-b16.jar_copy",
-    src = "@org_jetbrains_intellij_deps_jcef-jcef-150_0_14-g7c1aa68-chromium-150_0_7871_129-api-1_21-263-b16_http//file",
-    out = "org.jetbrains.intellij.deps.jcef/jcef-150.0.14-g7c1aa68-chromium-150.0.7871.129-api-1.21-263-b16.jar",
+    name = "org.jetbrains.intellij.deps.jcef/jcef-150.0.14-g7c1aa68-chromium-150.0.7871.129-api-1.21-263-b18.jar_copy",
+    src = "@org_jetbrains_intellij_deps_jcef-jcef-150_0_14-g7c1aa68-chromium-150_0_7871_129-api-1_21-263-b18_http//file",
+    out = "org.jetbrains.intellij.deps.jcef/jcef-150.0.14-g7c1aa68-chromium-150.0.7871.129-api-1.21-263-b18.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-jcef-jcef",
-    jar = "@org_jetbrains_intellij_deps_jcef-jcef-150_0_14-g7c1aa68-chromium-150_0_7871_129-api-1_21-263-b16_http//file",
-    source_jar = "@org_jetbrains_intellij_deps_jcef-jcef-150_0_14-g7c1aa68-chromium-150_0_7871_129-api-1_21-263-b16-sources_http//file",
+    jar = "@org_jetbrains_intellij_deps_jcef-jcef-150_0_14-g7c1aa68-chromium-150_0_7871_129-api-1_21-263-b18_http//file",
+    source_jar = "@org_jetbrains_intellij_deps_jcef-jcef-150_0_14-g7c1aa68-chromium-150_0_7871_129-api-1_21-263-b18-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -10562,392 +10578,392 @@ jvm_import(
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/allopen-compiler-plugin-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-allopen-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/allopen-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/allopen-compiler-plugin-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-allopen-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/allopen-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-allopen-compiler-plugin-kotlinc-allopen-compiler-plugin",
-    jar = "@org_jetbrains_kotlin-allopen-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-allopen-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-allopen-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-allopen-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/analysis-api-impl-base-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-analysis-api-impl-base-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/analysis-api-impl-base-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/analysis-api-impl-base-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-analysis-api-impl-base-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/analysis-api-impl-base-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-analysis-api-impl-base-kotlinc-analysis-api-impl-base",
-    jar = "@org_jetbrains_kotlin-analysis-api-impl-base-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-analysis-api-impl-base-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-analysis-api-impl-base-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-analysis-api-impl-base-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/analysis-api-k2-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-analysis-api-k2-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/analysis-api-k2-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/analysis-api-k2-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-analysis-api-k2-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/analysis-api-k2-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-analysis-api-k2-kotlinc-analysis-api-k2",
-    jar = "@org_jetbrains_kotlin-analysis-api-k2-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-analysis-api-k2-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-analysis-api-k2-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-analysis-api-k2-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/analysis-api-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-analysis-api-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/analysis-api-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/analysis-api-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-analysis-api-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/analysis-api-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-analysis-api-kotlinc-analysis-api",
-    jar = "@org_jetbrains_kotlin-analysis-api-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-analysis-api-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-analysis-api-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-analysis-api-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/analysis-api-platform-interface-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-analysis-api-platform-interface-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/analysis-api-platform-interface-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/analysis-api-platform-interface-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-analysis-api-platform-interface-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/analysis-api-platform-interface-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-analysis-api-platform-interface-kotlinc-analysis-api-platform-interface",
-    jar = "@org_jetbrains_kotlin-analysis-api-platform-interface-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-analysis-api-platform-interface-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-analysis-api-platform-interface-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-analysis-api-platform-interface-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/assignment-compiler-plugin-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-assignment-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/assignment-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/assignment-compiler-plugin-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-assignment-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/assignment-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-assignment-compiler-plugin-kotlinc-assignment-compiler-plugin",
-    jar = "@org_jetbrains_kotlin-assignment-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-assignment-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-assignment-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-assignment-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/compose-compiler-plugin-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-compose-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/compose-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/compose-compiler-plugin-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-compose-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/compose-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-compose-compiler-plugin-kotlinc-compose-compiler-plugin",
-    jar = "@org_jetbrains_kotlin-compose-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-compose-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-compose-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-compose-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/js-plain-objects-compiler-plugin-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-js-plain-objects-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/js-plain-objects-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/js-plain-objects-compiler-plugin-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-js-plain-objects-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/js-plain-objects-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-js-plain-objects-compiler-plugin-kotlinc-js-plain-objects-compiler-plugin",
-    jar = "@org_jetbrains_kotlin-js-plain-objects-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-js-plain-objects-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-js-plain-objects-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-js-plain-objects-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-compiler-common-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-compiler-common-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-compiler-common-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-compiler-common-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-compiler-common-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-compiler-common-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-kotlin-compiler-common-kotlinc-kotlin-compiler-common",
-    jar = "@org_jetbrains_kotlin-kotlin-compiler-common-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-compiler-common-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-compiler-common-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-compiler-common-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-compiler-fir-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-compiler-fir-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-compiler-fir-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-compiler-fir-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-compiler-fir-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-compiler-fir-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-kotlin-compiler-fir-kotlinc-kotlin-compiler-fir",
-    jar = "@org_jetbrains_kotlin-kotlin-compiler-fir-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-compiler-fir-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-compiler-fir-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-compiler-fir-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-compiler-ir-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-compiler-ir-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-compiler-ir-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-compiler-ir-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-compiler-ir-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-compiler-ir-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-kotlin-compiler-ir-kotlinc-kotlin-compiler-ir",
-    jar = "@org_jetbrains_kotlin-kotlin-compiler-ir-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-compiler-ir-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-compiler-ir-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-compiler-ir-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-dataframe-compiler-plugin-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-dataframe-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-dataframe-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-dataframe-compiler-plugin-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-dataframe-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-dataframe-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-kotlin-dataframe-compiler-plugin-kotlinc-kotlin-dataframe-compiler-plugin",
-    jar = "@org_jetbrains_kotlin-kotlin-dataframe-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-dataframe-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-dataframe-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-dataframe-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-jps-common-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-jps-common-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-jps-common-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-jps-common-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-jps-common-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-jps-common-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-kotlin-jps-common-kotlinc-kotlin-jps-common",
-    jar = "@org_jetbrains_kotlin-kotlin-jps-common-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-jps-common-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-jps-common-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-jps-common-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-script-runtime-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-script-runtime-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-script-runtime-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-script-runtime-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-script-runtime-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-script-runtime-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-kotlin-script-runtime-kotlinc-kotlin-script-runtime",
-    jar = "@org_jetbrains_kotlin-kotlin-script-runtime-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-script-runtime-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-script-runtime-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-script-runtime-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-scripting-common-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-scripting-common-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-scripting-common-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-scripting-common-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-scripting-common-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-scripting-common-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-kotlin-scripting-common-kotlinc-kotlin-scripting-common",
-    jar = "@org_jetbrains_kotlin-kotlin-scripting-common-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-scripting-common-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-scripting-common-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-scripting-common-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-scripting-compiler-impl-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-scripting-compiler-impl-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-scripting-compiler-impl-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-scripting-compiler-impl-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-scripting-compiler-impl-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-scripting-compiler-impl-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-kotlin-scripting-compiler-impl-kotlinc-kotlin-scripting-compiler-impl",
-    jar = "@org_jetbrains_kotlin-kotlin-scripting-compiler-impl-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-scripting-compiler-impl-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-scripting-compiler-impl-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-scripting-compiler-impl-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-scripting-dependencies-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-scripting-dependencies-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-scripting-dependencies-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-scripting-dependencies-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-scripting-dependencies-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-scripting-dependencies-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-kotlin-scripting-dependencies-kotlinc-kotlin-scripting-dependencies",
-    jar = "@org_jetbrains_kotlin-kotlin-scripting-dependencies-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-scripting-dependencies-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-scripting-dependencies-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-scripting-dependencies-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlin-scripting-jvm-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlin-scripting-jvm-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlin-scripting-jvm-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlin-scripting-jvm-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlin-scripting-jvm-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlin-scripting-jvm-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-kotlin-scripting-jvm-kotlinc-kotlin-scripting-jvm",
-    jar = "@org_jetbrains_kotlin-kotlin-scripting-jvm-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlin-scripting-jvm-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlin-scripting-jvm-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlin-scripting-jvm-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/kotlinx-serialization-compiler-plugin-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-kotlinx-serialization-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/kotlinx-serialization-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/kotlinx-serialization-compiler-plugin-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-kotlinx-serialization-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/kotlinx-serialization-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-kotlinx-serialization-compiler-plugin-kotlinc-kotlinx-serialization-compiler-plugin",
-    jar = "@org_jetbrains_kotlin-kotlinx-serialization-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-kotlinx-serialization-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-kotlinx-serialization-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-kotlinx-serialization-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/lombok-compiler-plugin-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-lombok-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/lombok-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/lombok-compiler-plugin-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-lombok-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/lombok-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-lombok-compiler-plugin-kotlinc-lombok-compiler-plugin",
-    jar = "@org_jetbrains_kotlin-lombok-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-lombok-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-lombok-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-lombok-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/low-level-api-fir-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-low-level-api-fir-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/low-level-api-fir-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/low-level-api-fir-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-low-level-api-fir-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/low-level-api-fir-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-low-level-api-fir-kotlinc-low-level-api-fir",
-    jar = "@org_jetbrains_kotlin-low-level-api-fir-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-low-level-api-fir-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-low-level-api-fir-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-low-level-api-fir-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/noarg-compiler-plugin-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-noarg-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/noarg-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/noarg-compiler-plugin-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-noarg-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/noarg-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-noarg-compiler-plugin-kotlinc-noarg-compiler-plugin",
-    jar = "@org_jetbrains_kotlin-noarg-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-noarg-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-noarg-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-noarg-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/parcelize-compiler-plugin-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-parcelize-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/parcelize-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/parcelize-compiler-plugin-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-parcelize-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/parcelize-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-parcelize-compiler-plugin-kotlinc-parcelize-compiler-plugin",
-    jar = "@org_jetbrains_kotlin-parcelize-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-parcelize-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-parcelize-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-parcelize-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/sam-with-receiver-compiler-plugin-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-sam-with-receiver-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/sam-with-receiver-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/sam-with-receiver-compiler-plugin-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-sam-with-receiver-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/sam-with-receiver-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-sam-with-receiver-compiler-plugin-kotlinc-sam-with-receiver-compiler-plugin",
-    jar = "@org_jetbrains_kotlin-sam-with-receiver-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-sam-with-receiver-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-sam-with-receiver-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-sam-with-receiver-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/scripting-compiler-plugin-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-scripting-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/scripting-compiler-plugin-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/scripting-compiler-plugin-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-scripting-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/scripting-compiler-plugin-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-scripting-compiler-plugin-kotlinc-scripting-compiler-plugin",
-    jar = "@org_jetbrains_kotlin-scripting-compiler-plugin-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-scripting-compiler-plugin-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-scripting-compiler-plugin-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-scripting-compiler-plugin-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.kotlin/symbol-light-classes-for-ide-2.5.0-dev-9507.jar_copy",
-    src = "@org_jetbrains_kotlin-symbol-light-classes-for-ide-2_5_0-dev-9507_http//file",
-    out = "org.jetbrains.kotlin/symbol-light-classes-for-ide-2.5.0-dev-9507.jar",
+    name = "org.jetbrains.kotlin/symbol-light-classes-for-ide-2.5.0-ij263-59.jar_copy",
+    src = "@org_jetbrains_kotlin-symbol-light-classes-for-ide-2_5_0-ij263-59_http//file",
+    out = "org.jetbrains.kotlin/symbol-light-classes-for-ide-2.5.0-ij263-59.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-kotlinc-symbol-light-classes-kotlinc-symbol-light-classes",
-    jar = "@org_jetbrains_kotlin-symbol-light-classes-for-ide-2_5_0-dev-9507_http//file",
-    source_jar = "@org_jetbrains_kotlin-symbol-light-classes-for-ide-2_5_0-dev-9507-sources_http//file",
+    jar = "@org_jetbrains_kotlin-symbol-light-classes-for-ide-2_5_0-ij263-59_http//file",
+    source_jar = "@org_jetbrains_kotlin-symbol-light-classes-for-ide-2_5_0-ij263-59-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -11678,16 +11694,16 @@ jvm_import(
 )
 
 copy_file(
-    name = "com.android.tools.layoutlib/layoutlib-16.2.4.jar_copy",
-    src = "@com_android_tools_layoutlib-layoutlib-16_2_4_http//file",
-    out = "com.android.tools.layoutlib/layoutlib-16.2.4.jar",
+    name = "com.android.tools.layoutlib/layoutlib-17.0.3.jar_copy",
+    src = "@com_android_tools_layoutlib-layoutlib-17_0_3_http//file",
+    out = "com.android.tools.layoutlib/layoutlib-17.0.3.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-layoutlib-layoutlib",
-    jar = "@com_android_tools_layoutlib-layoutlib-16_2_4_http//file",
+    jar = "@com_android_tools_layoutlib-layoutlib-17_0_3_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -13491,32 +13507,32 @@ jvm_import(
 )
 
 copy_file(
-    name = "org.jetbrains.skiko/skiko-awt-0.150.1.jar_copy",
-    src = "@org_jetbrains_skiko-skiko-awt-0_150_1_http//file",
-    out = "org.jetbrains.skiko/skiko-awt-0.150.1.jar",
+    name = "org.jetbrains.skiko/skiko-awt-0.156.0.jar_copy",
+    src = "@org_jetbrains_skiko-skiko-awt-0_156_0_http//file",
+    out = "org.jetbrains.skiko/skiko-awt-0.156.0.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-skiko-jetbrains-skiko-awt-compose",
-    jar = "@org_jetbrains_skiko-skiko-awt-0_150_1_http//file",
-    source_jar = "@org_jetbrains_skiko-skiko-awt-0_150_1-sources_http//file",
+    jar = "@org_jetbrains_skiko-skiko-awt-0_156_0_http//file",
+    source_jar = "@org_jetbrains_skiko-skiko-awt-0_156_0-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.skiko/skiko-awt-runtime-all-0.150.1.jar_copy",
-    src = "@org_jetbrains_skiko-skiko-awt-runtime-all-0_150_1_http//file",
-    out = "org.jetbrains.skiko/skiko-awt-runtime-all-0.150.1.jar",
+    name = "org.jetbrains.skiko/skiko-awt-runtime-all-0.156.0.jar_copy",
+    src = "@org_jetbrains_skiko-skiko-awt-runtime-all-0_156_0_http//file",
+    out = "org.jetbrains.skiko/skiko-awt-runtime-all-0.156.0.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-skiko-jetbrains-skiko-awt-runtime-all",
-    jar = "@org_jetbrains_skiko-skiko-awt-runtime-all-0_150_1_http//file",
-    source_jar = "@org_jetbrains_skiko-skiko-awt-runtime-all-0_150_1-sources_http//file",
+    jar = "@org_jetbrains_skiko-skiko-awt-runtime-all-0_156_0_http//file",
+    source_jar = "@org_jetbrains_skiko-skiko-awt-runtime-all-0_156_0-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -14180,17 +14196,17 @@ jvm_import(
 )
 
 copy_file(
-    name = "org.jetbrains/marketplace-zip-signer-0.1.43.jar_copy",
-    src = "@org_jetbrains-marketplace-zip-signer-0_1_43_http//file",
-    out = "org.jetbrains/marketplace-zip-signer-0.1.43.jar",
+    name = "org.jetbrains/marketplace-zip-signer-0.1.45.jar_copy",
+    src = "@org_jetbrains-marketplace-zip-signer-0_1_45_http//file",
+    out = "org.jetbrains/marketplace-zip-signer-0.1.45.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "libraries-zip-signer-zip-signer",
-    jar = "@org_jetbrains-marketplace-zip-signer-0_1_43_http//file",
-    source_jar = "@org_jetbrains-marketplace-zip-signer-0_1_43-sources_http//file",
+    jar = "@org_jetbrains-marketplace-zip-signer-0_1_45_http//file",
+    source_jar = "@org_jetbrains-marketplace-zip-signer-0_1_45-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -18949,46 +18965,46 @@ jvm_import(
 )
 
 copy_file(
-    name = "org.jetbrains.compose.components/components-resources-1.12.1.jar_copy",
-    src = "@org_jetbrains_compose_components-components-resources-1_12_1_http//file",
-    out = "org.jetbrains.compose.components/components-resources-1.12.1.jar",
+    name = "org.jetbrains.compose.components/components-resources-1.13.0-beta01.jar_copy",
+    src = "@org_jetbrains_compose_components-components-resources-1_13_0-beta01_http//file",
+    out = "org.jetbrains.compose.components/components-resources-1.13.0-beta01.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "platform-jewel-ui-org-jetbrains-compose-components-components-resources",
-    jar = "@org_jetbrains_compose_components-components-resources-1_12_1_http//file",
-    source_jar = "@org_jetbrains_compose_components-components-resources-1_12_1-sources_http//file",
+    jar = "@org_jetbrains_compose_components-components-resources-1_13_0-beta01_http//file",
+    source_jar = "@org_jetbrains_compose_components-components-resources-1_13_0-beta01-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 copy_file(
-    name = "org.jetbrains.compose.components/components-resources-desktop-1.12.1.jar_copy",
-    src = "@org_jetbrains_compose_components-components-resources-desktop-1_12_1_http//file",
-    out = "org.jetbrains.compose.components/components-resources-desktop-1.12.1.jar",
+    name = "org.jetbrains.compose.components/components-resources-desktop-1.13.0-beta01.jar_copy",
+    src = "@org_jetbrains_compose_components-components-resources-desktop-1_13_0-beta01_http//file",
+    out = "org.jetbrains.compose.components/components-resources-desktop-1.13.0-beta01.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "platform-jewel-ui-org-jetbrains-compose-components-components-resources-desktop",
-    jar = "@org_jetbrains_compose_components-components-resources-desktop-1_12_1_http//file",
-    source_jar = "@org_jetbrains_compose_components-components-resources-desktop-1_12_1-sources_http//file",
+    jar = "@org_jetbrains_compose_components-components-resources-desktop-1_13_0-beta01_http//file",
+    source_jar = "@org_jetbrains_compose_components-components-resources-desktop-1_13_0-beta01-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "platform-jewel-ui-tests-org-jetbrains-compose-components-components-resources",
-    jar = "@org_jetbrains_compose_components-components-resources-1_12_1_http//file",
-    source_jar = "@org_jetbrains_compose_components-components-resources-1_12_1-sources_http//file",
+    jar = "@org_jetbrains_compose_components-components-resources-1_13_0-beta01_http//file",
+    source_jar = "@org_jetbrains_compose_components-components-resources-1_13_0-beta01-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "platform-jewel-ui-tests-org-jetbrains-compose-components-components-resources-desktop",
-    jar = "@org_jetbrains_compose_components-components-resources-desktop-1_12_1_http//file",
-    source_jar = "@org_jetbrains_compose_components-components-resources-desktop-1_12_1-sources_http//file",
+    jar = "@org_jetbrains_compose_components-components-resources-desktop-1_13_0-beta01_http//file",
+    source_jar = "@org_jetbrains_compose_components-components-resources-desktop-1_13_0-beta01-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -19289,15 +19305,15 @@ jvm_import(
 
 jvm_import(
     name = "search_everywhere_ml-typos-ai-grazie-spell-gec-engine-local-jvm",
-    jar = "@ai_grazie_spell-gec-spell-engine-local-0_9_8_http//file",
-    source_jar = "@ai_grazie_spell-gec-spell-engine-local-0_9_8-sources_http//file",
+    jar = "@ai_grazie_spell-gec-spell-engine-local-0_9_9_http//file",
+    source_jar = "@ai_grazie_spell-gec-spell-engine-local-0_9_9-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "search_everywhere_ml-typos-tests-ai-grazie-spell-gec-engine-local-jvm",
-    jar = "@ai_grazie_spell-gec-spell-engine-local-0_9_8_http//file",
-    source_jar = "@ai_grazie_spell-gec-spell-engine-local-0_9_8-sources_http//file",
+    jar = "@ai_grazie_spell-gec-spell-engine-local-0_9_9_http//file",
+    source_jar = "@ai_grazie_spell-gec-spell-engine-local-0_9_9-sources_http//file",
     visibility = ["//visibility:public"],
 )
 
@@ -19346,17 +19362,17 @@ jvm_import(
 )
 
 copy_file(
-    name = "org.jetbrains.intellij.deps/studio-platform-2026.1.2-456.jar_copy",
-    src = "@org_jetbrains_intellij_deps-studio-platform-2026_1_2-456_http//file",
-    out = "org.jetbrains.intellij.deps/studio-platform-2026.1.2-456.jar",
+    name = "org.jetbrains.intellij.deps/studio-platform-2026.1.4-488.jar_copy",
+    src = "@org_jetbrains_intellij_deps-studio-platform-2026_1_4-488_http//file",
+    out = "org.jetbrains.intellij.deps/studio-platform-2026.1.4-488.jar",
     allow_symlink = True,
     visibility = ["//visibility:public"],
 )
 
 jvm_import(
     name = "studio-platform",
-    jar = "@org_jetbrains_intellij_deps-studio-platform-2026_1_2-456_http//file",
-    source_jar = "@org_jetbrains_intellij_deps-studio-platform-2026_1_2-456-sources_http//file",
+    jar = "@org_jetbrains_intellij_deps-studio-platform-2026_1_4-488_http//file",
+    source_jar = "@org_jetbrains_intellij_deps-studio-platform-2026_1_4-488-sources_http//file",
     visibility = ["//visibility:public"],
 )
 

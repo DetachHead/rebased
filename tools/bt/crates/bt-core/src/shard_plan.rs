@@ -1,0 +1,353 @@
+//! The shard plan of a multi-target run: the number of shards of each test target, and the recorded seconds of each
+//! test class.
+//!
+//! `bazel test` has one shard count for a whole invocation, and a lane holds targets of 5 s and of 500 s. So a planned
+//! run has up to three groups of targets, and each group has its own `bazel test` invocation with a constant forced count:
+//!
+//! - A heavy target is a target whose recorded seconds want more than [`PLANNED_SHARDS`] shards. The first invocation
+//!   names the heavy targets of the run ([`Groups::heavy`]) and forces [`HEAVY_SHARDS`].
+//! - The second invocation runs the patterns of the run less the heavy and single-shard targets, and forces
+//!   [`PLANNED_SHARDS`]. A target without a record stays here.
+//! - A target whose recorded seconds want one shard is a single-shard target. The third invocation names these targets
+//!   ([`Groups::single`]) and forces [`SINGLE_SHARDS`].
+//!
+//! A plan entry is a hint, because the plan keeps the targets of each branch that ran in the checkout. A target that the
+//! current tree does not have fails each invocation that names it, also as a negative pattern. So
+//! [`ShardPlan::groups`] names only the targets that `bazel query` finds for the patterns of the run ([`TreeTargets`]).
+//!
+//! Each invocation passes the plan file to each test in [`SHARD_PLAN_ENV`]. The JUnit runner (`ShardFilter` of
+//! `community/platform/testFramework/bootstrap`) reads the line of its own target. A shard at or above the planned
+//! count exits before the test framework starts, and the other shards split the classes of the target by their
+//! recorded seconds, each class whole. Only one shard then pays the setup of a class, and a small target starts one
+//! test JVM instead of two.
+//!
+//! A forced count is part of the key of every test action. All three counts are constants, so a target's key changes
+//! only when it moves to another group. A target that a pattern covers in a way that bt cannot see stays in the second
+//! invocation, and the runner gives it at most [`PLANNED_SHARDS`] shards there.
+//!
+//! After the run, [`ShardPlan::record`] takes the class times of each target whose shards all ran and passed. A target
+//! that failed keeps its old lines, so a rerun of its failed shard splits the classes as its cached shards did. The
+//! exception is a target with a shard timeout whose times of this run make it heavy:
+//! [`ShardPlan::record_lower_bound`] raises its record. A run with a test filter records nothing, because it times
+//! only some classes of a target.
+//!
+//! The file is not a Bazel input: the plan decides how the tests of a target split, never which tests run, and an input
+//! would rerun every test after each update. bt passes the path relative to the checkout. So the key of a test action
+//! is the same in every checkout, and the checkouts share their cached test results.
+//!
+//! The shards of one target can still read different versions of the plan. A cached shard can come from another
+//! checkout or an earlier run, and a concurrent bt can rewrite the file during a run. So each shard writes the digest
+//! of the plan it read into its test.xml. A target whose shards report different digests makes the run INFRA.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+
+use crate::result::TargetTiming;
+
+/// The variable that names the plan file to the JUnit runner.
+pub const SHARD_PLAN_ENV: &str = "JB_TEST_SHARD_PLAN";
+
+/// The plan file, relative to the checkout root.
+pub const SHARD_PLAN_FILE: &str = "out/bt/shard-plan.tsv";
+
+/// The Bazel profile of the last multi-target run, relative to the checkout root. It shows the compile and the tests
+/// apart: `bazel analyze-profile out/bt/profile.json.gz`.
+pub const PROFILE_FILE: &str = "out/bt/profile.json.gz";
+
+/// The Bazel profile of the invocation of the heavy targets of a planned run, relative to the checkout root.
+pub const HEAVY_PROFILE_FILE: &str = "out/bt/profile-heavy.json.gz";
+
+/// The Bazel profile of the invocation of the single-shard targets of a planned run, relative to the checkout root.
+pub const SINGLE_PROFILE_FILE: &str = "out/bt/profile-single.json.gz";
+
+/// The shard count that a planned run forces on targets that are not heavy or single-shard.
+///
+/// Two, not four: a target without a record needs a safe count, and Bazel starts every forced shard. A shard that the
+/// plan leaves idle is still a JVM start. Targets recorded to need one shard use [`SINGLE_SHARDS`] instead.
+pub const PLANNED_SHARDS: u32 = 2;
+
+/// The shard count that a planned run forces on targets recorded to need one shard.
+///
+/// Moving a target from the two-shard group changes its test action key once and reruns that target.
+pub const SINGLE_SHARDS: u32 = 1;
+
+/// The shard count that a planned run forces on its heavy targets, and so the most shards the plan gives one target.
+///
+/// Eight, not four: a `--lane fast` plan has six heavy targets of 183 s to 530 s, which want three to six shards. At
+/// `forced=8` they start about 30 idle shards, about 190 s of test slots, or 10 s on 20 cores.
+pub const HEAVY_SHARDS: u32 = 8;
+
+/// The shard count of a target the plan has no record of.
+const DEFAULT_SHARDS: u32 = 2;
+
+/// The recorded test seconds that one shard takes.
+///
+/// Simulated with the runner's partition on the test.xml files of a `--lane fast` run (148 JVM targets): against
+/// `forced=2` by test, a shard per 90 s takes 18 % less test CPU with up to four shards (8.0 ks against 9.7 ks). A shard
+/// per 60 s cuts no more off the slowest target and takes 3 % more CPU.
+const SECONDS_PER_SHARD: f64 = 90.0;
+
+/// The recorded seconds of each class, by target label.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShardPlan {
+    targets: BTreeMap<String, BTreeMap<String, f64>>,
+}
+
+/// The targets of a planned run that run in an invocation of their own, each group in the order of the labels.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Groups {
+    /// The targets that want more than [`PLANNED_SHARDS`] shards.
+    pub heavy: Vec<String>,
+    /// The targets that want one shard.
+    pub single: Vec<String>,
+    /// The covered heavy and single-shard targets of the plan that the query of the current tree does not find. No
+    /// invocation names them. A query without an answer leaves this list empty.
+    pub gone: Vec<String>,
+}
+
+/// The test targets that the target patterns of a run name in the current tree, as `bazel query` answers them.
+///
+/// A query names a target of another repository by the apparent name of the repository, such as `@community//x:t`. The
+/// BEP, and so the plan, names it by the canonical name, such as `@@community+//x:t`. Both spellings are one target here.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TreeTargets {
+    /// The repository, the package and the name of each target.
+    targets: BTreeSet<(String, String, String)>,
+}
+
+impl TreeTargets {
+    /// The query expression of the test targets that the target patterns name, in their order. A negative pattern
+    /// removes what the patterns before it name, as in `bazel test`. Each pattern is in quotes, because the canonical
+    /// name of a repository holds the operator `+`.
+    pub fn query(patterns: &[String]) -> String {
+        let mut expression = String::from("set()");
+        for pattern in patterns {
+            let (operator, pattern) = match pattern.strip_prefix('-') {
+                Some(rest) => ('-', rest),
+                None => ('+', pattern.as_str()),
+            };
+            let _ = write!(expression, " {operator} \"{pattern}\"");
+        }
+        format!("tests({expression})")
+    }
+
+    /// Reads the answer of the query, one label a line. A line that is no label is skipped.
+    pub fn parse(lines: impl IntoIterator<Item = String>) -> Self {
+        let targets = lines
+            .into_iter()
+            .filter_map(|line| split_label(line.trim()).map(|label| label.key()))
+            .collect();
+        Self { targets }
+    }
+
+    /// Whether the tree has the target with this label.
+    pub fn has(&self, label: &str) -> bool {
+        split_label(label).is_some_and(|label| self.targets.contains(&label.key()))
+    }
+}
+
+impl ShardPlan {
+    /// Reads a plan file. A line this version does not know is skipped, so an old plan is read rather than refused:
+    /// the plan steers the speed of a run and never its result.
+    pub fn parse(text: &str) -> Self {
+        let mut plan = Self::default();
+        for line in text.lines() {
+            let fields: Vec<&str> = line.split('\t').collect();
+            if let ["class", label, class, seconds] = fields[..]
+                && let Ok(seconds) = seconds.parse::<f64>()
+            {
+                plan.targets.entry(label.to_owned()).or_default().insert(class.to_owned(), seconds);
+            }
+        }
+        plan
+    }
+
+    /// Replaces the class times of the target of a finished run.
+    pub fn record(&mut self, timing: &TargetTiming) {
+        self.targets.insert(timing.label.clone(), timing.class_seconds.clone());
+    }
+
+    /// Raises the class times of a target with a shard timeout to the times of this run, when the raise makes it a heavy
+    /// target. Answers whether it did.
+    ///
+    /// The times of such a target are lower bounds, because the classes after the timeout did not run. A target that
+    /// times out never passes, so without the raise it would keep its old record and time out in each run. A raise
+    /// that makes it heavy moves it to the other invocation, so each of its shards reruns under another key and reads
+    /// the new plan. A raise that keeps its group would split the classes of a rerun shard otherwise than its cached
+    /// shards did, so the target keeps its old lines then.
+    pub fn record_lower_bound(&mut self, timing: &TargetTiming) -> bool {
+        if self.shards_of(&timing.label) > PLANNED_SHARDS {
+            return false;
+        }
+        let mut raised = self.targets.get(&timing.label).cloned().unwrap_or_default();
+        for (class, seconds) in &timing.class_seconds {
+            let recorded = raised.entry(class.clone()).or_default();
+            *recorded = recorded.max(*seconds);
+        }
+        if shards_for(raised.values().sum()) <= PLANNED_SHARDS {
+            return false;
+        }
+        self.targets.insert(timing.label.clone(), raised);
+        true
+    }
+
+    /// The shard count of the target with this label, from its recorded seconds.
+    pub fn shards_of(&self, label: &str) -> u32 {
+        self.targets
+            .get(label)
+            .map_or(DEFAULT_SHARDS, |classes| shards_for(classes.values().sum()))
+    }
+
+    /// The heavy and the single-shard targets of the plan that the target patterns of a run cover and that the current
+    /// tree has.
+    ///
+    /// `tree` gives the test targets of the patterns in the current tree, `None` for a query without an answer, or the
+    /// error that stops the run. This function calls it only when the plan names a covered heavy or single-shard target,
+    /// so a run without such a target costs no query. Without an answer, no target is in a group or gone.
+    pub fn groups<E>(&self, patterns: &[String], tree: impl FnOnce() -> Result<Option<TreeTargets>, E>) -> Result<Groups, E> {
+        let unchecked = self.unchecked_groups(patterns);
+        if unchecked.heavy.is_empty() && unchecked.single.is_empty() {
+            return Ok(unchecked);
+        }
+        let Some(tree) = tree()? else {
+            return Ok(Groups::default());
+        };
+        let mut groups = Groups::default();
+        for (labels, kept) in [(unchecked.heavy, &mut groups.heavy), (unchecked.single, &mut groups.single)] {
+            for label in labels {
+                if tree.has(&label) {
+                    kept.push(label);
+                } else {
+                    groups.gone.push(label);
+                }
+            }
+        }
+        Ok(groups)
+    }
+
+    /// The heavy and the single-shard targets of the plan that the target patterns of a run cover, without a check
+    /// against the current tree. A dry run shows them, because it starts no bazel command.
+    pub fn unchecked_groups(&self, patterns: &[String]) -> Groups {
+        Groups {
+            heavy: self.heavy_targets(patterns),
+            single: self.single_targets(patterns),
+            gone: Vec::new(),
+        }
+    }
+
+    /// The heavy targets of the plan that the target patterns of a run cover, in the order of their labels.
+    ///
+    /// A pattern covers a target as Bazel resolves it: `//pkg/...`, `//pkg:all`, `//pkg:*`, `//pkg:name` and `//pkg`,
+    /// each with an optional repository. A later negative pattern (`-//pkg/...`) removes what it covers. bt reads no
+    /// tag, so a covered target can still be one that the tag filters of the run leave out. The first invocation then
+    /// runs no test of it.
+    fn heavy_targets(&self, patterns: &[String]) -> Vec<String> {
+        self.targets
+            .keys()
+            .filter(|label| self.shards_of(label) > PLANNED_SHARDS && covered(patterns, label))
+            .cloned()
+            .collect()
+    }
+
+    /// The single-shard targets of the plan that the target patterns of a run cover, in the order of their labels.
+    fn single_targets(&self, patterns: &[String]) -> Vec<String> {
+        self.targets
+            .keys()
+            .filter(|label| self.shards_of(label) == SINGLE_SHARDS && covered(patterns, label))
+            .cloned()
+            .collect()
+    }
+
+    /// The text of the plan file, in the format that `ShardFilter.SHARD_PLAN_ENV` describes.
+    pub fn render(&self) -> String {
+        let mut text = String::from("# The shard plan of bt. bt rewrites this file after each multi-target run.\n");
+        let _ = writeln!(text, "default\t{DEFAULT_SHARDS}");
+        for (label, classes) in &self.targets {
+            let _ = writeln!(text, "target\t{label}\t{}", self.shards_of(label));
+            for (class, seconds) in classes {
+                let _ = writeln!(text, "class\t{label}\t{class}\t{seconds:.3}");
+            }
+        }
+        text
+    }
+
+    /// Each recorded class time, by target label and class name.
+    pub fn class_times(&self) -> impl Iterator<Item = (&str, &str, f64)> {
+        self.targets.iter().flat_map(|(label, classes)| {
+            classes
+                .iter()
+                .map(move |(class, seconds)| (label.as_str(), class.as_str(), *seconds))
+        })
+    }
+}
+
+fn shards_for(seconds: f64) -> u32 {
+    let wanted = (seconds / SECONDS_PER_SHARD).ceil();
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped into 1..=HEAVY_SHARDS")]
+    let shards = wanted.clamp(1.0, f64::from(HEAVY_SHARDS)) as u32;
+    shards
+}
+
+/// Whether the target patterns, in their order, cover the label.
+fn covered(patterns: &[String], label: &str) -> bool {
+    let Some(target) = split_label(label) else {
+        return false;
+    };
+    let mut covered = false;
+    for pattern in patterns {
+        let (negative, pattern) = match pattern.strip_prefix('-') {
+            Some(rest) => (true, rest),
+            None => (false, pattern.as_str()),
+        };
+        if pattern_covers(pattern, &target) {
+            covered = !negative;
+        }
+    }
+    covered
+}
+
+/// A label as its repository, package and name. `@@community+`, `@@community` and `@community` are one repository.
+#[derive(Debug, PartialEq)]
+struct Label<'a> {
+    repository: &'a str,
+    package: &'a str,
+    name: &'a str,
+}
+
+impl Label<'_> {
+    fn key(&self) -> (String, String, String) {
+        (self.repository.to_owned(), self.package.to_owned(), self.name.to_owned())
+    }
+}
+
+fn split_label(label: &str) -> Option<Label<'_>> {
+    let (repository, rest) = label.split_once("//")?;
+    let repository = repository.trim_start_matches('@').trim_end_matches('+');
+    let (package, name) = match rest.split_once(':') {
+        Some((package, name)) => (package, name),
+        None => (rest, rest.rsplit('/').next().unwrap_or(rest)),
+    };
+    Some(Label { repository, package, name })
+}
+
+fn pattern_covers(pattern: &str, target: &Label<'_>) -> bool {
+    let Some(pattern) = split_label(pattern) else {
+        return false;
+    };
+    if pattern.repository != target.repository {
+        return false;
+    }
+    let any_name = matches!(pattern.name, "all" | "*" | "all-targets");
+    if let Some(root) = pattern.package.strip_suffix("...") {
+        // `//pkg/...` reads as the package `pkg/...` with the name `...`, and `//pkg/...:all` with the name `all`.
+        if !(any_name || pattern.name == "...") {
+            return false;
+        }
+        let root = root.trim_end_matches('/');
+        return root.is_empty() || target.package == root || target.package.strip_prefix(root).is_some_and(|rest| rest.starts_with('/'));
+    }
+    pattern.package == target.package && (any_name || pattern.name == target.name)
+}
+
+#[cfg(test)]
+mod tests;

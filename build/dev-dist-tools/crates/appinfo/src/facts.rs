@@ -34,7 +34,7 @@ pub struct ApplicationInfo {
     pub svg_icon: Option<String>,
     /// `shortCompanyName` (line 130).
     pub short_company_name: String,
-    /// `majorReleaseDate` (lines 101-123), as `yyyyMMdd`.
+    /// `majorReleaseDate` (lines 101-123), as `yyyyMMdd`. No date or a `__` marker gives the pinned build date.
     pub major_release_date: String,
 }
 
@@ -174,7 +174,8 @@ fn read_facts(content: &str, file: &Path, host: Option<&HostOverride>, pinned_bu
         .filter(|edition| !edition.is_empty())
         .map(str::to_owned);
 
-    // Lines 101-123.
+    // Lines 101-123. The release check of lines 117-119 is left out. A release build takes the date from a system
+    // property, and a dev distribution sets none, so a product without a date takes the pinned build date.
     let build = required_child("build")?;
     let raw_release_date = match host.and_then(|host| host.major_release_date.clone()) {
         Some(value) => Some(value),

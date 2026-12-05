@@ -4,19 +4,23 @@ package com.intellij.platform.projectView.frontend.impl
 import com.intellij.ide.SelectInTarget
 import com.intellij.ide.dnd.DnDAction
 import com.intellij.ide.projectView.NodeSortKey
+import com.intellij.ide.projectView.impl.ProjectViewFrontendState
 import com.intellij.ide.util.treeView.DefaultTreeModelWithCachedPresentation
 import com.intellij.openapi.application.UI
 import com.intellij.openapi.diagnostic.debug
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
+import com.intellij.platform.ide.productMode.IdeProductMode
 import com.intellij.platform.projectView.actions.ProjectViewActionSupport
 import com.intellij.platform.projectView.actions.ProjectViewOptionMenuUpdater
+import com.intellij.platform.projectView.actions.fromDTO
 import com.intellij.platform.projectView.frontend.actions.SplitProjectViewSelectInTarget
 import com.intellij.platform.projectView.pane.ProjectViewActivateStateEvent
 import com.intellij.platform.projectView.pane.ProjectViewChildRemoved
 import com.intellij.platform.projectView.pane.ProjectViewChildrenLoaded
 import com.intellij.platform.projectView.pane.ProjectViewChildrenRemoved
 import com.intellij.platform.projectView.pane.ProjectViewClearStateEvent
+import com.intellij.platform.projectView.pane.ProjectViewExternalFileDTO
 import com.intellij.platform.projectView.pane.ProjectViewNodeAdded
 import com.intellij.platform.projectView.pane.ProjectViewNodeModel
 import com.intellij.platform.projectView.pane.ProjectViewNodeModelImpl
@@ -30,11 +34,13 @@ import com.intellij.platform.projectView.pane.ProjectViewPaneCutRequest
 import com.intellij.platform.projectView.pane.ProjectViewPaneDeleteRequest
 import com.intellij.platform.projectView.pane.ProjectViewPaneDescriptorImpl
 import com.intellij.platform.projectView.pane.ProjectViewPaneDnDRequest
+import com.intellij.platform.projectView.pane.ProjectViewPaneExternalDropRequest
 import com.intellij.platform.projectView.pane.ProjectViewPaneLoadChildrenRequest
 import com.intellij.platform.projectView.pane.ProjectViewPaneNavigateRequest
 import com.intellij.platform.projectView.pane.ProjectViewPanePasteRequest
 import com.intellij.platform.projectView.pane.ProjectViewPaneRequest
 import com.intellij.platform.projectView.pane.ProjectViewPaneSelectionChanged
+import com.intellij.platform.projectView.pane.ProjectViewPaneSendDropToClientRequest
 import com.intellij.platform.projectView.pane.ProjectViewPaneStateEvent
 import com.intellij.platform.projectView.pane.ProjectViewSelectNodeEvent
 import com.intellij.platform.projectView.pane.ProjectViewSettingsStateEvent
@@ -42,6 +48,7 @@ import com.intellij.platform.projectView.pane.SUPER_ROOT_ID
 import com.intellij.platform.projectView.pane.SuperRootModel
 import com.intellij.platform.projectView.settings.NestingRuleDTO
 import com.intellij.platform.projectView.settings.ProjectViewPaneOptionDTO
+import com.intellij.platform.projectView.settings.ProjectViewPaneSettingsService
 import com.intellij.platform.projectView.settings.ProjectViewPaneSettingsStateDTO
 import com.intellij.pom.Navigatable
 import com.intellij.ui.LoadingNode
@@ -57,6 +64,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
@@ -76,7 +84,9 @@ internal class FrontendProjectViewPaneTreeModel(
   private val project: Project,
   internal val descriptor: ProjectViewPaneDescriptorImpl,
 ) {
-  internal val treeModel = DefaultTreeModelWithCachedPresentation()
+  internal val treeModel = DefaultTreeModelWithCachedPresentation().apply {
+    childrenLoader = { node -> if (node is Node) preloadChildren(node) }
+  }
   internal val rootChildren: StateFlow<List<TreePath>>
     field = MutableStateFlow(emptyList())
 
@@ -106,6 +116,12 @@ internal class FrontendProjectViewPaneTreeModel(
   internal val selectionRequests: ReceiveChannel<ProjectViewSelectNodeEvent>
     field = Channel<ProjectViewSelectNodeEvent>(capacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
+  internal val isEffectivelyEmpty: Boolean
+    get() {
+      val root = treeModel.root ?: return true
+      return root.children().asSequence().none { (it as? Node)?.projectViewNode?.isSynthetic() == false }
+    }
+
   private val loadRequests = Channel<Long>(capacity = Channel.UNLIMITED)
 
   suspend fun manage() {
@@ -130,10 +146,16 @@ internal class FrontendProjectViewPaneTreeModel(
     // but we don't want to flash the loading node every time that happens (e.g., when visiting the tree).
     // 2. If the children are not loaded, but there are still some children already (cached nodes),
     // we definitely don't want to add a loading node into the mix.
-    // So only when loading the children for the first time (!isChildrenLoaded) and there are no nodes, we add a loading node.
-    if (!parent.isChildrenLoaded && parent.childCount == 0) {
-      LOG.debug { "Inserting a temporary loading node into $parent" }
-      treeModel.insertChild(parent, 0, LoadingNode())
+    // So only when loading the children for the first time (not LOADED) and there are no nodes, we add a loading node.
+    when (parent.childrenState) {
+      ChildrenState.NOT_LOADED, ChildrenState.LOADING -> {
+        parent.childrenState = ChildrenState.LOADING
+        if (parent.childCount == 0) {
+          LOG.debug { "Inserting a temporary loading node into $parent" }
+          treeModel.insertChild(parent, 0, LoadingNode())
+        }
+      }
+      ChildrenState.LOADED -> { }
     }
     sendRequest(ProjectViewPaneLoadChildrenRequest(nodeId))
   }
@@ -161,6 +183,21 @@ internal class FrontendProjectViewPaneTreeModel(
   }
 
   /**
+   * Requests the backend to load the children of the given node once. Called by the children preloader through the [treeModel].
+   *
+   * Unlike [requestLoadChildren], it does nothing if the children are loaded or loading.
+   */
+  private fun preloadChildren(node: Node) {
+    when (node.childrenState) {
+      ChildrenState.NOT_LOADED -> {
+        node.childrenState = ChildrenState.LOADING
+        requestLoadChildren(node.id)
+      }
+      ChildrenState.LOADING, ChildrenState.LOADED -> { }
+    }
+  }
+
+  /**
    * Requests the backend to cut/copy/paste/delete the given nodes. Called by
    * [FrontendProjectViewCutCopyPasteDeleteProvider], which only ever knows the node IDs: PSI, and therefore the
    * actual work, lives on the backend.
@@ -183,6 +220,14 @@ internal class FrontendProjectViewPaneTreeModel(
   
   internal fun requestDnD(sourceIDs: List<Long>, targetID: Long, action: DnDAction) {
     sendRequest(ProjectViewPaneDnDRequest(sourceIDs, targetID, action))
+  }
+
+  internal fun requestExternalDrop(files: List<ProjectViewExternalFileDTO>, targetID: Long, action: DnDAction) {
+    sendRequest(ProjectViewPaneExternalDropRequest(files, targetID, action))
+  }
+
+  internal fun requestSendDropToClient(nodeIds: List<Long>) {
+    sendRequest(ProjectViewPaneSendDropToClientRequest(nodeIds))
   }
 
   internal fun getOptionSupport(): ProjectViewActionSupport = optionSupport
@@ -208,7 +253,7 @@ internal class FrontendProjectViewPaneTreeModel(
             rootChildren.value = parent.children().toList().mapNotNull { (it as? Node)?.treePath }
           }
         }
-        parent.isChildrenLoaded = true
+        parent.childrenState = ChildrenState.LOADED
       }
       is ProjectViewNodeAdded -> {
         val parent = getNodeById(event.parentId) ?: return
@@ -228,12 +273,10 @@ internal class FrontendProjectViewPaneTreeModel(
         val parent = getNodeById(event.parentId) ?: return
         val node = getNodeById(event.childModel.id) ?: return
         treeModel.updateNode(node, event.childModel) // refresh the presentation
-        // Reposition the same Node object (preserving its subtree and its nodeById entry) by
-        // detaching and re-attaching it. removeChild + insertChild keep the Swing model consistent.
+        // Reposition the same Node object (preserving its subtree and its nodeById entry).
         val from = parent.getIndex(node)
         if (from >= 0 && from != event.newIndex) {
-          treeModel.removeChild(parent, from)
-          treeModel.insertChild(parent, event.newIndex, node)
+          treeModel.moveChild(parent, from, event.newIndex)
         }
       }
       is ProjectViewChildRemoved -> {
@@ -382,14 +425,17 @@ internal class FrontendProjectViewPaneTreeModel(
 
   internal suspend fun awaitNodeChildren(node: Node, condition: () -> Boolean): List<Node>? {
     if (!condition()) return null
-    if (!node.isChildrenLoaded) { // request in the case it wasn't requested before
-      loadChildren(node.id)
+    when (node.childrenState) {
+      // Request also when loading, because the backend drops a request between two sessions.
+      ChildrenState.NOT_LOADED, ChildrenState.LOADING -> loadChildren(node.id)
+      ChildrenState.LOADED -> { }
     }
     var epoch = 0L
     while (condition()) {
-      if (node.isChildrenLoaded) {
-        // The cast to Node should be safe now, as isChildrenLoaded implies no cached children.
-        return node.children().asSequence().map { it as Node }.toList()
+      when (node.childrenState) {
+        ChildrenState.NOT_LOADED, ChildrenState.LOADING -> { }
+        // The cast to Node should be safe now, as LOADED implies no cached children.
+        ChildrenState.LOADED -> return node.children().asSequence().map { it as Node }.toList()
       }
       epoch = updateEpoch.first { it > epoch }
     }
@@ -398,9 +444,13 @@ internal class FrontendProjectViewPaneTreeModel(
 
   internal fun createNavigatable(model: ProjectViewNodeModel): Navigatable = NavigatableNode(model)
 
+  internal fun openInRightSplit(models: List<ProjectViewNodeModel>) {
+    sendRequest(ProjectViewPaneNavigateRequest(models.map { it.id }, requestFocus = true, openInRightSplit = true))
+  }
+
   private inner class NavigatableNode(private val model: ProjectViewNodeModel) : Navigatable {
     override fun navigate(requestFocus: Boolean) {
-      sendRequest(ProjectViewPaneNavigateRequest(model.id, requestFocus))
+      sendRequest(ProjectViewPaneNavigateRequest(listOf(model.id), requestFocus))
     }
 
     override fun canNavigate(): Boolean = model.canNavigate()
@@ -408,14 +458,33 @@ internal class FrontendProjectViewPaneTreeModel(
     override fun canNavigateToSource(): Boolean = model.canNavigateToSource()
   }
 
+  /**
+   * Gives the actions the option states of the pane and sends the option changes to the pane.
+   *
+   * On the frontend, this class takes the values of the [ProjectViewFrontendState] options from that component, not from the pane.
+   * It also changes these options in that component, without a request to the pane.
+   */
   private inner class ActionSupport : ProjectViewActionSupport {
     private val actionState = MutableStateFlow<ProjectViewPaneSettingsStateDTO?>(null)
+    private val frontendState = ProjectViewFrontendState.getInstance(project)
 
-    override fun getActionState(): ProjectViewPaneSettingsStateDTO? = actionState.value
+    override fun getActionState(): ProjectViewPaneSettingsStateDTO? {
+      val actionState = actionState.value
+      if (!IdeProductMode.isFrontend) return actionState
+      return actionState?.withFrontendOptions(frontendState.options.value)
+    }
 
-    override fun getActionStateFlow(): Flow<ProjectViewPaneSettingsStateDTO?> = actionState.asStateFlow()
+    override fun getActionStateFlow(): Flow<ProjectViewPaneSettingsStateDTO?> {
+      if (!IdeProductMode.isFrontend) return actionState.asStateFlow()
+      return combine(actionState, frontendState.options) { actionState, options -> actionState?.withFrontendOptions(options) }
+    }
 
     override fun requestOptionValueChange(option: ProjectViewPaneOptionDTO, newValue: Boolean) {
+      if (IdeProductMode.isFrontend && frontendState.options.value.getFrontendOwnedValue(option) != null) {
+        ProjectViewPaneSettingsService.getInstance(project).setOptionSelected(option.fromDTO(), newValue)
+        ProjectViewOptionMenuUpdater.getInstance(project).updateMenu()
+        return
+      }
       sendRequest(ProjectViewPaneChangeOptionValueRequest(option, newValue))
     }
 
@@ -444,7 +513,7 @@ internal class Node(
   val projectViewNode: ProjectViewNodeModelImpl<*>
     get() = userObject as ProjectViewNodeModelImpl<*>
 
-  var isChildrenLoaded: Boolean = false
+  var childrenState: ChildrenState = ChildrenState.NOT_LOADED
 
   val id: Long
     get() = projectViewNode.id
@@ -459,7 +528,32 @@ internal class Node(
   override fun toString(): String = "{${if (isLeaf) "-" else "+"}[${projectViewNode.id}] ${projectViewNode.presentation.mainText}}"
 }
 
+internal enum class ChildrenState {
+  NOT_LOADED,
+  LOADING,
+  LOADED,
+}
+
 internal val Node.treePath: TreePath
   get() = CachingTreePath(path)
+
+private fun ProjectViewPaneSettingsStateDTO.withFrontendOptions(options: ProjectViewFrontendState.Options): ProjectViewPaneSettingsStateDTO {
+  return copy(optionStates = optionStates.mapValues { (option, optionState) ->
+    val frontendValue = options.getFrontendOwnedValue(option)
+    if (frontendValue == null) optionState else optionState.copy(isSelected = frontendValue)
+  })
+}
+
+/**
+ * Returns the value of an option that [ProjectViewFrontendState] owns, or `null` if the pane owns the option.
+ */
+private fun ProjectViewFrontendState.Options.getFrontendOwnedValue(option: ProjectViewPaneOptionDTO): Boolean? {
+  return when (option) {
+    ProjectViewPaneOptionDTO.AUTOSCROLL_TO_SOURCE -> autoscrollToSource
+    ProjectViewPaneOptionDTO.OPEN_DIRECTORIES_WITH_SINGLE_CLICK -> openDirectoriesWithSingleClick
+    ProjectViewPaneOptionDTO.AUTOSCROLL_FROM_SOURCE -> autoscrollFromSource
+    else -> null
+  }
+}
 
 private val LOG = logger<FrontendProjectViewPaneTreeModel>()

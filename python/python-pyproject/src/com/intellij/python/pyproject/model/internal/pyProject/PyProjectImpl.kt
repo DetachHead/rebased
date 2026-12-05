@@ -2,8 +2,11 @@ package com.intellij.python.pyproject.model.internal.pyProject
 
 import com.intellij.openapi.diagnostic.fileLogger
 import com.intellij.openapi.module.Module
+import com.intellij.platform.workspace.jps.entities.ModuleEntity
 import com.intellij.platform.workspace.storage.ImmutableEntityStorage
+import com.intellij.python.pyproject.model.evolution.ownSdkReferenceOf
 import com.intellij.workspaceModel.ide.legacyBridge.findModuleEntity
+import com.intellij.util.PlatformUtils
 import com.intellij.workspaceModel.ide.toPath
 import com.jetbrains.python.project.PyProject
 import com.jetbrains.python.sdk.internal.PYTHON_FACET_ID
@@ -16,9 +19,7 @@ internal data class PyProjectImpl private constructor(override val baseDir: Path
     private val log = fileLogger()
     fun create(module: Module, snapshot: ImmutableEntityStorage): PyProjectImpl? {
       val moduleEntity = module.findModuleEntity(snapshot) ?: return null
-      if (moduleEntity.type?.name != PYTHON_MODULE_ID && moduleEntity.facets.none { it.typeId.name == PYTHON_FACET_ID }) {
-        return null
-      }
+      if (!isPythonProject(moduleEntity)) return null
       val roots = moduleEntity.contentRoots
       val root = when (val n = roots.size) {
         0 -> return null
@@ -36,5 +37,24 @@ internal data class PyProjectImpl private constructor(override val baseDir: Path
       }
       return PyProjectImpl(root.url.toPath(), residesOnModule = module)
     }
+
+    /**
+     * Whether [moduleEntity] is a Python project. A module with a content root is a Python project when one of these is
+     * true:
+     * * its type is Python;
+     * * it has a Python facet;
+     * * the IDE is PyCharm, where the default module type is Python. A module without a type, or of another type, such
+     *   as one that another IDE made, is then a Python project too. The check does not read the default module type:
+     *   `ModuleTypeManager` off the EDT can deadlock on the class initialization of `ModuleType`, see
+     *   [IJPL-261327](https://youtrack.jetbrains.com/issue/IJPL-261327);
+     * * it names an interpreter itself, see [ownSdkReferenceOf]. A module of another IDE, such as a Java module, then is
+     *   one. An inherited project SDK does not count.
+     */
+    private fun isPythonProject(moduleEntity: ModuleEntity): Boolean =
+      moduleEntity.type?.name == PYTHON_MODULE_ID ||
+      moduleEntity.facets.any { it.typeId.name == PYTHON_FACET_ID } ||
+      // Not the default module type of `ModuleTypeManager`: off the EDT it can deadlock, see IJPL-261327.
+      PlatformUtils.isPyCharm() ||
+      ownSdkReferenceOf(moduleEntity) != null
   }
 }

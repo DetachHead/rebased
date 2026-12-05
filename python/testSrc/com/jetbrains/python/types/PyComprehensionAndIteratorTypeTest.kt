@@ -7,6 +7,7 @@ import com.jetbrains.python.allure.Layers
 import com.jetbrains.python.allure.Subsystems
 import com.jetbrains.python.fixtures.PyCodeInsightTestCase
 import com.jetbrains.python.psi.LanguageLevel
+import com.jetbrains.python.psi.impl.PyPrefixExpressionImpl
 import com.jetbrains.python.psi.impl.PyYieldExpressionImpl
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
@@ -163,7 +164,7 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
       def f(x): ...
       with f([expr for expr in range(10)]) as _: # type: str
       #    │  └ TYPE int
-      #    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ WARNING Expected type 'contextlib.AbstractContextManager', got 'None' instead
+      #    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ WARNING Expected type 'AbstractContextManager', got 'None' instead
           pass
       """.trimIndent())
   }
@@ -310,7 +311,7 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
       from typing import Iterable
 
       class A[T](Iterable[T]): ...
-      #     └ WEAK-WARNING Class A must implement all abstract methods
+      #     └ WEAK_WARNING Class A must implement all abstract methods
 
       def f(a: A[int]):
           for x in a:
@@ -324,7 +325,7 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
       from typing import Iterable, LiteralString
 
       class A[T](Iterable[T]): ...
-      #     └ WEAK-WARNING Class A must implement all abstract methods
+      #     └ WEAK_WARNING Class A must implement all abstract methods
 
       def f(a: A[LiteralString]):
           for x in a:
@@ -667,11 +668,11 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
               pass
 
           for x in 42:
-      #            ^^ WARNING Expected type 'collections.Iterable', got 'Literal[42]' instead
+      #            ^^ WARNING Expected type 'Iterable', got 'Literal[42]' instead
                   pass
 
           for x in f('foo', p1):
-      #            ^^^^^^^^^^^^ WARNING Expected type 'collections.Iterable', got 'Literal[10] | Unknown' instead
+      #            ^^^^^^^^^^^^ WARNING Expected type 'Iterable', got 'Literal[10] | Unknown' instead
                   pass
 
       def f(c, x):
@@ -679,6 +680,16 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
               return 10
           else:
               return x
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-90559"])
+    fun `not iterable message renders the expected protocol as a type`() = test("""
+      async def f():
+          for _ in 1: ...
+      #            └ WARNING Expected type 'Iterable', got 'Literal[1]' instead
+          async for _ in 1: ...
+      #                  └ WARNING Expected type 'AsyncIterable', got 'Literal[1]' instead
       """.trimIndent())
 
     @Test
@@ -693,7 +704,7 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
 
       def test_second_form_fail():
           for chunk in iter(10, ''):
-      #                    ^^^^^^^^ WARNING No overload of 'iter' matches the arguments. Argument types: (Literal[10], Literal[""]). Expected one of: (object: () -> _T | None, sentinel: None), (object: () -> _T, sentinel: object)
+      #                    ^^^^^^^^ WARNING No overload of 'iter' matches the arguments. Argument types: (Literal[10], Literal[""]). Expected one of: (object: SupportsIter[_SupportsNextT_co]), (object: _GetItemIterable[_T]), (object: () -> _T | None, sentinel: None), (object: () -> _T, sentinel: object)
                   pass
 
       def test_first_form():
@@ -838,6 +849,22 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
       # └ TYPE Generator[Literal[1], Unknown, Literal["foo"]]
       """.trimIndent())
 
+    @TestFor(issues = ["PY-92828"])
+    @Test
+    @TestCaseOptions(assertRecursionPrevention = false)
+    fun `yielded tuple type after the type of the generator function`() = test("""
+      def g(line):
+      #   └ TYPE def g(line: {find, startswith}) -> Generator[tuple[Literal[0], Literal["def"]] | tuple[Unknown, Literal["if"]], Unknown, None]
+          found = line.find(":")
+          while -1 < found:
+              if line.startswith("def"):
+                  yield 0, "def"
+      #                  └ TYPE tuple[Literal[0], Literal["def"]]
+              elif line.startswith("if"):
+                  yield found, "if"
+              found = line.find(":", found + 1)
+      """.trimIndent())
+
     @TestFor(issues = ["PY-20710"])
     @Test
     fun `yield expression type from generator send type hint`() = test("""
@@ -938,7 +965,7 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
 
       l = lambda: (yield from gen1()) or (yield from gen2())
       expr = l()
-      # └ TYPE Generator[int | Literal["str"], str | Unknown, bool | Literal[True]]
+      # └ TYPE Generator[int | Literal["str"], str | Unknown, Literal[True]]
       """.trimIndent())
 
     @TestFor(issues = ["PY-6702"])
@@ -1090,10 +1117,10 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
       def g():
           yield from CustomIterable()
           yield from CustomIterable2()
-          yield from NonIterable() # WARNING Expected type 'collections.Iterable', got 'NonIterable' instead
+          yield from NonIterable() # WARNING Expected type 'Iterable', got 'NonIterable' instead
           yield from [42]
           yield from "hello"
-          yield from object() # WARNING Expected type 'collections.Iterable', got 'object' instead
+          yield from object() # WARNING Expected type 'Iterable', got 'object' instead
       """.trimIndent())
 
     @TestFor(issues = ["PY-12944"])
@@ -1290,6 +1317,18 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
       """.trimIndent())
 
     @Test
+    @TestFor(classes = [PyPrefixExpressionImpl::class])
+    fun `await an object whose __await__ returns no generator`() = test("""
+      class C:
+          def __await__(self):
+              pass
+
+      async def foo():
+          expr = await C()
+      #   └ TYPE Unknown
+      """.trimIndent())
+
+    @Test
     fun `async def return type`() = test("""
       async def foo(x):
           await x
@@ -1365,7 +1404,7 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
           yield 42
       async def asyncusage():
           expr = await asyncgen().__anext__()
-      #       └ TYPE () -> CoroutineType[Unknown, Unknown, None] FIXME int
+      #       └ TYPE def asyncusage() -> CoroutineType[Unknown, Unknown, None] FIXME int
       """.trimIndent())
 
     @TestFor(issues = ["PY-20770"])
@@ -1384,7 +1423,7 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
           yield 42
       async def asyncusage():
           expr = await asyncgen().asend("hello")
-      #       └ TYPE () -> CoroutineType[Unknown, Unknown, None] FIXME int
+      #       └ TYPE def asyncusage() -> CoroutineType[Unknown, Unknown, None] FIXME int
       """.trimIndent())
 
     @TestFor(issues = ["PY-20770"])
@@ -1481,7 +1520,7 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
           yield 10
       async def run():
           expr = [await z for z in [asyncgen().__anext__()]]
-      #       └ TYPE () -> CoroutineType[Unknown, Unknown, None] FIXME list[int]
+      #       └ TYPE def run() -> CoroutineType[Unknown, Unknown, None] FIXME list[int]
       """.trimIndent())
 
     @TestFor(issues = ["PY-20770"])
@@ -1493,7 +1532,7 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
           yield asyncgen().__anext__()
       async def run():
           expr = [await z async for z in asyncgen2()]
-      #       └ TYPE () -> CoroutineType[Unknown, Unknown, None] FIXME list[int]
+      #       └ TYPE def run() -> CoroutineType[Unknown, Unknown, None] FIXME list[int]
       """.trimIndent())
 
     @TestFor(issues = ["PY-22181"])
@@ -1594,7 +1633,7 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
               pass
       async def foo():
           async with AContext() as c:
-      #              ^^^^^^^^^^ WARNING Expected type 'contextlib.AbstractAsyncContextManager', got 'AContext' instead
+      #              ^^^^^^^^^^ WARNING Expected type 'AbstractAsyncContextManager', got 'AContext' instead
               expr = c
       #       └ TYPE str
       """.trimIndent())
@@ -1746,7 +1785,7 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
           else:
               print('end')
 
-          async for i in []: # WARNING Expected type 'collections.AsyncIterable', got 'list[Unknown]' instead
+          async for i in []: # WARNING Expected type 'AsyncIterable', got 'list[Unknown]' instead
               pass
 
 
@@ -1775,7 +1814,7 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
 
 
       async def run():
-          for i in asyncgen(): # WARNING Expected type 'collections.Iterable', got 'AsyncGenerator[Literal[10], Unknown]' instead
+          for i in asyncgen(): # WARNING Expected type 'Iterable', got 'AsyncGenerator[Literal[10], Unknown]' instead
               print(i)
       """.trimIndent())
 
@@ -1804,16 +1843,16 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
       def gen():
           yield 10
       async def run():
-          {i async for i in gen()} # WARNING Expected type 'collections.AsyncIterable', got 'Generator[Literal[10], Unknown, None]' instead
-          [i async for i in gen()] # WARNING Expected type 'collections.AsyncIterable', got 'Generator[Literal[10], Unknown, None]' instead
-          {i: i ** 2 async for i in gen()} # WARNING Expected type 'collections.AsyncIterable', got 'Generator[Literal[10], Unknown, None]' instead
-          (i ** 2 async for i in gen()) # WARNING Expected type 'collections.AsyncIterable', got 'Generator[Literal[10], Unknown, None]' instead
-          list(i async for i in gen()) # WARNING Expected type 'collections.AsyncIterable', got 'Generator[Literal[10], Unknown, None]' instead
+          {i async for i in gen()} # WARNING Expected type 'AsyncIterable', got 'Generator[Literal[10], Unknown, None]' instead
+          [i async for i in gen()] # WARNING Expected type 'AsyncIterable', got 'Generator[Literal[10], Unknown, None]' instead
+          {i: i ** 2 async for i in gen()} # WARNING Expected type 'AsyncIterable', got 'Generator[Literal[10], Unknown, None]' instead
+          (i ** 2 async for i in gen()) # WARNING Expected type 'AsyncIterable', got 'Generator[Literal[10], Unknown, None]' instead
+          list(i async for i in gen()) # WARNING Expected type 'AsyncIterable', got 'Generator[Literal[10], Unknown, None]' instead
 
           dataset = {data async for line in gen()
-      #                                     ^^^^^ WARNING Expected type 'collections.AsyncIterable', got 'Generator[Literal[10], Unknown, None]' instead
+      #                                     ^^^^^ WARNING Expected type 'AsyncIterable', got 'Generator[Literal[10], Unknown, None]' instead
                           async for data in gen()
-      #                                     ^^^^^ WARNING Expected type 'collections.AsyncIterable', got 'Generator[Literal[10], Unknown, None]' instead
+      #                                     ^^^^^ WARNING Expected type 'AsyncIterable', got 'Generator[Literal[10], Unknown, None]' instead
                           if check(data)}
       """.trimIndent())
 
@@ -1824,16 +1863,16 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
       async def asyncgen():
           yield 10
       async def run():
-          {i for i in asyncgen()} # WARNING Expected type 'collections.Iterable', got 'AsyncGenerator[Literal[10], Unknown]' instead
-          [i for i in asyncgen()] # WARNING Expected type 'collections.Iterable', got 'AsyncGenerator[Literal[10], Unknown]' instead
-          {i: i ** 2 for i in asyncgen()} # WARNING Expected type 'collections.Iterable', got 'AsyncGenerator[Literal[10], Unknown]' instead
-          (i ** 2 for i in asyncgen()) # WARNING Expected type 'collections.Iterable', got 'AsyncGenerator[Literal[10], Unknown]' instead
-          list(i for i in asyncgen()) # WARNING Expected type 'collections.Iterable', got 'AsyncGenerator[Literal[10], Unknown]' instead
+          {i for i in asyncgen()} # WARNING Expected type 'Iterable', got 'AsyncGenerator[Literal[10], Unknown]' instead
+          [i for i in asyncgen()] # WARNING Expected type 'Iterable', got 'AsyncGenerator[Literal[10], Unknown]' instead
+          {i: i ** 2 for i in asyncgen()} # WARNING Expected type 'Iterable', got 'AsyncGenerator[Literal[10], Unknown]' instead
+          (i ** 2 for i in asyncgen()) # WARNING Expected type 'Iterable', got 'AsyncGenerator[Literal[10], Unknown]' instead
+          list(i for i in asyncgen()) # WARNING Expected type 'Iterable', got 'AsyncGenerator[Literal[10], Unknown]' instead
 
           dataset = {data for line in asyncgen()
-      #                               ^^^^^^^^^^ WARNING Expected type 'collections.Iterable', got 'AsyncGenerator[Literal[10], Unknown]' instead
+      #                               ^^^^^^^^^^ WARNING Expected type 'Iterable', got 'AsyncGenerator[Literal[10], Unknown]' instead
                           for data in asyncgen()
-      #                               ^^^^^^^^^^ WARNING Expected type 'collections.Iterable', got 'AsyncGenerator[Literal[10], Unknown]' instead
+      #                               ^^^^^^^^^^ WARNING Expected type 'Iterable', got 'AsyncGenerator[Literal[10], Unknown]' instead
                           if check(data)}
       """.trimIndent())
 
@@ -1908,7 +1947,7 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
         "little_list": ['a', 'b'],
     }
 
-    for element in KWARGS["little_list"]: # WARNING Expected type 'collections.Iterable', got 'bool | list[str]' instead
+    for element in KWARGS["little_list"]: # WARNING Expected type 'Iterable', got 'bool | list[str]' instead
         print(element)
     """.trimIndent())
 
@@ -1934,7 +1973,7 @@ class PyComprehensionAndIteratorTypeTest : PyCodeInsightTestCase() {
     for x in C1:
         pass
 
-    for y in C2: # WARNING Expected type 'collections.Iterable', got 'type[C2]' instead
+    for y in C2: # WARNING Expected type 'Iterable', got 'type[C2]' instead
         pass
 
     for z in B1:

@@ -6,6 +6,7 @@ import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.PerformanceUnitTest;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import com.intellij.tools.ide.metrics.benchmark.Benchmark;
+import com.jetbrains.jsonSchema.JsonSchemaCatalogEntry;
 import com.jetbrains.jsonSchema.JsonSchemaHeavyAbstractTest;
 import com.jetbrains.jsonSchema.ide.JsonSchemaService;
 import org.jetbrains.annotations.NotNull;
@@ -35,6 +36,8 @@ public class JsonSchemaCatalogManagerTest extends BasePlatformTestCase {
   public void testCircleCI() {
     doTest(".circleci/config.yml", "https://json.schemastore.org/circleciconfig.json");
     doTest(".circleci/config.disable.yml", null);
+    doTest("site/.circleci/config.yml", "https://json.schemastore.org/circleciconfig.json");
+    doTest("a/b/.circleci/config.yml", "https://json.schemastore.org/circleciconfig.json");
   }
 
   public void testGithubWorkflow() {
@@ -42,6 +45,26 @@ public class JsonSchemaCatalogManagerTest extends BasePlatformTestCase {
     doTest(".github/workflows/main.yaml", "https://json.schemastore.org/github-workflow.json");
     doTest(".github/workflows/a/linter.yml", null);
     doTest(".github/workflows/b/main.yaml", null);
+    doTest("site/.github/workflows/nodejs.yml", "https://json.schemastore.org/github-workflow.json");
+    doTest("site/.github/workflows/a/linter.yml", null);
+  }
+
+  public void testInnerDirectoryWildcard() {
+    doTest("db/changelog/main.yaml", "https://json.schemastore.org/liquibase-3.2.json");
+    doTest("db/changelog/v1/main.yml", "https://json.schemastore.org/liquibase-3.2.json");
+    doTest("app/db/changelog/main.json", "https://json.schemastore.org/liquibase-3.2.json");
+    doTest("app/db/changelog/v1/v2/main.yaml", "https://json.schemastore.org/liquibase-3.2.json");
+    doTest("db/main.yaml", null);
+  }
+
+  public void testGroupInMask() {
+    doTest("group-single.json", "https://example.com/group-single.json");
+    doTest("a/group-single.yaml", "https://example.com/group-single.json");
+    doTest("group-single.toml", null);
+    doTest(".group-multi/x.json", "https://example.com/group-multi.json");
+    doTest("a/b/.group-multi/x.yaml", "https://example.com/group-multi.json");
+    doTest("a/group-multi.toml", "https://example.com/group-multi.json");
+    doTest(".group-multi/x.toml", null);
   }
 
   public void testMisc() {
@@ -55,11 +78,11 @@ public class JsonSchemaCatalogManagerTest extends BasePlatformTestCase {
   @PerformanceUnitTest
   public void testPerformance() {
     VirtualFile file = myFixture.addFileToProject("some/unknown.json", "").getVirtualFile();
-    VirtualFile schemaFile = myCatalogManager.getSchemaFileForFile(file);
-    Assert.assertNull(schemaFile);
+    JsonSchemaCatalogEntry schemaEntry = myCatalogManager.getSchemaCatalogEntryForFile(file);
+    Assert.assertNull(schemaEntry);
     Benchmark.newBenchmark(getTestName(false), () -> {
       for (int i = 0; i < 1000000; i++) {
-        VirtualFile result = myCatalogManager.getSchemaFileForFile(file);
+        JsonSchemaCatalogEntry result = myCatalogManager.getSchemaCatalogEntryForFile(file);
         Assert.assertNull(result);
       }
     }).start();
@@ -67,8 +90,8 @@ public class JsonSchemaCatalogManagerTest extends BasePlatformTestCase {
 
   private void doTest(@NotNull String filePath, @Nullable String expectedSchemaUrl) {
     VirtualFile file = myFixture.addFileToProject(filePath, "").getVirtualFile();
-    VirtualFile schemaFile = myCatalogManager.getSchemaFileForFile(file);
-    String schemaUrl = schemaFile != null ? schemaFile.getUrl() : null;
+    JsonSchemaCatalogEntry entry = myCatalogManager.getSchemaCatalogEntryForFile(file);
+    String schemaUrl = entry != null ? entry.getUrl() : null;
     Assert.assertEquals(expectedSchemaUrl, schemaUrl);
   }
 
