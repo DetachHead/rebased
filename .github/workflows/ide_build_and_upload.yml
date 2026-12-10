@@ -94,7 +94,7 @@ jobs:
         suffix:
           - '-aarch64'
           - ''
-    runs-on: macos-26
+    runs-on: macos-15
     needs: distributions
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
