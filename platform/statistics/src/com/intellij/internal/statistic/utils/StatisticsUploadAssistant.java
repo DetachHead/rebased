@@ -26,7 +26,8 @@ public final class StatisticsUploadAssistant {
   private static final String ENABLE_LOCAL_STATISTICS_WITHOUT_REPORT = "idea.local.statistics.without.report";
   private static final String USE_TEST_STATISTICS_SEND_ENDPOINT = "idea.use.test.statistics.send.endpoint";
   private static final String USE_TEST_STATISTICS_CONFIG = "idea.use.test.statistics.config";
-  private static final String DISABLE_COLLECT_STATISTICS = "idea.disable.collect.statistics";
+  // disabled in rebased
+  //private static final String DISABLE_COLLECT_STATISTICS = "idea.disable.collect.statistics";
 
   private StatisticsUploadAssistant() {}
 
@@ -167,6 +168,6 @@ public final class StatisticsUploadAssistant {
   }
 
   public static boolean isDisableCollectStatistics() {
-    return Boolean.getBoolean(DISABLE_COLLECT_STATISTICS);
+    return true; // always disabled in rebased
   }
 }
