@@ -4,15 +4,22 @@ package com.jetbrains.python.testing.pyTestFixtures
 import com.intellij.extapi.psi.StubBasedPsiElementBase
 import com.intellij.openapi.module.Module
 import com.intellij.openapi.module.ModuleUtilCore
+import com.intellij.openapi.progress.ProgressManager
+import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.psi.PsiDirectory
 import com.intellij.psi.PsiFile
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.stubs.StubIndex
+import com.intellij.psi.util.CachedValueProvider
+import com.intellij.psi.util.CachedValuesManager
+import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.util.PathUtil
-import com.intellij.util.Processor
 import com.intellij.util.ThreeState
+import com.jetbrains.python.codeInsight.PyCodeInsightCounters
+import com.jetbrains.python.codeInsight.PyCodeInsightCounters.Counter
 import com.jetbrains.python.psi.PyAssignmentStatement
+import com.jetbrains.python.psi.PyClass
 import com.jetbrains.python.psi.PyDecorator
 import com.jetbrains.python.psi.PyDecoratorList
 import com.jetbrains.python.psi.PyElement
@@ -26,9 +33,10 @@ import com.jetbrains.python.psi.PyNamedParameter
 import com.jetbrains.python.psi.PyParenthesizedExpression
 import com.jetbrains.python.psi.PyQualifiedExpression
 import com.jetbrains.python.psi.PyReferenceExpression
-import com.jetbrains.python.psi.PyStarImportElement
 import com.jetbrains.python.psi.PyStringLiteralExpression
 import com.jetbrains.python.psi.PyTupleExpression
+import com.jetbrains.python.psi.PyUtil
+import com.jetbrains.python.psi.impl.PythonLanguageLevelPusher
 import com.jetbrains.python.psi.stubs.PyDecoratorStub
 import com.jetbrains.python.psi.stubs.PyDecoratorStubIndex
 import com.jetbrains.python.psi.stubs.PyTestFixtureDecoratorStub
@@ -39,6 +47,7 @@ import com.jetbrains.python.testing.PyTestFactory
 import com.jetbrains.python.testing.TestRunnerService
 import com.jetbrains.python.testing.autoDetectTests.PyAutoDetectionConfigurationFactory
 import com.jetbrains.python.testing.isTestElement
+import java.util.concurrent.ConcurrentHashMap
 
 private val PyFunction.asFixture: PyTestFixture?
   get() = decoratorList?.decorators?.firstOrNull { it.name in TEST_FIXTURE_DECORATOR_NAMES }?.let { createFixture(it) }
@@ -76,7 +85,7 @@ private fun getFixtureAsExpressionLink(
   val pyExpression = element.expression
   val func = PsiTreeUtil.getParentOfType(pyExpression, PyFunction::class.java) ?: return null
   val fixtureCandidates = getFixtures(module, func, typeEvalContext).filter { o -> o.name == pyExpression.name }
-  return module.baseDir?.path?.let { return findRightFixture(fixtureCandidates, func, pyExpression, typeEvalContext, it) }
+  return module.baseDir?.path?.let { return findRightFixture(fixtureCandidates, func, pyExpression, typeEvalContext, module, it) }
 }
 
 /**
@@ -88,7 +97,7 @@ private fun getFixtureAsStringLink(
   module: Module,
 ): NamedFixtureLink? {
   val fixtureCandidates = getModuleFixtures(module).filter { o -> o.name == element.stringValue }
-  return module.baseDir?.path?.let { return findRightFixture(fixtureCandidates, null, element, typeEvalContext, it) }
+  return module.baseDir?.path?.let { return findRightFixture(fixtureCandidates, null, element, typeEvalContext, module, it) }
 }
 
 data class NamedFixtureLink(val fixture: PyTestFixture, val importElement: PyElement?)
@@ -109,11 +118,13 @@ private fun PyTestFixture.isInConftestInDir(directory: PsiDirectory): Boolean {
  * 3. Import statements in fixture file
  * 4. "conftest.py" files in parent directories
  * 5. Import statements in "conftest.py" file
- * 6. Reserved fixtures in "_pytest" dir
+ * 6. Plugins of the `pytest11` entry points of the installed distributions, and their import statements
+ * 7. Reserved fixtures in "_pytest" dir
  *
  * [fixtureCandidates] All pytest fixtures in a project that could be used by [func].forWhat
  * [func] PyFunction using [pyFixtureElement]
  * [pyFixtureElement] Fixture provided as PyNamedParameter or PyStringLiteralExpression
+ * [module] Module of [pyFixtureElement]
  * [projectPath] Project directory path
  *
  * @return Fixture and import element if fixture was imported or null
@@ -123,6 +134,7 @@ private fun findRightFixture(
   func: PyFunction?,
   pyFixtureElement: PyElement,
   typeEvalContext: TypeEvalContext,
+  module: Module,
   projectPath: String,
 ): NamedFixtureLink? {
   val elementName = pyFixtureElement.getFixtureName() ?: return null
@@ -161,15 +173,20 @@ private fun findRightFixture(
 
   // search in "conftest.py" in parents directories
   if (!fixtureCandidates.isEmpty()) {
+    // The walk ends at `projectPath` or before a parent outside all project content roots, whichever comes first.
+    val fileIndex = ProjectFileIndex.getInstance(currentFile.project)
     var currentDirectory = currentFile.containingDirectory
-    while (currentDirectory != null && currentDirectory.virtualFile.path != projectPath) {
+    while (currentDirectory != null) {
+      ProgressManager.checkCanceled()
       searchInConftest(fixtureCandidates, currentDirectory, elementName, func)?.let { return it }
+      if (currentDirectory.virtualFile.path == projectPath) break
+      currentDirectory = currentDirectory.parentDirectory?.takeIf { fileIndex.getContentRootForFile(it.virtualFile) != null }
+    }
+  }
 
-      currentDirectory.parentDirectory?.let { currentDirectory = it }
-    }
-    currentDirectory?.let {
-      searchInConftest(fixtureCandidates, currentDirectory, elementName, func)?.let { return it }
-    }
+  // search in plugins of the `pytest11` entry points
+  if (!fixtureCandidates.isEmpty()) {
+    searchInEntryPointPlugins(fixtureCandidates, module, elementName, func)?.let { return it }
   }
 
   // search reserved fixture in "_pytest" dir
@@ -201,6 +218,23 @@ private fun searchInConftest(
   (currentDirectory.findFile(CONFTEST_PY) as? PyFile)?.let { pyFile ->
     getFixtureFromImports(pyFile, elementName, func, fixtureCandidates)?.let { return it }
     getFixtureFromPytestPlugins(pyFile, fixtureCandidates)?.let { return it }
+  }
+  return null
+}
+
+/**
+ * Search fixture or imported fixture in the plugins of the `pytest11` entry points.
+ * The import element of the plugin is not in the file of the fixture usage, so the link has no import element.
+ */
+private fun searchInEntryPointPlugins(
+  fixtureCandidates: List<PyTestFixture>,
+  module: Module,
+  elementName: String,
+  func: PyFunction?,
+): NamedFixtureLink? {
+  for (pluginFile in getPytestEntryPointPluginFiles(module)) {
+    fixtureCandidates.find { it.getContainingFile() == pluginFile }?.let { return NamedFixtureLink(it, null) }
+    getFixtureFromImports(pluginFile, elementName, func, fixtureCandidates)?.let { return NamedFixtureLink(it.fixture, null) }
   }
   return null
 }
@@ -259,15 +293,15 @@ private fun findImportedFixtureWithWildcard(
   func: PyFunction?,
   fixtureCandidates: List<PyTestFixture>,
 ): NamedFixtureLink? {
-  val starImportElements = targetFile.importBlock.filter { importStatement -> importStatement.children.any { it is PyStarImportElement } }
-  if (starImportElements.isNotEmpty()) {
+  val starImportStatements = targetFile.fromImports.filter { it.isStarImport }
+  if (starImportStatements.isNotEmpty()) {
     // Map: containing file to fixture
     val fileToFixture =
       fixtureCandidates.mapNotNull { candidate -> (candidate.getContainingFile() as? PyFile)?.let { it to candidate } }.toMap()
     // Map: resolved source file to PyStarImportElement (needs for import reference)
-    val sourceToImport = starImportElements.mapNotNull { elem ->
-      val sourceFile = elem.children.firstOrNull { it is PyReferenceExpression }?.let { it.reference?.resolve() as? PyFile }
-      val starImportElement = elem.children.firstOrNull { it is PyStarImportElement } as? PyStarImportElement
+    val sourceToImport = starImportStatements.mapNotNull { statement ->
+      val sourceFile = statement.resolveImportSource()?.let { PyUtil.turnDirIntoInit(it) } as? PyFile
+      val starImportElement = statement.starImportElement
       if (sourceFile == null || starImportElement == null) {
         null
       }
@@ -357,12 +391,37 @@ internal fun PyFunction.isFixture() = decoratorList?.hasDecorator(TEST_FIXTURE_D
 data class PyTestFixture(val function: PyFunction? = null, val resolveTarget: PyElement? = function, val name: String)
 
 
-fun findDecoratorsByName(module: Module, names: Iterable<String>): Iterable<PyDecorator> =
-  names.flatMap { name ->
+/**
+ * The decorators of [names] in the content and in the libraries of [module].
+ * The result stays on [module] until the PSI changes.
+ */
+fun findDecoratorsByName(module: Module, names: Iterable<String>): Iterable<PyDecorator> {
+  val key = names.toList()
+  val byNames = CachedValuesManager.getManager(module.project).getCachedValue(module) {
+    CachedValueProvider.Result.create(ConcurrentHashMap<List<String>, List<PyDecorator>>(),
+                                     PsiModificationTracker.MODIFICATION_COUNT)
+  }
+  return byNames.getOrPut(key) { computeDecoratorsByName(module, key) }
+}
+
+private fun computeDecoratorsByName(module: Module, names: List<String>): List<PyDecorator> {
+  PyCodeInsightCounters.inc(Counter.FIXTURE_INDEX_SCANS)
+  return names.flatMap { name ->
     StubIndex.getElements(PyDecoratorStubIndex.KEY, name, module.project,
                           GlobalSearchScope.union(
                             arrayOf(module.moduleContentScope, GlobalSearchScope.moduleRuntimeScope(module, true))),
                           PyDecorator::class.java)
+  }
+}
+
+/** The top level fixtures of the module. Class based fixtures are found per class, so they are not here. */
+private fun topLevelModuleFixtures(module: Module): List<PyTestFixture> =
+  CachedValuesManager.getManager(module.project).getCachedValue(module) {
+    CachedValueProvider.Result.create(
+      findDecoratorsByName(module, TEST_FIXTURE_DECORATOR_NAMES)
+        .filter { it.target?.containingClass == null }
+        .mapNotNull { createFixture(it) },
+      PsiModificationTracker.MODIFICATION_COUNT)
   }
 
 
@@ -406,9 +465,7 @@ internal fun getFixtures(module: Module, forWhat: PyFunction, typeEvalContext: T
     forWhat.isSubjectForFixture()
   ) {
     //Fixtures
-    (findDecoratorsByName(module, TEST_FIXTURE_DECORATOR_NAMES)
-       .filter { it.target?.containingClass == null } //We need only top-level functions, class-based fixtures processed above
-       .mapNotNull { createFixture(it) }
+    (topLevelModuleFixtures(module)
      + getCustomFixtures(typeEvalContext, forWhat)
      + PyTestFixture(name = REQUEST_FIXTURE)) // pytest provides `request` without a fixture function
       .filterNot { fixture && it.name == forWhat.name }.toList()  // Do not suggest fixture for itself
@@ -419,17 +476,27 @@ internal fun getFixtures(module: Module, forWhat: PyFunction, typeEvalContext: T
     return topLevelFixtures // Class fixtures can't be used for top level functions
   }
 
-  val classBasedFixtures = mutableListOf<PyTestFixture>()
-  forWhatClass.visitMethods(Processor { func ->
-    func.asFixture?.let { classBasedFixtures.add(it) }
-    true
-  }, true, typeEvalContext)
-  return classBasedFixtures + topLevelFixtures
+  return getClassFixtures(forWhatClass, typeEvalContext) + topLevelFixtures
 }
+
+private fun getClassFixtures(cls: PyClass, typeEvalContext: TypeEvalContext): List<PyTestFixture> =
+  getOwnFixtures(cls) + cls.getAncestorClasses(typeEvalContext).flatMap { getOwnFixtures(it) }
+
+private fun getOwnFixtures(cls: PyClass): List<PyTestFixture> =
+  CachedValuesManager.getCachedValue(cls) {
+    PyCodeInsightCounters.inc(Counter.PYTEST_FIXTURE_SCANS)
+    CachedValueProvider.Result.create(cls.methods.mapNotNull { it.asFixture },
+                                      PsiModificationTracker.MODIFICATION_COUNT,
+                                      PythonLanguageLevelPusher.getLevelModificationTracker())
+  }
 
 private fun getModuleFixtures(module: Module): List<PyTestFixture> {
   return if (isPyTestEnabled(module)) {
-    findDecoratorsByName(module, TEST_FIXTURE_DECORATOR_NAMES).mapNotNull { createFixture(it) }
+    CachedValuesManager.getManager(module.project).getCachedValue(module) {
+      CachedValueProvider.Result.create(
+        findDecoratorsByName(module, TEST_FIXTURE_DECORATOR_NAMES).mapNotNull { createFixture(it) },
+        PsiModificationTracker.MODIFICATION_COUNT)
+    }
   }
   else emptyList()
 }

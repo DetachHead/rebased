@@ -74,6 +74,8 @@ open class PyreflyTypeEvalContext internal constructor(val lspClient: LspClient,
 
     val offsetDetector = PyreflyOffsetDetectorVisitor()
     element.accept(offsetDetector)
+    // An element whose `accept` does not call `visitPyElement` gets no offset. The built-in engine then answers.
+    if (offsetDetector.offset < 0) return null
     // A notebook cell is its own document for the server, so the offset maps to the cell and its URI.
     val request = getDocumentPosition(file, document, offsetDetector.offset)
     val node = PyreflyLsp4jServer.TspNode(request.textDocument.uri, Range(request.position, request.position))
@@ -127,8 +129,8 @@ open class PyreflyTypeEvalContext internal constructor(val lspClient: LspClient,
     }
   }
 
-  private fun buildPyTypeOrAny(pyElement: PyTypedElement, tspType: PyreflyLsp4jServer.TspType): PyType =
-    buildPyType(pyElement, tspType)?.get() ?: PyAnyType.Any
+  private fun buildPyTypeOrAny(pyElement: PyTypedElement, tspType: PyreflyLsp4jServer.TspType): PyType? =
+    buildPyType(pyElement, tspType)?.get() ?: PyAnyType.any
 
   private fun findElement(tspNode: PyreflyLsp4jServer.TspNode): PsiElement? {
     val virtualFile = VirtualFileManager.getInstance().findFileByUrl(tspNode.uri) ?: return null

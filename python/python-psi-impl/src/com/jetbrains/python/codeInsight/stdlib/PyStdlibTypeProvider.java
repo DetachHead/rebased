@@ -5,6 +5,7 @@ import com.google.common.collect.Streams;
 import com.intellij.openapi.util.RecursionManager;
 import com.intellij.openapi.util.Ref;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.psi.util.QualifiedName;
 import com.intellij.util.ObjectUtils;
 import com.intellij.util.containers.ContainerUtil;
@@ -20,6 +21,8 @@ import com.jetbrains.python.psi.PyCallSiteExpression;
 import com.jetbrains.python.psi.PyCallable;
 import com.jetbrains.python.psi.PyClass;
 import com.jetbrains.python.psi.PyDecoratable;
+import com.jetbrains.python.psi.PyDecorator;
+import com.jetbrains.python.psi.PyDecoratorList;
 import com.jetbrains.python.psi.PyElement;
 import com.jetbrains.python.psi.PyExpression;
 import com.jetbrains.python.psi.PyFunction;
@@ -28,11 +31,15 @@ import com.jetbrains.python.psi.PyKnownDecoratorUtil;
 import com.jetbrains.python.psi.PyNumericLiteralExpression;
 import com.jetbrains.python.psi.PyQualifiedNameOwner;
 import com.jetbrains.python.psi.PyReferenceExpression;
+import com.jetbrains.python.psi.PySequenceExpression;
 import com.jetbrains.python.psi.PyTargetExpression;
 import com.jetbrains.python.psi.PyTypedElement;
 import com.jetbrains.python.psi.PyUtil;
 import com.jetbrains.python.psi.impl.PyBuiltinCache;
 import com.jetbrains.python.psi.impl.PyCallExpressionHelper;
+import com.jetbrains.python.psi.impl.PyEvaluator;
+import com.jetbrains.python.psi.impl.PyPsiUtils;
+import com.jetbrains.python.psi.impl.PyReferenceExpressionImpl;
 import com.jetbrains.python.psi.impl.PyTargetExpressionImpl;
 import com.jetbrains.python.psi.impl.PyTypeProvider;
 import com.jetbrains.python.psi.impl.stubs.PyEnumAttributeStubType;
@@ -52,15 +59,19 @@ import com.jetbrains.python.psi.types.PyEnumMemberDeclarationProvider;
 import com.jetbrains.python.psi.types.PyLiteralType;
 import com.jetbrains.python.psi.types.PyTupleType;
 import com.jetbrains.python.psi.types.PyType;
+import com.jetbrains.python.psi.types.PyTypeChecker;
 import com.jetbrains.python.psi.types.PyTypeProviderBase;
+import com.jetbrains.python.psi.types.PyTypeUtil;
 import com.jetbrains.python.psi.types.PyUnionType;
 import com.jetbrains.python.psi.types.TypeEvalContext;
+import com.jetbrains.python.pyi.PyiFile;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -113,9 +124,65 @@ public final class PyStdlibTypeProvider extends PyTypeProviderBase {
       else if (PyNames.FALSE.equals(name) || PyNames.TRUE.equals(name)) {
         return PyBuiltinCache.getInstance(referenceExpression).getBoolType();
       }
+      return getEnumMemberValueTypeInClassBody(referenceExpression, context);
     }
+    PyType boundMethodSelfType = getBoundMethodSelfType(referenceExpression, context);
+    if (boundMethodSelfType != null) {
+      return PyReferenceExpressionImpl.narrowQualifiedReferenceType(referenceExpression, context, () -> boundMethodSelfType);
+    }
+    return getEnumValueTypeOfStubOverride(referenceExpression, context);
+  }
 
-    return null;
+  /**
+   * The {@code __self__} of a bound method is the object that the method is bound to: the instance of a method,
+   * the class of a class method.
+   */
+  private static @Nullable PyType getBoundMethodSelfType(@NotNull PyReferenceExpression referenceExpression,
+                                                         @NotNull TypeEvalContext context) {
+    if (!DUNDER_SELF.equals(referenceExpression.getReferencedName())) return null;
+    if (!(referenceExpression.getQualifier() instanceof PyReferenceExpression methodReference)) return null;
+    if (!(context.getType(methodReference) instanceof PyCallableType callableType)) return null;
+    PyExpression receiver = PyUtil.getBoundMethodReceiver(callableType, methodReference, context);
+    if (receiver == null) return null;
+    PyType receiverType = context.getType(receiver);
+    if (!(callableType.getCallable() instanceof PyFunction function) || function.getModifier() != PyFunction.Modifier.CLASSMETHOD) {
+      return receiverType;
+    }
+    return PyTypeUtil.toStream(receiverType)
+      .map(type -> type instanceof PyClassType classType && !classType.isDefinition() ? classType.toClass() : type)
+      .collect(PyTypeUtil.toUnion(receiverType));
+  }
+
+  /**
+   * In the body of an enum class, the name of a member refers to its assigned value, as in {@code B = A + 1}.
+   * The metaclass turns the values into members only after the class body is executed.
+   */
+  private static @Nullable PyType getEnumMemberValueTypeInClassBody(@NotNull PyReferenceExpression referenceExpression,
+                                                                    @NotNull TypeEvalContext context) {
+    if (!(ScopeUtil.getScopeOwner(referenceExpression) instanceof PyClass cls)) return null;
+    // A base class is not in the statement list, so the metaclass below cannot lead back to this method through a base
+    if (!PsiTreeUtil.isAncestor(cls.getStatementList(), referenceExpression, true)) return null;
+    // A value can name its own attribute, as in `A = A + 1`, and `__metaclass__` can name an attribute of the class
+    return RecursionManager.doPreventingRecursion(referenceExpression, false, () -> {
+      // Resolve first, so that a name from an outer scope, as in `__metaclass__ = Meta`, never needs the metaclass
+      if (!(resolveInEnumClassBody(referenceExpression, cls, context) instanceof PyTargetExpression target)) return null;
+      if (!isCustomEnum(cls, context)) return null;
+      EnumAttributeInfo info = getEnumAttributeInfo(cls, target, context);
+      if (info == null || info.attributeKind != EnumAttributeKind.MEMBER) return null;
+      return info.assignedValueType != null ? info.assignedValueType : PyAnyType.getUnknown();
+    });
+  }
+
+  /**
+   * Returns the attribute of {@code enumClass} that the unqualified {@code referenceExpression} in its body refers to.
+   */
+  private static @Nullable PsiElement resolveInEnumClassBody(@NotNull PyReferenceExpression referenceExpression,
+                                                             @NotNull PyClass enumClass,
+                                                             @NotNull TypeEvalContext context) {
+    if (referenceExpression.isQualified()) return null;
+    List<PsiElement> resolved = PyUtil.multiResolveTopPriority(referenceExpression, PyResolveContext.defaultContext(context));
+    PsiElement element = ContainerUtil.getOnlyItem(resolved);
+    return element != null && ScopeUtil.getScopeOwner(element) == enumClass ? element : null;
   }
 
   private static @Nullable PyType getBaseStringType(@NotNull PsiElement referenceTarget) {
@@ -145,22 +212,28 @@ public final class PyStdlibTypeProvider extends PyTypeProviderBase {
       final String name = qualifiedNameOwner.getQualifiedName();
       if ((PyNames.TYPE_ENUM + ".name").equals(name)) {
         var nameType = getEnumNameType(referenceTarget, context, anchor);
-        return Ref.create(nameType != null ? nameType : PyBuiltinCache.getInstance(referenceTarget).getStrType());
+        return Ref.create(nameType != null ? nameType : ObjectUtils.chooseNotNull(PyBuiltinCache.getInstance(referenceTarget).getStrType(), PyAnyType.getUnknown()));
       }
       else if ((PyNames.TYPE_ENUM_FLAG + ".name").equals(name)) {
-        return Ref.create(PyBuiltinCache.getInstance(referenceTarget).getStrType());
+        var nameType = getEnumNameType(referenceTarget, context, anchor);
+        if (nameType != null) {
+          return Ref.create(nameType);
+        }
+        var builtinCache = PyBuiltinCache.getInstance(referenceTarget);
+        return Ref.create(PyUnionType.unionOrUnknown(ObjectUtils.chooseNotNull(builtinCache.getStrType(), PyAnyType.getUnknown()),
+                                                     ObjectUtils.chooseNotNull(builtinCache.getNoneType(), PyAnyType.getUnknown())));
       }
       else if ("enum.IntEnum.value".equals(name) && anchor instanceof PyReferenceExpression) {
         PyType memberValueType = getEnumValueTypeFromQualifier(anchor, context);
-        return Ref.create(memberValueType != null ? memberValueType : PyBuiltinCache.getInstance(referenceTarget).getIntType());
+        return Ref.create(memberValueType != null ? memberValueType : ObjectUtils.chooseNotNull(PyBuiltinCache.getInstance(referenceTarget).getIntType(), PyAnyType.getUnknown()));
       }
       else if ("enum.StrEnum.value".equals(name) && anchor instanceof PyReferenceExpression) {
         PyType memberValueType = getEnumValueTypeFromQualifier(anchor, context);
-        return Ref.create(memberValueType != null ? memberValueType : PyBuiltinCache.getInstance(referenceTarget).getStrType());
+        return Ref.create(memberValueType != null ? memberValueType : ObjectUtils.chooseNotNull(PyBuiltinCache.getInstance(referenceTarget).getStrType(), PyAnyType.getUnknown()));
       }
       else if ((PyNames.TYPE_ENUM_FLAG + ".value").equals(name) && anchor instanceof PyReferenceExpression) {
         PyType memberValueType = getEnumValueTypeFromQualifier(anchor, context);
-        return Ref.create(memberValueType != null ? memberValueType : PyBuiltinCache.getInstance(referenceTarget).getIntType());
+        return Ref.create(memberValueType != null ? memberValueType : ObjectUtils.chooseNotNull(PyBuiltinCache.getInstance(referenceTarget).getIntType(), PyAnyType.getUnknown()));
       }
       else if ((PyNames.TYPE_ENUM + ".value").equals(name) && anchor instanceof PyReferenceExpression) {
         // An enum value is retrieved programmatically, e.g. MyEnum[name].value, or just type-hinted
@@ -196,6 +269,68 @@ public final class PyStdlibTypeProvider extends PyTypeProviderBase {
     if (enumType == null || !isCustomEnum(enumType.getPyClass(), context)) return null;
     String memberName = enumType instanceof PyLiteralType literalType ? literalType.getEnumMemberName() : null;
     return getEnumMemberValueType(enumType.getPyClass(), memberName, context);
+  }
+
+  private static final String DUNDER_SELF = "__self__";
+  private static final Set<String> ENUM_PROPERTY_DECORATORS = Set.of("enum.property", "types.DynamicClassAttribute");
+
+  /**
+   * The value type of the enum member that qualifies {@code referenceExpression}, when the expression accesses {@code value}
+   * and {@code value} resolves to an override in a stub. The stub declares the override as an enum property.
+   * The qualifier is a member or an instance of the enum, not the enum class.
+   * The member value type is used only when it is known and matches the declared return type of the override.
+   * Otherwise, returns {@code null}.
+   * The overrides in the {@code enum} module are out of scope, because {@link #getEnumType} gives their types.
+   */
+  private static @Nullable PyType getEnumValueTypeOfStubOverride(@NotNull PyReferenceExpression referenceExpression,
+                                                                 @NotNull TypeEvalContext context) {
+    if (!"value".equals(referenceExpression.getReferencedName()) || AccessDirection.of(referenceExpression) != AccessDirection.READ) {
+      return null;
+    }
+    List<PsiElement> resolved = PyUtil.multiResolveTopPriority(referenceExpression, PyResolveContext.defaultContext(context));
+    if (!(ContainerUtil.getOnlyItem(resolved) instanceof PyFunction function) ||
+        !(function.getContainingFile() instanceof PyiFile stubFile)) {
+      return null;
+    }
+    PyClass cls = function.getContainingClass();
+    if (cls == null || !isCustomEnum(cls, context) || isInEnumModule(cls) || !isEnumProperty(function, stubFile, context)) return null;
+    PyType memberValueType = getEnumValueTypeFromQualifier(referenceExpression, context);
+    if (memberValueType == null || hasAnyOrUnknownMember(memberValueType)) return null;
+    if (context.getType(Objects.requireNonNull(referenceExpression.getQualifier())) instanceof PyClassType qualifierType &&
+        qualifierType.isDefinition()) {
+      return null;
+    }
+    return PyTypeChecker.match(context.getReturnType(function), memberValueType, context) ? memberValueType : null;
+  }
+
+  private static boolean hasAnyOrUnknownMember(@NotNull PyType type) {
+    Collection<PyType> members = type instanceof PyUnionType unionType ? unionType.getMembers() : List.of(type);
+    return ContainerUtil.exists(members, member -> member == null || member instanceof PyAnyType);
+  }
+
+  private static boolean isInEnumModule(@NotNull PyClass cls) {
+    String qualifiedName = cls.getQualifiedName();
+    return qualifiedName != null && qualifiedName.startsWith("enum.");
+  }
+
+  private static boolean isEnumProperty(@NotNull PyFunction function, @NotNull PyiFile stubFile, @NotNull TypeEvalContext context) {
+    PyDecoratorList decoratorList = function.getDecoratorList();
+    if (decoratorList == null) return false;
+    for (PyDecorator decorator : decoratorList.getDecorators()) {
+      QualifiedName qualifiedName = decorator.getQualifiedName();
+      if (qualifiedName == null) continue;
+      // The imports name the decorator also where it does not resolve, as `enum.property` before Python 3.11
+      List<QualifiedName> importedNames = PyKnownDecoratorUtil.importedQualifiedNames(qualifiedName, stubFile);
+      if (importedNames != null && ContainerUtil.exists(importedNames, name -> ENUM_PROPERTY_DECORATORS.contains(name.toString()))) {
+        return true;
+      }
+      for (PsiElement resolved : PyResolveUtil.resolveQualifiedNameInScope(qualifiedName, stubFile, context)) {
+        if (resolved instanceof PyQualifiedNameOwner owner && ENUM_PROPERTY_DECORATORS.contains(owner.getQualifiedName())) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   // Returns the type of enum attribute value transformed by 'EnumType' metaclass or null, if the attribute value is not transformed
@@ -271,6 +406,33 @@ public final class PyStdlibTypeProvider extends PyTypeProviderBase {
       });
   }
 
+  /**
+   * The names that the {@code _ignore_} attribute of {@code enumClass} lists. The metaclass removes them from the
+   * class, so they are no members. The value is a list or a tuple of names, or one string that holds the names
+   * separated by a space or a comma.
+   */
+  @ApiStatus.Internal
+  public static @NotNull Set<String> getIgnoredNames(@NotNull PyClass enumClass, @NotNull TypeEvalContext context) {
+    return PyUtil.getParameterizedCachedValue(enumClass, context, ctx -> computeIgnoredNames(enumClass, ctx));
+  }
+
+  private static @NotNull Set<String> computeIgnoredNames(@NotNull PyClass enumClass, @NotNull TypeEvalContext context) {
+    PyTargetExpression ignoreAttribute = enumClass.findClassAttribute("_ignore_", false, context);
+    if (ignoreAttribute == null || !context.maySwitchToAST(ignoreAttribute)) return Collections.emptySet();
+    PyExpression value = PyPsiUtils.flattenParens(ignoreAttribute.findAssignedValue());
+
+    String names = PyEvaluator.evaluate(value, String.class);
+    if (names != null) {
+      return Arrays.stream(names.replace(',', ' ').split(" ")).map(String::trim).filter(n -> !n.isEmpty())
+        .collect(Collectors.toSet());
+    }
+    if (value instanceof PySequenceExpression sequence) {
+      return Arrays.stream(sequence.getElements()).map(element -> PyEvaluator.evaluate(element, String.class))
+        .filter(Objects::nonNull).collect(Collectors.toSet());
+    }
+    return Collections.emptySet();
+  }
+
   @ApiStatus.Internal
   public static @Nullable EnumAttributeInfo getEnumAttributeInfo(@NotNull PyClass enumClass,
                                                                  @NotNull PyTargetExpression targetExpression,
@@ -280,10 +442,20 @@ public final class PyStdlibTypeProvider extends PyTypeProviderBase {
     var name = targetExpression.getName();
     var protection = targetExpression.getProtectionLevel();
     if (protection == ProtectionLevel.PRIVATE || name == null || isSunder(name) || isDunder(name)) return null;
+    if (getIgnoredNames(enumClass, context).contains(name)) return null;
 
     if (context.maySwitchToAST(targetExpression)) {
       PyExpression value = targetExpression.findAssignedValue();
       if (value == null) return null;
+
+      // An alias names another member in the class body, as in `R = RED`
+      if (PyPsiUtils.flattenParens(value) instanceof PyReferenceExpression referenceExpression) {
+        PsiElement aliased = resolveInEnumClassBody(referenceExpression, enumClass, context);
+        PyLiteralType aliasedMemberType = aliased != null ? getEnumMemberType(aliased, context) : null;
+        if (aliasedMemberType != null) {
+          return new EnumAttributeInfo(aliasedMemberType, EnumAttributeKind.MEMBER_ALIAS);
+        }
+      }
 
       // Framework enums (e.g. Django Choices) transform the declaration before constructing the member: their
       // metaclass/constructor consumes extra tuple elements such as a trailing label. Let a provider model that so
@@ -496,6 +668,34 @@ public final class PyStdlibTypeProvider extends PyTypeProviderBase {
   }
 
   /**
+   * Whether code outside the {@code enum} module builds the member values of {@code enumClass}.
+   * This is a custom {@code __new__} of the enum, or the metaclass of Django choices, which drops the label of a member.
+   * Then a member value need not have the data type of the enum.
+   * Another metaclass passes the declaration on unchanged, as far as the type checker can tell.
+   * An enum that a {@link PyEnumMemberDeclarationProvider} models does not count.
+   */
+  @ApiStatus.Internal
+  public static boolean hasCustomMemberConstruction(@NotNull PyClass enumClass, @NotNull TypeEvalContext context) {
+    for (var provider : PyEnumMemberDeclarationProvider.EP_NAME.getExtensionList()) {
+      if (provider.isApplicable(enumClass, context)) return false;
+    }
+    PyFunction newMethod = enumClass.findMethodByName(PyNames.NEW, true, context);
+    // Only an enum builds its members itself. A `__new__` of a plain mixin is the data type, and its value is checked.
+    if (isCustomEnumMachinery(newMethod) && isEnum(Objects.requireNonNull(newMethod).getContainingClass(), context)) return true;
+    return enumClass.getMetaClassType(true, context) instanceof PyClassType metaClassType &&
+           metaClassType.getPyClass().isSubclass(DJANGO_CHOICES_TYPE, context);
+  }
+
+  private static final String DJANGO_CHOICES_TYPE = "django.db.models.enums.ChoicesType";
+
+  private static boolean isCustomEnumMachinery(@Nullable PyFunction method) {
+    PyClass cls = method != null ? method.getContainingClass() : null;
+    if (cls == null || PyBuiltinCache.getInstance(cls).isBuiltin(cls)) return false;
+    String qualifiedName = cls.getQualifiedName();
+    return qualifiedName == null || !qualifiedName.startsWith("enum.");
+  }
+
+  /**
    * Returns the type of the {@code value} attribute accessed on an enum member. A member that resolves to a specific
    * declaration keeps its precise {@link PyLiteralType literal} value, e.g. {@code I.a.value} is {@code Literal[1]}.
    * Without such a member, the "specific" enum types ({@code IntEnum}, {@code StrEnum}) and plain {@code Enum}s keep
@@ -506,6 +706,12 @@ public final class PyStdlibTypeProvider extends PyTypeProviderBase {
   private static @Nullable PyType getEnumMemberValueType(@NotNull PyClass enumClass,
                                                          @Nullable String memberName,
                                                          @NotNull TypeEvalContext context) {
+    // A data type other than a builtin one constructs the member from the declaration, e.g. a namedtuple base turns
+    // `POINT = 10, 20` into `Point(10, 20)`, so the value is an instance of that base and not the declared tuple.
+    PyType dataTypeValueType = getEnumDataTypeValueType(enumClass, context);
+    if (dataTypeValueType != null) {
+      return dataTypeValueType;
+    }
     // For a specific member, prefer its own (possibly transformed) value type so literals are preserved,
     // e.g. `MyIntChoices.OK.value` is `Literal[1]`, not the widened `int` from the data-type mixin.
     PyTargetExpression memberExpr = memberName != null ? enumClass.findClassAttribute(memberName, false, context) : null;
@@ -525,6 +731,23 @@ public final class PyStdlibTypeProvider extends PyTypeProviderBase {
     // The union collapses to the common type for homogeneous enums (e.g. 'int') and widens to e.g. 'int | str' for
     // heterogeneous ones, instead of incorrectly reporting just the first member's type.
     return PyUnionType.unionOrUnknown(memberValueTypes);
+  }
+
+  /**
+   * The value type of an enum whose data type is a named tuple, as in {@code class Points(Point, Enum)}.
+   * The {@code __new__} of the named tuple builds each member from the declaration, so {@code Points.POINT.value}
+   * is a {@code Point} and not the declared tuple. Returns {@code null} for an enum without such a base.
+   */
+  private static @Nullable PyType getEnumDataTypeValueType(@NotNull PyClass enumClass, @NotNull TypeEvalContext context) {
+    if (getEnumMixinValueType(enumClass, context) != null) return null;
+    for (PyClassLikeType ancestorType : enumClass.getAncestorTypes(context)) {
+      // An enum base without members can derive from the named tuple too, but the member is built by the named tuple
+      if (ancestorType instanceof PyClassType classType && !isEnum(classType.getPyClass(), context) &&
+          PyNamedTupleTypeProvider.Helper.INSTANCE.isNamedTuple(classType, context)) {
+        return classType.toInstance();
+      }
+    }
+    return null;
   }
 
   /**

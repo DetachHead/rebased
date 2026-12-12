@@ -1,6 +1,10 @@
 // Copyright 2000-2025 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package org.jetbrains.intellij.build.impl.qodana
 
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 // list contains non-overridable parameters!
 // user won't be able to change them by using --property in qodana-cli.
@@ -26,9 +30,10 @@ private val COMMON_ADDITIONAL_VM_OPTIONS = listOf(
   "-Dexternal.system.auto.import.headless.async=true",
   "-Dmaven.default.headless.import=true",
   "-Dide.do.not.check.ls.on.startup=true",
+  "-Dfull.scanning.on.startup.can.be.skipped=false", // remove when properly fixing indexing issue
 )
 
-private const val IS_EAP = true
+private const val IS_EAP = false
 
 /**
  * Represents a set of properties specific to the Qodana product.
@@ -38,17 +43,19 @@ private const val IS_EAP = true
  * @property customVmOptions Distribution-specific vm options required for Qodana application.
  */
 class QodanaProductProperties(val productCode: String, val productName: String, private val customVmOptions: List<String> = emptyList()) {
-  fun getAdditionalVmOptions(buildNumber: String): List<String> {
-    val appInfoOptions = listOf(
-      "-Dqodana.product.name=$productName",
-      "-Dqodana.build.number=$productCode-$buildNumber",
-      "-Dqodana.eap=${isEap(productCode)}",
-    )
+  fun getAdditionalVmOptions(buildNumber: String, buildDateInSeconds: Long?): List<String> {
+    val appInfoOptions = buildList {
+      add("-Dqodana.product.name=$productName")
+      add("-Dqodana.build.number=$productCode-$buildNumber")
+      if (buildDateInSeconds != null) {
+        val buildDate = ZonedDateTime.ofInstant(
+          Instant.ofEpochSecond(buildDateInSeconds),
+          ZoneOffset.UTC
+        ).format(DateTimeFormatter.ofPattern("uuuuMMddHHmm"))
+        add("-Dqodana.build.date=$buildDate")
+      }
+      add("-Dqodana.eap=${IS_EAP}")
+    }
     return COMMON_ADDITIONAL_VM_OPTIONS + customVmOptions + appInfoOptions
   }
-}
-
-private fun isEap(productCode: String): Boolean = when (productCode) {
-  "QDRST", "QDRUBY", "QDPOLY" -> true
-  else -> IS_EAP
 }

@@ -9,7 +9,9 @@ import com.intellij.openapi.module.Module
 import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.project.ex.ProjectManagerEx
 import com.intellij.python.junit5Tests.framework.pyModuleFixture
+import com.intellij.python.ruff.server.RuffLspClientDescriptor
 import com.intellij.python.ty.TyLspClientDescriptor
+import com.intellij.testFramework.TestActionEvent
 import com.intellij.testFramework.common.timeoutRunBlocking
 import com.intellij.testFramework.createTestOpenProjectOptions
 import com.intellij.testFramework.junit5.TestApplication
@@ -22,11 +24,15 @@ import org.eclipse.lsp4j.ServerCapabilities
 import org.eclipse.lsp4j.ServerInfo
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 private const val COMMAND = "py89555.printDebugInformation"
 
@@ -124,6 +130,34 @@ internal class PyLspToolCommandActionsTest {
     assertNull(commandAction())
   }
 
+  /** Two servers of one tool run for two groups of modules, and they can initialize at the same time. */
+  @Test
+  @TestFor(issues = ["PY-93375"])
+  fun `two servers that initialize at the same time take each command ID without a collision`() {
+    val commands = (1..50).map { "$COMMAND$it" }
+    val result = initializeResult(commands = commands)
+    val actionIds = commands.map { commandActionId(it) }
+    val executor = Executors.newFixedThreadPool(2)
+    try {
+      repeat(20) {
+        val descriptors = List(2) { TyLspClientDescriptor(moduleFixture.get()) }
+        val start = CyclicBarrier(descriptors.size)
+        descriptors
+          .map { descriptor -> executor.submit { start.await(); descriptor.lspServerListener.serverInitialized(result) } }
+          .forEach { it.get(30, TimeUnit.SECONDS) }
+        assertEquals(emptyList<String>(), actionIds.filter { ActionManager.getInstance().getAction(it) == null },
+                     "each command needs an action while the servers run")
+
+        descriptors.forEach { it.lspServerListener.serverStopped(true) }
+        assertEquals(emptyList<String>(), actionIds.filter { ActionManager.getInstance().getAction(it) != null },
+                     "the stop of both servers must remove each command action")
+      }
+    }
+    finally {
+      executor.shutdownNow()
+    }
+  }
+
   @Test
   fun `a server without server info names the command action after the tool`() {
     val descriptor = TyLspClientDescriptor(moduleFixture.get())
@@ -136,10 +170,39 @@ internal class PyLspToolCommandActionsTest {
     }
   }
 
-  private fun initializeResult(serverInfo: ServerInfo? = ServerInfo("ty")): InitializeResult =
-    InitializeResult(ServerCapabilities().apply { executeCommandProvider = ExecuteCommandOptions(listOf(COMMAND)) }, serverInfo)
+  @Test
+  @TestFor(issues = ["PY-86194"])
+  fun `the Ruff autofix command gets an action that needs an editor`() {
+    val descriptor = RuffLspClientDescriptor(moduleFixture.get())
+    // The listener of the base class registers the actions without the Ruff version lookup, which needs a Ruff executable.
+    val listener = descriptor.PyLspToolDescriptorLspServerListener()
+    listener.serverInitialized(initializeResult(ServerInfo("Ruff"), listOf("ruff.applyAutofix", "ruff.applyOrganizeImports")))
+    try {
+      val action = ActionManager.getInstance().getAction(commandActionId(descriptor, "ruff.applyAutofix"))
+      assertNotNull(action)
+      assertEquals("Ruff: Fix all auto-fixable problems", action.templateText)
+      assertNull(ActionManager.getInstance().getAction(commandActionId(descriptor, "ruff.applyOrganizeImports")))
 
-  private val commandActionId by lazy { "LSP.Command.${TyLspClientDescriptor(moduleFixture.get()).presentableName}.$COMMAND" }
+      val event = TestActionEvent.createTestEvent(action)
+      action.update(event)
+      assertFalse(event.presentation.isEnabled, "the command needs the document of an editor")
+    }
+    finally {
+      listener.serverStopped(true)
+    }
+  }
+
+  private fun initializeResult(serverInfo: ServerInfo? = ServerInfo("ty"), commands: List<String> = listOf(COMMAND)): InitializeResult =
+    InitializeResult(ServerCapabilities().apply { executeCommandProvider = ExecuteCommandOptions(commands) }, serverInfo)
+
+  private val presentableName by lazy { TyLspClientDescriptor(moduleFixture.get()).presentableName }
+
+  private fun commandActionId(command: String): String = "LSP.Command.$presentableName.$command"
+
+  private fun commandActionId(descriptor: PyLspToolDescriptor, command: String): String =
+    "LSP.Command.${descriptor.presentableName}.$command"
+
+  private val commandActionId by lazy { commandActionId(COMMAND) }
 
   private fun commandAction(): AnAction? = ActionManager.getInstance().getAction(commandActionId)
 }

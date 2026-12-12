@@ -78,7 +78,8 @@ jvm_library(
         "//platform/util/coroutines",
         "//plugins/gradle",
         "//plugins/kotlin/gradle/gradle",
-        "//plugins/maven",
+        "//plugins/kotlin/base/plugin",
+        "//plugins/kotlin/base/facet",
     ],
 )
 
@@ -123,7 +124,8 @@ jvm_library(
         "//platform/util/coroutines:coroutines_test_lib",
         "//plugins/gradle:gradle_test_lib",
         "//plugins/kotlin/gradle/gradle:gradle_test_lib",
-        "//plugins/maven:maven_test_lib",
+        "//plugins/kotlin/base/plugin:plugin_test_lib",
+        "//plugins/kotlin/base/facet:facet_test_lib",
     ],
 )
 ### auto-generated section `build intellij.kotlin.compilerReferenceIndex` end

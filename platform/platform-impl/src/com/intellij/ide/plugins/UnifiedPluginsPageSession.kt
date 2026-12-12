@@ -1,6 +1,7 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.intellij.ide.plugins
 
+import com.intellij.diagnostic.rethrowControlFlowException
 import com.intellij.icons.AllIcons
 import com.intellij.ide.CopyProvider
 import com.intellij.ide.IdeBundle
@@ -9,6 +10,7 @@ import com.intellij.ide.plugins.marketplace.statistics.PluginManagerUsageCollect
 import com.intellij.ide.plugins.marketplace.statistics.UnifiedPluginSearchStatistics
 import com.intellij.ide.plugins.marketplace.statistics.enums.PluginManagerOpenSourceEnum
 import com.intellij.ide.plugins.marketplace.statistics.enums.UnifiedPluginSearchSourceKind
+import com.intellij.ide.plugins.marketplace.utils.MarketplaceUrls
 import com.intellij.ide.plugins.newui.LegacyPluginUiHost
 import com.intellij.ide.plugins.newui.PluginManagerCustomizer
 import com.intellij.ide.plugins.newui.PluginModelAsyncOperationsExecutor
@@ -64,6 +66,7 @@ import com.intellij.openapi.actionSystem.DataSink
 import com.intellij.openapi.actionSystem.PlatformDataKeys
 import com.intellij.openapi.actionSystem.UiDataProvider
 import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.application.impl.ApplicationInfoImpl.DEFAULT_PLUGINS_HOST
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.extensions.ExtensionPointName
 import com.intellij.openapi.extensions.PluginId
@@ -93,6 +96,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.awt.BorderLayout
 import java.awt.Container
 import java.awt.Dimension
@@ -154,6 +158,7 @@ internal class UnifiedPluginsPageSession @RequiresEdt(generateAssertion = false 
     compactRows = densityVariant.compactRows,
   )
   private var updateAllOperationEventSink: (PluginModelEvent) -> Unit = {}
+  private val sessionPluginUpdates = host.filterPluginUpdates(pluginUpdates)
   private val listModel = ListPluginModel()
   private val repositoryCache = UnifiedPluginRepositoryCache(pageScope, repositoryDataProviderFactory())
   private val enrichmentReadiness: suspend () -> Unit = {
@@ -163,7 +168,7 @@ internal class UnifiedPluginsPageSession @RequiresEdt(generateAssertion = false 
   private val localSource = UnifiedPluginLocalSourceCoordinator(
     scope = pageScope,
     dataProvider = localDataProviderFactory(host).withEnrichmentReadiness(enrichmentReadiness),
-    updates = pluginUpdates,
+    updates = sessionPluginUpdates,
     hostEvents = host.events,
     sessionId = host.sessionId,
     loadErrorMessage = IdeBundle.message("plugins.configurable.local.plugins.not.loaded"),
@@ -176,7 +181,7 @@ internal class UnifiedPluginsPageSession @RequiresEdt(generateAssertion = false 
     scope = pageScope,
     loadGroup = internalGroupLoader,
     dataEnricher = marketplaceDataProvider,
-    updates = pluginUpdates,
+    updates = sessionPluginUpdates,
     loadingTitle = IdeBundle.message("plugins.configurable.internal"),
     loadErrorMessage = IdeBundle.message("plugins.configurable.internal.plugins.not.loaded"),
     loadingDelay = internalLoadingDelay,
@@ -185,14 +190,14 @@ internal class UnifiedPluginsPageSession @RequiresEdt(generateAssertion = false 
     scope = pageScope,
     initialQuery = initialQueryState,
     dataProvider = marketplaceDataProvider,
-    updates = pluginUpdates,
+    updates = sessionPluginUpdates,
     loadErrorMessage = IdeBundle.message("plugins.configurable.search.result.not.loaded"),
   )
   private val repositorySource = UnifiedPluginRepositorySourceCoordinator(
     scope = pageScope,
     repositoryCache = repositoryCache,
     dataEnricher = marketplaceDataProvider,
-    updates = pluginUpdates,
+    updates = sessionPluginUpdates,
     loadErrorMessage = IdeBundle.message("plugins.configurable.repository.plugins.not.loaded"),
   )
   private val pageSource = UnifiedPluginsPageSourceCoordinator(
@@ -233,6 +238,7 @@ internal class UnifiedPluginsPageSession @RequiresEdt(generateAssertion = false 
   private var pendingUnifiedSearch: PendingUnifiedSearch? = null
   private var renderedRepositoryContentRevision = -1L
   private var pageReadyReported = false
+  private var showMarketplaceLink = false
   private var reportedSourceFailures: Set<UnifiedPluginSourceFailure> = emptySet()
   private var spotlightSearchActive = false
   private var queryIntentRevision = 0L
@@ -318,6 +324,22 @@ internal class UnifiedPluginsPageSession @RequiresEdt(generateAssertion = false 
     renderPageSourceState(pageSource.state.value)
     updateAllButton.render(updateAllController.state.value.presentation)
     pageSourceCollectionJob = contentComponent.launchOnShow("UnifiedPluginsPageSession.pageSource") {
+      launch {
+        val usesDefaultMarketplace = withContext(Dispatchers.IO) {
+          try {
+            MarketplaceUrls.getPluginManagerUrl().equals(DEFAULT_PLUGINS_HOST, ignoreCase = true)
+          }
+          catch (e: Exception) {
+            rethrowControlFlowException(e)
+            Logger.getInstance(UnifiedPluginsPageSession::class.java).warn("Cannot resolve the Marketplace URL", e)
+            false
+          }
+        }
+        if (!disposed && showMarketplaceLink != usesDefaultMarketplace) {
+          showMarketplaceLink = usesDefaultMarketplace
+          renderControllerState()
+        }
+      }
       pageSource.state.collect { state ->
         if (!disposed) renderPageSourceState(state)
       }
@@ -328,9 +350,14 @@ internal class UnifiedPluginsPageSession @RequiresEdt(generateAssertion = false 
       }
     }
     updateAllUpdatesCollectionJob = pageScope.launch(start = CoroutineStart.UNDISPATCHED) {
-      pluginUpdates.combine(localSource.state) { updates, localState ->
-        val installedPluginIds = localState.listModelData.installedModels.keys
-        updates.copy(enabledUpdates = updates.enabledUpdates.filter { it.pluginId in installedPluginIds })
+      sessionPluginUpdates.combine(localSource.state) { updates, localState ->
+        val enabledPluginIds = localState.sections.asSequence()
+          .filter { it.id == PluginSectionId.Installed || it.id == PluginSectionId.Bundled }
+          .flatMap { it.items.asSequence() }
+          .filter { it.rowInput?.enabled == true }
+          .map { it.pluginId }
+          .toHashSet()
+        updates.copy(enabledUpdates = updates.all.filter { it.pluginId in enabledPluginIds })
       }.collect(updateAllController::acceptUpdates)
     }
     PluginManagerUsageCollector.logUnifiedSessionStarted(openSource)
@@ -455,7 +482,7 @@ internal class UnifiedPluginsPageSession @RequiresEdt(generateAssertion = false 
     if (disposed) return
     pendingSelectedPluginIds = pluginIds.toList()
     if (applyPendingSelection()) {
-      view.render(controller.state.value)
+      view.render(controller.state.value, showMarketplaceLink)
     }
   }
 
@@ -686,7 +713,10 @@ internal class UnifiedPluginsPageSession @RequiresEdt(generateAssertion = false 
   private fun applySearchControl(intent: UnifiedPluginSearchControlIntent) {
     if (disposed) return
     queryIntentRevision++
+    val previousRevision = pageSource.state.value.query.revision
     pageSource.applySearchControl(intent)
+    val updatedQuery = pageSource.state.value.query
+    if (updatedQuery.revision != previousRevision) startUnifiedSearch(updatedQuery)
   }
 
   private fun selectOccurrences(occurrenceIds: List<PluginOccurrenceId>) {
@@ -717,8 +747,7 @@ internal class UnifiedPluginsPageSession @RequiresEdt(generateAssertion = false 
           host.requestRestart(customizer, headerComponent)
         }
         else {
-          host.closeSession()
-          PluginManagerConfigurable.shutdownOrRestartApp()
+          host.runRestartButton(headerComponent)
         }
       }
     }
@@ -732,7 +761,7 @@ internal class UnifiedPluginsPageSession @RequiresEdt(generateAssertion = false 
       host.updateCustomRepositoryPlugins(state.settledRepositoryPlugins)
     }
     val data = state.listModelData
-    listModel.replaceAll(data.installedModels, data.errors, data.installationStates, data.updateSources)
+    listModel.replaceAll(data.installedModels, data.errors, data.installationStates, data.updateSources, data.expectedExplanations)
     controller.replaceSourceState(
       query = state.query,
       updatedSections = state.sections,
@@ -790,7 +819,7 @@ internal class UnifiedPluginsPageSession @RequiresEdt(generateAssertion = false 
   private fun renderControllerState() {
     applyPendingSelection()
     uiTracker.measure(PluginManagerUiMetric.UNIFIED_PAGE_RENDER) {
-      view.render(controller.state.value)
+      view.render(controller.state.value, showMarketplaceLink)
     }
   }
 

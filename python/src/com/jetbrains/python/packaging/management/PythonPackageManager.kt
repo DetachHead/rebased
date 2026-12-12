@@ -386,8 +386,9 @@ abstract class PythonPackageManager @ApiStatus.Internal constructor(
   @ApiStatus.Internal
   open fun updateLockedAction(): (suspend () -> PyResult<Unit>)? = null
 
+  /** The name of [updateLockedAction] in the packages view. `null` gives the generic name. */
   @ApiStatus.Internal
-  open fun syncErrorMessage(): PackageManagerErrorMessage? = null
+  open fun updateLockedActionName(): @Nls String? = null
 
   /**
    * @param module the target workspace member module for workspace-aware package managers (e.g., UV).
@@ -560,6 +561,10 @@ abstract class PythonPackageManager @ApiStatus.Internal constructor(
     /** Serializes refreshes so two concurrent callers don't both spawn redundant computes. */
     private val refreshMutex = Mutex()
 
+    /** The dependency files of the latest refresh. Outlives the [entry] that [invalidate] drops. */
+    @Volatile
+    private var trackedFiles: List<PyDependenciesFile> = emptyList()
+
     init {
       // Drive [DaemonCodeAnalyzer.restart] off the cache's call chain so the restart never
       // runs synchronously on the thread that completed the underlying deferred. `drop(1)`
@@ -601,6 +606,7 @@ abstract class PythonPackageManager @ApiStatus.Internal constructor(
 
       val newEntry = Entry(filesWithStamps, deferred).also {
         this.entry = it
+        this.trackedFiles = filesWithStamps.keys.toList()
       }
 
       deferred.invokeOnCompletion { cause ->
@@ -621,11 +627,12 @@ abstract class PythonPackageManager @ApiStatus.Internal constructor(
     }
 
     /**
-     * Non-blocking view of the dependency files the latest cache entry tracks (root plus, e.g., uv
+     * Non-blocking view of the dependency files the latest refresh tracks (root plus, e.g., uv
      * workspace members). Empty until the cache has been seeded by [initInstalledPackages] or a
-     * [listDeclaredPackagesCached] refresh.
+     * [listDeclaredPackagesCached] refresh. An [invalidate] keeps it, so the surfaces gated on
+     * [tracksDependencyFile] stay available after a reload.
      */
-    fun trackedFilesSnapshot(): List<PyDependenciesFile> = entry?.files?.keys?.toList().orEmpty()
+    fun trackedFilesSnapshot(): List<PyDependenciesFile> = trackedFiles
 
     /**
      * [files] is the `(file -> modification stamp)` cache key; [deferred] is the
@@ -664,12 +671,6 @@ abstract class PythonPackageManager @ApiStatus.Internal constructor(
     @Topic.AppLevel
     val PACKAGE_MANAGEMENT_TOPIC: Topic<PythonPackageManagementListener> =
       Topic(PythonPackageManagementListener::class.java, Topic.BroadcastDirection.TO_DIRECT_CHILDREN)
-
-    @ApiStatus.Internal
-    data class PackageManagerErrorMessage(
-      @param:Nls val descriptionMessage: String,
-      @param:Nls val fixCommandMessage: String,
-    )
   }
 }
 

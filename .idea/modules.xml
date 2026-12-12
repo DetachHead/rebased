@@ -54,6 +54,7 @@
       <module fileurl="file://$PROJECT_DIR$/plugins/ant/jps-plugin/intellij.ant.jps.tests.iml" filepath="$PROJECT_DIR$/plugins/ant/jps-plugin/intellij.ant.jps.tests.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/ant/intellij.ant.tests.iml" filepath="$PROJECT_DIR$/plugins/ant/intellij.ant.tests.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/built-in-help/intellij.builtInHelp.iml" filepath="$PROJECT_DIR$/plugins/built-in-help/intellij.builtInHelp.iml" />
+      <module fileurl="file://$PROJECT_DIR$/plugins/built-in-help/intellij.builtInHelp.tests.iml" filepath="$PROJECT_DIR$/plugins/built-in-help/intellij.builtInHelp.tests.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/classic-ui/intellij.classic.ui.iml" filepath="$PROJECT_DIR$/plugins/classic-ui/intellij.classic.ui.iml" />
       <module fileurl="file://$PROJECT_DIR$/.ownership/intellij.codeowners.iml" filepath="$PROJECT_DIR$/.ownership/intellij.codeowners.iml" />
       <module fileurl="file://$PROJECT_DIR$/.ownership/monorepo-resolver/intellij.codeowners.monorepo.resolver.iml" filepath="$PROJECT_DIR$/.ownership/monorepo-resolver/intellij.codeowners.monorepo.resolver.iml" />
@@ -80,7 +81,6 @@
       <module fileurl="file://$PROJECT_DIR$/plugins/compose/intellij.compose.ide.plugin.iml" filepath="$PROJECT_DIR$/plugins/compose/intellij.compose.ide.plugin.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/compose/intellij.compose.ide.plugin.codeInsight/intellij.compose.ide.plugin.codeInsight.iml" filepath="$PROJECT_DIR$/plugins/compose/intellij.compose.ide.plugin.codeInsight/intellij.compose.ide.plugin.codeInsight.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/compose/intellij.compose.ide.plugin.gradleTooling/intellij.compose.ide.plugin.gradleTooling.rt.iml" filepath="$PROJECT_DIR$/plugins/compose/intellij.compose.ide.plugin.gradleTooling/intellij.compose.ide.plugin.gradleTooling.rt.iml" />
-      <module fileurl="file://$PROJECT_DIR$/plugins/compose/intellij.compose.ide.plugin.projectStructureTests/intellij.compose.ide.plugin.projectStructureTests.iml" filepath="$PROJECT_DIR$/plugins/compose/intellij.compose.ide.plugin.projectStructureTests/intellij.compose.ide.plugin.projectStructureTests.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/compose/intellij.compose.ide.plugin.shared/intellij.compose.ide.plugin.shared.iml" filepath="$PROJECT_DIR$/plugins/compose/intellij.compose.ide.plugin.shared/intellij.compose.ide.plugin.shared.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/configuration-script/intellij.configurationScript.iml" filepath="$PROJECT_DIR$/plugins/configuration-script/intellij.configurationScript.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/configuration-script/intellij.configurationScript.test.java.iml" filepath="$PROJECT_DIR$/plugins/configuration-script/intellij.configurationScript.test.java.iml" />
@@ -581,6 +581,7 @@
       <module fileurl="file://$PROJECT_DIR$/plugins/kotlin/compiler-plugins/compiler-plugin-support/maven/intellij.kotlin.compilerPlugins.support.maven.iml" filepath="$PROJECT_DIR$/plugins/kotlin/compiler-plugins/compiler-plugin-support/maven/intellij.kotlin.compilerPlugins.support.maven.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/kotlin/compiler-plugins/compiler-plugin-support/tests/intellij.kotlin.compilerPlugins.support.tests.iml" filepath="$PROJECT_DIR$/plugins/kotlin/compiler-plugins/compiler-plugin-support/tests/intellij.kotlin.compilerPlugins.support.tests.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/kotlin/compiler-reference-index/intellij.kotlin.compilerReferenceIndex.iml" filepath="$PROJECT_DIR$/plugins/kotlin/compiler-reference-index/intellij.kotlin.compilerReferenceIndex.iml" />
+      <module fileurl="file://$PROJECT_DIR$/plugins/kotlin/compiler-reference-index/maven/intellij.kotlin.compilerReferenceIndex.maven.iml" filepath="$PROJECT_DIR$/plugins/kotlin/compiler-reference-index/maven/intellij.kotlin.compilerReferenceIndex.maven.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/kotlin/completion/api/intellij.kotlin.completion.api.iml" filepath="$PROJECT_DIR$/plugins/kotlin/completion/api/intellij.kotlin.completion.api.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/kotlin/completion/impl-k2/intellij.kotlin.completion.impl.iml" filepath="$PROJECT_DIR$/plugins/kotlin/completion/impl-k2/intellij.kotlin.completion.impl.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/kotlin/ml-completion/intellij.kotlin.completion.ml.iml" filepath="$PROJECT_DIR$/plugins/kotlin/ml-completion/intellij.kotlin.completion.ml.iml" />
@@ -1055,8 +1056,10 @@
       <module fileurl="file://$PROJECT_DIR$/plugins/maven/src/test/intellij.maven.tests.iml" filepath="$PROJECT_DIR$/plugins/maven/src/test/intellij.maven.tests.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/maven/src/test/intellij.maven.tests.main.iml" filepath="$PROJECT_DIR$/plugins/maven/src/test/intellij.maven.tests.main.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/mcp-server/intellij.mcpserver.iml" filepath="$PROJECT_DIR$/plugins/mcp-server/intellij.mcpserver.iml" />
+      <module fileurl="file://$PROJECT_DIR$/plugins/mcp-server/mcpserver.configurables/intellij.mcpserver.configurables.iml" filepath="$PROJECT_DIR$/plugins/mcp-server/mcpserver.configurables/intellij.mcpserver.configurables.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/mcp-server/mcpserver.frontend/intellij.mcpserver.frontend.iml" filepath="$PROJECT_DIR$/plugins/mcp-server/mcpserver.frontend/intellij.mcpserver.frontend.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/mcp-server/mcpserver.plugin/intellij.mcpserver.plugin.iml" filepath="$PROJECT_DIR$/plugins/mcp-server/mcpserver.plugin/intellij.mcpserver.plugin.iml" />
+      <module fileurl="file://$PROJECT_DIR$/plugins/mcp-server/mcpserver.skills/intellij.mcpserver.skills.iml" filepath="$PROJECT_DIR$/plugins/mcp-server/mcpserver.skills/intellij.mcpserver.skills.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/mcp-server/mcpserver.stdio/intellij.mcpserver.stdio.iml" filepath="$PROJECT_DIR$/plugins/mcp-server/mcpserver.stdio/intellij.mcpserver.stdio.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/mcp-server/mcpserver.terminal/intellij.mcpserver.terminal.iml" filepath="$PROJECT_DIR$/plugins/mcp-server/mcpserver.terminal/intellij.mcpserver.terminal.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/mcp-server/mcpserver.terminal.frontend/intellij.mcpserver.terminal.frontend.iml" filepath="$PROJECT_DIR$/plugins/mcp-server/mcpserver.terminal.frontend/intellij.mcpserver.terminal.frontend.iml" />
@@ -1106,6 +1109,7 @@
       <module fileurl="file://$PROJECT_DIR$/plugins/performanceTesting/vcs/intellij.performanceTesting.vcs.iml" filepath="$PROJECT_DIR$/plugins/performanceTesting/vcs/intellij.performanceTesting.vcs.iml" />
       <module fileurl="file://$PROJECT_DIR$/platform/analysis-api/intellij.platform.analysis.iml" filepath="$PROJECT_DIR$/platform/analysis-api/intellij.platform.analysis.iml" />
       <module fileurl="file://$PROJECT_DIR$/platform/analysis-impl/intellij.platform.analysis.impl.iml" filepath="$PROJECT_DIR$/platform/analysis-impl/intellij.platform.analysis.impl.iml" />
+      <module fileurl="file://$PROJECT_DIR$/platform/analysis-impl/intellij.platform.analysis.impl.tests.iml" filepath="$PROJECT_DIR$/platform/analysis-impl/intellij.platform.analysis.impl.tests.iml" />
       <module fileurl="file://$PROJECT_DIR$/platform/backend/intellij.platform.backend.iml" filepath="$PROJECT_DIR$/platform/backend/intellij.platform.backend.iml" />
       <module fileurl="file://$PROJECT_DIR$/platform/main/intellij.platform.backend.main/intellij.platform.backend.main.iml" filepath="$PROJECT_DIR$/platform/main/intellij.platform.backend.main/intellij.platform.backend.main.iml" />
       <module fileurl="file://$PROJECT_DIR$/platform/backend/observation/intellij.platform.backend.observation.iml" filepath="$PROJECT_DIR$/platform/backend/observation/intellij.platform.backend.observation.iml" />
@@ -1303,6 +1307,7 @@
       <module fileurl="file://$PROJECT_DIR$/platform/platform-impl/intellij.platform.ide.impl.tests.iml" filepath="$PROJECT_DIR$/platform/platform-impl/intellij.platform.ide.impl.tests.iml" />
       <module fileurl="file://$PROJECT_DIR$/platform/platform-impl/eel/intellij.platform.ide.impl.wsl.iml" filepath="$PROJECT_DIR$/platform/platform-impl/eel/intellij.platform.ide.impl.wsl.iml" />
       <module fileurl="file://$PROJECT_DIR$/platform/platform-impl/initial-config-import/intellij.platform.ide.initialConfigImport.iml" filepath="$PROJECT_DIR$/platform/platform-impl/initial-config-import/intellij.platform.ide.initialConfigImport.iml" />
+      <module fileurl="file://$PROJECT_DIR$/platform/platform-impl/initial-config-import/intellij.platform.ide.initialConfigImport.tests.iml" filepath="$PROJECT_DIR$/platform/platform-impl/initial-config-import/intellij.platform.ide.initialConfigImport.tests.iml" />
       <module fileurl="file://$PROJECT_DIR$/platform/platform-impl/internal/intellij.platform.ide.internal.iml" filepath="$PROJECT_DIR$/platform/platform-impl/internal/intellij.platform.ide.internal.iml" />
       <module fileurl="file://$PROJECT_DIR$/platform/platform-impl/internal/ide.internal.backend/intellij.platform.ide.internal.backend.iml" filepath="$PROJECT_DIR$/platform/platform-impl/internal/ide.internal.backend/intellij.platform.ide.internal.backend.iml" />
       <module fileurl="file://$PROJECT_DIR$/platform/new-ui-onboarding/intellij.platform.ide.newUiOnboarding.iml" filepath="$PROJECT_DIR$/platform/new-ui-onboarding/intellij.platform.ide.newUiOnboarding.iml" />
@@ -1461,7 +1466,7 @@
       <module fileurl="file://$PROJECT_DIR$/platform/problemsView/frontend/intellij.platform.problemView.frontend.iml" filepath="$PROJECT_DIR$/platform/problemsView/frontend/intellij.platform.problemView.frontend.iml" />
       <module fileurl="file://$PROJECT_DIR$/platform/problemsView/plugin/intellij.platform.problemView.plugin.iml" filepath="$PROJECT_DIR$/platform/problemsView/plugin/intellij.platform.problemView.plugin.iml" />
       <module fileurl="file://$PROJECT_DIR$/platform/problemsView/security/intellij.platform.problemView.security.iml" filepath="$PROJECT_DIR$/platform/problemsView/security/intellij.platform.problemView.security.iml" />
-      <module fileurl="file://$PROJECT_DIR$/platform/problemsView/security/frontend/intellij.platform.problemView.security.frontend.iml" filepath="$PROJECT_DIR$/platform/problemsView/security/frontend/intellij.platform.problemView.security.frontend.iml" />
+      <module fileurl="file://$PROJECT_DIR$/platform/problemsView/security/backend/intellij.platform.problemView.security.backend.iml" filepath="$PROJECT_DIR$/platform/problemsView/security/backend/intellij.platform.problemView.security.backend.iml" />
       <module fileurl="file://$PROJECT_DIR$/platform/problemsView/shared/intellij.platform.problemView.shared.iml" filepath="$PROJECT_DIR$/platform/problemsView/shared/intellij.platform.problemView.shared.iml" />
       <module fileurl="file://$PROJECT_DIR$/platform/problemsView/ui/intellij.platform.problemView.ui.iml" filepath="$PROJECT_DIR$/platform/problemsView/ui/intellij.platform.problemView.ui.iml" />
       <module fileurl="file://$PROJECT_DIR$/platform/problemsView/ui/intellij.platform.problemView.ui.tests.iml" filepath="$PROJECT_DIR$/platform/problemsView/ui/intellij.platform.problemView.ui.tests.iml" />
@@ -1755,6 +1760,8 @@
       <module fileurl="file://$PROJECT_DIR$/python/testFramework/intellij.python.community.testFramework.iml" filepath="$PROJECT_DIR$/python/testFramework/intellij.python.community.testFramework.iml" />
       <module fileurl="file://$PROJECT_DIR$/python/intellij.python.community.tests.iml" filepath="$PROJECT_DIR$/python/intellij.python.community.tests.iml" />
       <module fileurl="file://$PROJECT_DIR$/python/python-copyright/intellij.python.copyright.iml" filepath="$PROJECT_DIR$/python/python-copyright/intellij.python.copyright.iml" />
+      <module fileurl="file://$PROJECT_DIR$/python/python-devkit/intellij.python.devkit.iml" filepath="$PROJECT_DIR$/python/python-devkit/intellij.python.devkit.iml" />
+      <module fileurl="file://$PROJECT_DIR$/python/python-devkit/intellij.python.devkit.tests.iml" filepath="$PROJECT_DIR$/python/python-devkit/intellij.python.devkit.tests.iml" />
       <module fileurl="file://$PROJECT_DIR$/python/python-external-index/intellij.python.externalIndex.iml" filepath="$PROJECT_DIR$/python/python-external-index/intellij.python.externalIndex.iml" />
       <module fileurl="file://$PROJECT_DIR$/python/python-features-trainer/intellij.python.featuresTrainer.iml" filepath="$PROJECT_DIR$/python/python-features-trainer/intellij.python.featuresTrainer.iml" />
       <module fileurl="file://$PROJECT_DIR$/python/python-features-trainer/intellij.python.featuresTrainer.tests.iml" filepath="$PROJECT_DIR$/python/python-features-trainer/intellij.python.featuresTrainer.tests.iml" />
@@ -1820,6 +1827,7 @@
       <module fileurl="file://$PROJECT_DIR$/python/python-test-env/junit5/intellij.python.test.env.junit5.iml" filepath="$PROJECT_DIR$/python/python-test-env/junit5/intellij.python.test.env.junit5.iml" />
       <module fileurl="file://$PROJECT_DIR$/python/python-test-env/plain/intellij.python.test.env.plain.iml" filepath="$PROJECT_DIR$/python/python-test-env/plain/intellij.python.test.env.plain.iml" />
       <module fileurl="file://$PROJECT_DIR$/python/python-test-env/uv/intellij.python.test.env.uv.iml" filepath="$PROJECT_DIR$/python/python-test-env/uv/intellij.python.test.env.uv.iml" />
+      <module fileurl="file://$PROJECT_DIR$/python/testAssertions/intellij.python.testAssertions.iml" filepath="$PROJECT_DIR$/python/testAssertions/intellij.python.testAssertions.iml" />
       <module fileurl="file://$PROJECT_DIR$/python/tools/intellij.python.tools.iml" filepath="$PROJECT_DIR$/python/tools/intellij.python.tools.iml" />
       <module fileurl="file://$PROJECT_DIR$/python/python-ty/intellij.python.ty.iml" filepath="$PROJECT_DIR$/python/python-ty/intellij.python.ty.iml" />
       <module fileurl="file://$PROJECT_DIR$/python/python-ty/common/intellij.python.ty.common.iml" filepath="$PROJECT_DIR$/python/python-ty/common/intellij.python.ty.common.iml" />
@@ -1838,6 +1846,7 @@
       <module fileurl="file://$PROJECT_DIR$/python/python-zuban/intellij.python.zuban.iml" filepath="$PROJECT_DIR$/python/python-zuban/intellij.python.zuban.iml" />
       <module fileurl="file://$PROJECT_DIR$/python/python-zuban/common/intellij.python.zuban.common.iml" filepath="$PROJECT_DIR$/python/python-zuban/common/intellij.python.zuban.common.iml" />
       <module fileurl="file://$PROJECT_DIR$/python/python-zuban/frontend/intellij.python.zuban.frontend.iml" filepath="$PROJECT_DIR$/python/python-zuban/frontend/intellij.python.zuban.frontend.iml" />
+      <module fileurl="file://$PROJECT_DIR$/python/python-zuban/plugin/intellij.python.zuban.plugin.iml" filepath="$PROJECT_DIR$/python/python-zuban/plugin/intellij.python.zuban.plugin.iml" />
       <module fileurl="file://$PROJECT_DIR$/RegExpSupport/intellij.regexp.iml" filepath="$PROJECT_DIR$/RegExpSupport/intellij.regexp.iml" />
       <module fileurl="file://$PROJECT_DIR$/RegExpSupport/intellij.regexp.tests.iml" filepath="$PROJECT_DIR$/RegExpSupport/intellij.regexp.tests.iml" />
       <module fileurl="file://$PROJECT_DIR$/xml/relaxng/intellij.relaxng.iml" filepath="$PROJECT_DIR$/xml/relaxng/intellij.relaxng.iml" />

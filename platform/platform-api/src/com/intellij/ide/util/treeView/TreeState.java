@@ -472,6 +472,7 @@ public final class TreeState implements JDOMExternalizable {
     PathElement item;
     CachedPresentationDataImpl data;
     Map<String, String> attributes;
+    @Nullable Boolean isExpanded;
 
     SerializableCachedPresentation() {
       item = new PathElement();
@@ -482,6 +483,7 @@ public final class TreeState implements JDOMExternalizable {
       this.item = (PathElement)data.getPathElement();
       this.data = (CachedPresentationDataImpl)data.getPresentation();
       this.attributes = data.getExtraAttributes();
+      this.isExpanded = data.isExpanded();
     }
 
     boolean isValid() {
@@ -518,12 +520,26 @@ public final class TreeState implements JDOMExternalizable {
       this.attributes = attributes;
     }
 
+    /**
+     * The state saved before this attribute existed doesn't have it, so it's {@code null} then.
+     */
+    @Attribute("isExpanded")
+    public @Nullable Boolean getExpanded() {
+      return isExpanded;
+    }
+
+    @Attribute("isExpanded")
+    public void setExpanded(@Nullable Boolean expanded) {
+      isExpanded = expanded;
+    }
+
     @Override
     public String toString() {
       return "SerializableCachedPresentation{" +
              "item=" + item +
              ", data=" + data +
              ", attributes=" + attributes +
+             ", isExpanded=" + isExpanded +
              '}';
     }
   }
@@ -646,6 +662,11 @@ public final class TreeState implements JDOMExternalizable {
     return myExpandedPaths.isEmpty() && mySelectedPaths.isEmpty();
   }
 
+  @ApiStatus.Internal
+  public @Nullable CachedTreePresentationData getCachedPresentationData() {
+    return myPresentationData;
+  }
+
   @Override
   public void readExternal(Element element) throws InvalidDataException {
     readExternal(element, myExpandedPaths, EXPAND_TAG);
@@ -685,14 +706,16 @@ public final class TreeState implements JDOMExternalizable {
     var presentationData = deserialized.getData();
     var attributes = deserialized.getAttributes();
     var children = new SmartList<CachedTreePresentationData>();
-    var data = new CachedTreePresentationData(item, presentationData, attributes, children);
     for (Element child : element.getChildren(PRESENTATION_TAG)) {
       readExternalPresentation(child, children);
     }
     if (!children.isEmpty()) { // Just in case isLeaf is incorrect in the XML.
       presentationData.setLeaf(false);
     }
-    result.add(data);
+    // The state saved before the attribute existed has the children only for the expanded nodes.
+    var savedExpanded = deserialized.getExpanded();
+    var isExpanded = savedExpanded != null ? savedExpanded : !children.isEmpty();
+    result.add(new CachedTreePresentationData(item, presentationData, attributes, children, isExpanded));
   }
 
   public static @NotNull TreeState createOn(@NotNull JTree tree, @NotNull DefaultMutableTreeNode treeNode) {
@@ -839,7 +862,29 @@ public final class TreeState implements JDOMExternalizable {
     return null;
   }
 
-  static @NotNull String calcId(@Nullable Object node) {
+  /**
+   * Computes the ID of the given node or the user object.
+   * <p>
+   *   The given node could be a tree node or a user object inside it.
+   *   If it's a node, then both it and its user object will be considered.
+   *   If either of them implements {@link PathElementIdProvider}, it'll be used to compute the return value.
+   *   If neither implements this interface, then the default implementation will be used.
+   * </p>
+   * <p>
+   *   This function is what {@code TreeState} itself uses to compute path elements.
+   *   Its main intended use is to delegate from various wrappers, decorators and DTOs.
+   *   They can implement the path element ID provider interface and delegate to whatever they're wrapping
+   *   or whatever was serialized and deserialized.
+   * </p>
+   * <p>
+   *   See {@link #calcType(Object)} for calculating the type the same way.
+   *   When implementing a delegate, it's expected that both are delegated.
+   * </p>
+   * @param node a node or a user object
+   * @return the computed path element ID
+   */
+  @ApiStatus.Experimental
+  public static @NotNull String calcId(@Nullable Object node) {
     if (node == null) return "";
     var provider = getProvider(node);
     // The easiest case: the node provides an ID explicitly.
@@ -867,7 +912,15 @@ public final class TreeState implements JDOMExternalizable {
     return StringUtil.notNullize(userObject.toString());
   }
 
-  static @NotNull String calcType(@Nullable Object node) {
+  /**
+   * Computes the type ID of the given node or a user object.
+   * 
+   * @see #calcId(Object) 
+   * @param node a node or a user object
+   * @return the computed path element type ID
+   */
+  @ApiStatus.Experimental
+  public static @NotNull String calcType(@Nullable Object node) {
     if (node == null) return "";
     var provider = getProvider(node);
     if (provider != null) {
@@ -894,10 +947,18 @@ public final class TreeState implements JDOMExternalizable {
   }
 
   public void applyTo(@NotNull JTree tree) {
-    applyTo(tree, tree.getModel().getRoot());
+    applyTo(tree, tree.getModel().getRoot(), true);
+  }
+
+  public void applyTo(@NotNull JTree tree, boolean restoreSelection) {
+    applyTo(tree, tree.getModel().getRoot(), restoreSelection);
   }
 
   public void applyTo(@NotNull JTree tree, @Nullable Object root) {
+    applyTo(tree, root, true);
+  }
+
+  public void applyTo(@NotNull JTree tree, @Nullable Object root, boolean restoreSelection) {
     if (LOG.isDebugEnabled()) {
       LOG.debug("TreeState.applyTo: " + tree + "\n" + this);
     }
@@ -905,7 +966,7 @@ public final class TreeState implements JDOMExternalizable {
       jbTree.fireTreeStateRestoreStarted();
     }
     applyCachedPresentation(tree);
-    if (visit(tree)) return; // AsyncTreeModel#accept
+    if (visit(tree, restoreSelection)) return; // AsyncTreeModel#accept
     if (root == null) return;
     var cache = new PathMatcherCache();
     TreeFacade facade = TreeFacade.getFacade(tree);
@@ -915,7 +976,7 @@ public final class TreeState implements JDOMExternalizable {
         facade.batch(indicator -> applyExpandedTo(facade, new CachingTreePath(root), indicator, cache));
       }
     });
-    if (tree.getSelectionCount() == 0) {
+    if (restoreSelection && tree.getSelectionCount() == 0) {
       callback.doWhenDone(new TreeRunnable("TreeState.applyTo: on done") {
         @Override
         public void perform() {
@@ -1187,19 +1248,21 @@ public final class TreeState implements JDOMExternalizable {
     return TreeUtil.promiseSelect(tree, mySelectedPaths.stream().map(elements -> new SinglePathVisitor(elements)));
   }
 
-  private boolean visit(@NotNull JTree tree) {
+  private boolean visit(@NotNull JTree tree, boolean restoreSelection) {
     TreeModel model = tree.getModel();
 
     if (myPresentationData != null && model instanceof DefaultTreeModelWithCachedPresentation defaultModel && tree instanceof CachedTreePresentationSupport) {
+      // We can restore the selection immediately, because we have the cached nodes that match.
+      // It leads to better UX, and it allows the caller to synchronously check if the selection is actually restored.
+      if (restoreSelection && tree.isSelectionEmpty()) {
+        applySelectedTo(tree, new PathMatcherCache());
+      }
       var started = System.currentTimeMillis();
       // The presentation is applied, meaning that everything is expanded already.
       // We only have to wait until the nodes are actually loaded, and the model supports this directly.
       defaultModel.promiseRealNodes().onProcessed(loaded -> {
         List<TreePath> expanded = loaded == null ? Collections.emptyList() : loaded.stream().filter(path -> tree.isExpanded(path)).toList();
         onExpandFinished(tree, expanded, started);
-        if (tree.isSelectionEmpty()) {
-          select(tree);
-        }
       });
       return true;
     }
@@ -1209,7 +1272,7 @@ public final class TreeState implements JDOMExternalizable {
     var started = System.currentTimeMillis();
     expand(tree, promise -> expand(tree).onProcessed(expanded -> {
       onExpandFinished(tree, expanded, started);
-      if (isSelectionNeeded(expanded, tree, promise)) {
+      if (restoreSelection && isSelectionNeeded(expanded, tree, promise)) {
         select(tree).onProcessed(selected -> promise.setResult(null));
       }
     }));

@@ -65,6 +65,7 @@
     <module name="intellij.platform.scopes"/>
     <module name="intellij.platform.searchEverywhere"/>
     <module name="intellij.platform.statistics"/>
+    <module name="intellij.platform.util.annotations"/>
     <module name="intellij.platform.util.coroutines"/>
     <module name="intellij.platform.util.diff"/>
     <module name="intellij.platform.util.ex"/>
@@ -740,6 +741,8 @@
                  restartRequired="false"/>
     <registryKey key="git.use.no.optional.locks" defaultValue="true"
                  description="Use 'GIT_OPTIONAL_LOCKS' env variable to avoid taking unnecessary locks in git. Ex: to avoid 'git status' to interfere with 'git rebase' process in terminal."/>
+    <registryKey key="git.stop.fsmonitor.on.project.close" defaultValue="true"
+                 description="Stop Git fsmonitor daemons when a project closes." restartRequired="false"/>
     <registryKey key="git.merge.conflicts.toolwindow" defaultValue="false"
                  description="Show dedicated toolwindow for git merge conflicts"/>
     <registryKey key="git.update.project.info.as.log" defaultValue="true"
@@ -1014,6 +1017,7 @@
                         isInCommitToolWindow="false"/>
     <statistics.actionCustomPlaceAllowlist places="GitWorkingTreeToolWindowTabToolbar;GitWorkingTreeToolWindowTabEmptyList"/>
     <backgroundPostStartupActivity implementation="git4idea.workingTrees.GitWorkingTreeStartupActivity"/>
+    <editorNotificationProvider implementation="git4idea.workingTrees.GitWorktreeIncludeEditorNotificationProvider"/>
 
     <projectService serviceInterface="git4idea.commands.GitCommandOutputPrinter"
                     serviceImplementation="git4idea.commands.GitCommandOutputConsolePrinter"/>
@@ -1121,7 +1125,16 @@
                     qualifiedName="Git4Idea.worktreeSettingsPanelProvider" dynamic="true"/>
   </extensionPoints>
 
+  <applicationListeners>
+    <listener class="git4idea.repo.GitFsMonitorProjectCloseListener"
+              topic="com.intellij.ide.AppLifecycleListener"
+              activeInHeadlessMode="false" activeInTestMode="false"/>
+  </applicationListeners>
+
   <projectListeners>
+    <listener class="git4idea.repo.GitFsMonitorProjectCloseListener"
+              topic="com.intellij.openapi.project.ProjectCloseListener"
+              activeInHeadlessMode="false" activeInTestMode="false"/>
     <listener class="git4idea.conflicts.GitConflictsToolWindowManager$MyStagingAreaListener"
               topic="git4idea.status.GitStagingAreaHolder$StagingAreaListener"
               activeInHeadlessMode="false"/>

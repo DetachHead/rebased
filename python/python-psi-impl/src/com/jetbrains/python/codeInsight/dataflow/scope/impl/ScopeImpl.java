@@ -9,7 +9,9 @@ import com.intellij.codeInsight.dataflow.map.DFAMap;
 import com.intellij.codeInsight.dataflow.map.DFAMapEngine;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiNamedElement;
+import com.intellij.util.containers.MultiMap;
 import com.jetbrains.python.PyLanguageFacadeKt;
+import com.jetbrains.python.codeInsight.PyCodeInsightCounters;
 import com.jetbrains.python.codeInsight.controlflow.ControlFlowCache;
 import com.jetbrains.python.codeInsight.controlflow.ScopeOwner;
 import com.jetbrains.python.codeInsight.dataflow.PyReachingDefsDfaInstance;
@@ -60,6 +62,8 @@ public class ScopeImpl implements Scope {
   private volatile List<Scope> myNestedScopes;
   private final ScopeOwner myFlowOwner;
   private volatile Map<String, Collection<PsiNamedElement>> myNamedElements;
+  // The names that the nested scopes declare global, each with its elements. Built on the first query of nested globals
+  private volatile MultiMap<String, PsiNamedElement> myNestedGlobals;
   private volatile List<PyImportedNameDefiner> myImportedNameDefiners;  // Declarations which declare unknown set of imported names
   private volatile Set<String> myAugAssignments;
   private List<PyTargetExpression> myTargetExpressions;
@@ -101,27 +105,20 @@ public class ScopeImpl implements Scope {
 
   @Override
   public boolean hasGlobals() {
+    PyCodeInsightCounters.inc(PyCodeInsightCounters.Counter.SCOPE_GLOBALS_VISITS);
     if (myGlobals == null || myNestedScopes == null) {
       collectDeclarations();
     }
-    if (!myGlobals.isEmpty()) return true;
-    return myNestedScopes.stream().anyMatch(scope -> scope.hasGlobals());
+    return !myGlobals.isEmpty() || !getNestedGlobals().keySet().isEmpty();
   }
 
   @Override
   public boolean isGlobal(final String name) {
+    PyCodeInsightCounters.inc(PyCodeInsightCounters.Counter.SCOPE_GLOBALS_VISITS);
     if (myGlobals == null || myNestedScopes == null) {
       collectDeclarations();
     }
-    if (myGlobals.contains(name)) {
-      return true;
-    }
-    for (Scope scope : myNestedScopes) {
-      if (scope.isGlobal(name)) {
-        return true;
-      }
-    }
-    return false;
+    return myGlobals.contains(name) || getNestedGlobals().containsKey(name);
   }
 
   @Override
@@ -187,22 +184,48 @@ public class ScopeImpl implements Scope {
     if (!includeNestedGlobals) {
       return Collections.unmodifiableCollection(elements);
     }
-    final Collection<PsiNamedElement> allElements = new ArrayList<>(elements);
-    for (Scope scope : myNestedScopes) {
-      ((ScopeImpl)scope).collectGlobals(name, allElements);
+    final Collection<PsiNamedElement> globals = getNestedGlobals().get(name);
+    if (globals.isEmpty()) {
+      return Collections.unmodifiableCollection(elements);
     }
+    final Collection<PsiNamedElement> allElements = new ArrayList<>(elements);
+    allElements.addAll(globals);
     return Collections.unmodifiableCollection(allElements);
   }
 
-  private void collectGlobals(String name, @NotNull Collection<PsiNamedElement> results) {
+  /**
+   * The names that the nested scopes declare {@code global}, at any depth, each with the elements of the nested scopes for it.
+   * A name is a key also when it has no element.
+   */
+  private @NotNull MultiMap<String, PsiNamedElement> getNestedGlobals() {
+    MultiMap<String, PsiNamedElement> nestedGlobals = myNestedGlobals;
+    if (nestedGlobals == null) {
+      if (myNestedScopes == null) {
+        collectDeclarations();
+      }
+      nestedGlobals = new MultiMap<>();
+      for (Scope scope : myNestedScopes) {
+        ((ScopeImpl)scope).collectNestedGlobals(nestedGlobals);
+      }
+      if (nestedGlobals.keySet().isEmpty()) {
+        nestedGlobals = MultiMap.empty();
+      }
+      myNestedGlobals = nestedGlobals;
+    }
+    return nestedGlobals;
+  }
+
+  /** Adds the elements of the names that this scope and its nested scopes declare {@code global}, by name. */
+  private void collectNestedGlobals(@NotNull MultiMap<String, PsiNamedElement> results) {
+    PyCodeInsightCounters.inc(PyCodeInsightCounters.Counter.SCOPE_GLOBALS_VISITS);
     if (myGlobals == null || myNamedElements == null || myNestedScopes == null) {
       collectDeclarations();
     }
-    if (myGlobals.contains(name)) {
-      results.addAll(myNamedElements.getOrDefault(name, List.of()));
+    for (String name : myGlobals) {
+      results.putValues(name, myNamedElements.getOrDefault(name, List.of()));
     }
     for (Scope scope : myNestedScopes) {
-      ((ScopeImpl)scope).collectGlobals(name, results);
+      ((ScopeImpl)scope).collectNestedGlobals(results);
     }
   }
 

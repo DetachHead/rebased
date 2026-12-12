@@ -68,14 +68,12 @@ internal class LegacyPluginRowFactory @RequiresEdt(generateAssertion = false /* 
   }
 
   @RequiresEdt(generateAssertion = false /* IJPL-115548 */)
-  override fun rowsRendered(bindings: List<PluginRowBinding<PluginRow>>) {
+  override fun rowsRendered(bindings: List<PluginRowBinding<PluginRow>>, keyboardOrder: List<JComponent>) {
     bindings.forEach { binding ->
       val row = binding.row as LegacyPluginRow
       row.renderInput(binding.item.rowInput)
     }
-    eventHandler.renderRows(
-      bindings.map { binding -> binding.occurrenceId to (binding.row as LegacyPluginRow).component },
-    )
+    eventHandler.renderRows(bindings.map { (it.row as LegacyPluginRow).component }, keyboardOrder)
   }
 
   private fun sectionContext(section: PluginSectionState): SectionContext {
@@ -128,6 +126,7 @@ internal class LegacyPluginRow(
     val canRenderWithoutButtonRebuild = renderedInput?.let { previous ->
       previous.copy(
         errors = input.errors,
+        expectedExplanations = input.expectedExplanations,
         updateDescriptor = input.updateDescriptor,
         enabled = input.enabled,
         detailsProgress = input.detailsProgress,
@@ -146,7 +145,8 @@ internal class LegacyPluginRow(
       component.updateButtons(input.installedPlugin, input.installationState)
     }
     component.updateErrors(input.errors)
-    component.setUpdateDescriptor(input.updateDescriptor)
+    component.updateExpectedExplanations(input.expectedExplanations)
+    component.setUpdateDescriptor(input.updateDescriptor.takeIf { input.enabled })
     input.preparedUpdate?.let { prepared ->
       component.pluginInstalled(true, prepared.restartRequired, input.installedPlugin)
     }

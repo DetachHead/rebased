@@ -8,6 +8,7 @@ import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupEx;
 import com.intellij.find.findUsages.CustomUsageSearcher;
 import com.intellij.find.findUsages.FindUsagesOptions;
+import com.intellij.openapi.Disposable;
 import com.intellij.openapi.actionSystem.IdeActions;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ReadAction;
@@ -59,14 +60,15 @@ import com.intellij.usages.Usage;
 import com.intellij.usages.rules.PsiElementUsage;
 import com.intellij.util.CommonProcessors.CollectProcessor;
 import com.intellij.util.IncorrectOperationException;
+import com.intellij.util.containers.ContainerUtil;
 import com.jetbrains.python.PythonLanguage;
 import com.jetbrains.python.PythonTestUtil;
-import com.jetbrains.python.codeInsight.typing.PyBundledStubs;
 import com.jetbrains.python.codeInsight.typing.PyTypeShed;
 import com.jetbrains.python.documentation.PyDocumentationSettings;
 import com.jetbrains.python.documentation.PythonDocumentationProvider;
 import com.jetbrains.python.documentation.docstrings.DocStringFormat;
 import com.jetbrains.python.namespacePackages.PyNamespacePackagesService;
+import com.jetbrains.python.packaging.common.PythonPackage;
 import com.jetbrains.python.psi.LanguageLevel;
 import com.jetbrains.python.psi.PyClass;
 import com.jetbrains.python.psi.PyFile;
@@ -116,6 +118,8 @@ public abstract class PyTestCase extends UsefulTestCase {
     myFixture = IdeaTestFixtureFactory.getFixtureFactory().createCodeInsightFixture(fixture, createTempDirFixture());
     myFixture.setTestDataPath(getTestDataPath());
     myFixture.setUp();
+    // Resolve reads the interpreter from the snapshot, so a test starts only when the snapshot holds the fixture SDK.
+    PyProjectStructureTestUtilKt.awaitPythonInterpreters(myFixture.getProject());
 
     // Enable Any/Unknown type support by default in all tests; opt out per method or class with @PyAnyTypeDisabled.
     Registry.get(PyAnyType.REGISTRY_KEY).setValue(!isPyAnyTypeDisabledForCurrentTest());
@@ -367,19 +371,23 @@ public abstract class PyTestCase extends UsefulTestCase {
   }
 
   protected void enablePyiStubsForPackages(String @NotNull ... packageNames) {
-    Sdk sdk = PythonSdkUtil.findPythonSdk(myFixture.getModule());
-    assertNotNull(sdk);
-    List<VirtualFile> stubPackageRoots = new ArrayList<>();
-    for (String packageName : packageNames) {
-      VirtualFile stubPackageRoot = PyTypeShed.INSTANCE.getStubRootForPackage(packageName);
-      if (stubPackageRoot == null) {
-        stubPackageRoot = PyBundledStubs.INSTANCE.getStubRootForPackage(packageName);
-      }
-      assertNotNull("Stub package root for " + packageName + " not found", stubPackageRoot);
-      stubPackageRoots.add(stubPackageRoot);
-    }
-    addSdkRoots(sdk, stubPackageRoots, OrderRootType.CLASSES);
-    Disposer.register(getTestRootDisposable(), () -> removeSdkRoots(sdk, stubPackageRoots, OrderRootType.CLASSES));
+    enablePyiStubsForPackages(myFixture.getModule(), getTestRootDisposable(), packageNames);
+  }
+
+  /**
+   * Adds the bundled stubs of {@code packageNames} to the SDK of {@code module}.
+   * The stubs stay until {@code parentDisposable} is disposed.
+   */
+  public static void enablePyiStubsForPackages(@NotNull Module module,
+                                               @NotNull Disposable parentDisposable,
+                                               String @NotNull ... packageNames) {
+    Disposer.register(parentDisposable, enablePyiStubs(module, packageNames)::run);
+  }
+
+  /** Adds the bundled stubs of {@code packageNames} to the SDK of {@code module}, and returns the removal. */
+  private static @NotNull Runnable enablePyiStubs(@NotNull Module module, String @NotNull ... packageNames) {
+    final List<PythonPackage> packages = ContainerUtil.map(packageNames, name -> new PythonPackage(name, "", false));
+    return PyProjectStructureTestUtilKt.installPackagesWithBundledStubsForTests(module, packages);
   }
 
   protected String getTestDataPath() {

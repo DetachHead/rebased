@@ -774,7 +774,7 @@ platform/problemsView/core
 platform/problemsView/frontend
 platform/problemsView/plugin
 platform/problemsView/security
-platform/problemsView/security/frontend
+platform/problemsView/security/backend
 platform/problemsView/shared
 platform/problemsView/ui
 platform/productMode
@@ -987,7 +987,6 @@ plugins/completion-ml-ranking-models/libraries
 plugins/compose
 plugins/compose/intellij.compose.ide.plugin.codeInsight
 plugins/compose/intellij.compose.ide.plugin.gradleTooling
-plugins/compose/intellij.compose.ide.plugin.projectStructureTests
 plugins/compose/intellij.compose.ide.plugin.shared
 plugins/configuration-script
 plugins/copyright
@@ -1279,6 +1278,7 @@ plugins/kotlin/compiler-plugins/power-assert/gradle
 plugins/kotlin/compiler-plugins/sam-with-receiver/maven
 plugins/kotlin/compiler-plugins/scripting
 plugins/kotlin/compiler-reference-index
+plugins/kotlin/compiler-reference-index/maven
 plugins/kotlin/completion/api
 plugins/kotlin/completion/impl-k2
 plugins/kotlin/completion/tests-shared
@@ -1449,8 +1449,10 @@ plugins/maven/src/integrationTest
 plugins/maven/src/test
 plugins/maven/testFramework
 plugins/mcp-server
+plugins/mcp-server/mcpserver.configurables
 plugins/mcp-server/mcpserver.frontend
 plugins/mcp-server/mcpserver.plugin
+plugins/mcp-server/mcpserver.skills
 plugins/mcp-server/mcpserver.stdio
 plugins/mcp-server/mcpserver.terminal
 plugins/mcp-server/mcpserver.terminal.frontend
@@ -1632,6 +1634,7 @@ python/python-black/frontend
 python/python-black/tests
 python/python-copyright
 python/python-core-impl
+python/python-devkit
 python/python-exec-service
 python/python-exec-service/execService.python
 python/python-external-index
@@ -1704,6 +1707,7 @@ python/python-venv/frontend
 python/python-zuban
 python/python-zuban/common
 python/python-zuban/frontend
+python/python-zuban/plugin
 python/services/internal-impl
 python/services/shared
 python/services/system-python
@@ -1711,6 +1715,7 @@ python/terminal
 python/terminal/backend
 python/terminal/frontend
 python/terminal/shared
+python/testAssertions
 python/testFramework
 python/tools
 spellchecker

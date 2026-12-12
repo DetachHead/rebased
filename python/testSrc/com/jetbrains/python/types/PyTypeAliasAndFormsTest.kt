@@ -6,7 +6,11 @@ import com.jetbrains.python.allure.Layers
 import com.jetbrains.python.allure.Components
 import com.intellij.idea.TestFor
 import com.jetbrains.python.fixtures.PyCodeInsightTestCase
+import com.jetbrains.python.inspections.PyUnreachableCodeInspection
 import com.jetbrains.python.psi.LanguageLevel
+import com.jetbrains.python.psi.impl.PyCallExpressionHelper
+import com.jetbrains.python.psi.impl.PyEvaluator
+import com.jetbrains.python.psi.types.PySelfType
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 
@@ -177,6 +181,95 @@ class PyTypeAliasAndFormsTest : PyCodeInsightTestCase() {
           pass
 
       my_function(Union[int, str])
+      """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyCallExpressionHelper::class])
+    fun `type of a union is a union of class objects`() = test("""
+      def func(val: int | str) -> None:
+          res = type(val)
+      #    └ TYPE Unknown FIXME type[int] | type[str]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93828"], classes = [PyCallExpressionHelper::class])
+    fun `type of self is the type of Self`() = test("""
+      class Cls:
+          def meth(self) -> None:
+              res = type(self)
+      #        └ TYPE type[Self@Cls]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93828"], classes = [PyCallExpressionHelper::class])
+    fun `calling the type of self gives Self`() = test("""
+      class Cls:
+          def meth(self) -> None:
+              res = type(self)()
+      #        └ TYPE Self@Cls
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93828"], classes = [PyCallExpressionHelper::class])
+    fun `type of self in a generic class`() = test("""
+      class Box[T]:
+          def __init__(self, item: T) -> None: ...
+
+          def meth(self, item: T) -> None:
+              cls = type(self)
+      #        └ TYPE type[Self@Box]
+              res = cls(item)
+      #        └ TYPE Self@Box
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93828"], classes = [PyCallExpressionHelper::class])
+    fun `a call of the type of self in a base class gives the subclass`() = test("""
+      class Base:
+          def clone(self):
+              return type(self)()
+
+      class Sub(Base):
+          pass
+
+      res = Sub().clone()
+      #└ TYPE Sub
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93828"], classes = [PyCallExpressionHelper::class])
+    fun `calling the type of self uses a metaclass __call__ with another return type`() = test("""
+      class Meta(type):
+          def __call__(cls) -> int: ...
+
+      class Cls(metaclass=Meta):
+          def meth(self) -> None:
+              res = type(self)()
+      #        └ TYPE int
+
+          @classmethod
+          def create(cls) -> None:
+              res = cls()
+      #        └ TYPE int
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93828"], classes = [PyCallExpressionHelper::class])
+    fun `calling the type of self uses a __new__ with another return type`() = test("""
+      class Cls:
+          def __new__(cls) -> int: ...
+
+          def meth(self) -> None:
+              res = type(self)()
+      #        └ TYPE int
+      """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyCallExpressionHelper::class])
+    fun `type of a generic instance keeps the type arguments`() = test("""
+      def func(val: list[int]) -> None:
+          res = type(val)
+      #    └ TYPE type[list] FIXME type[list[int]]
       """.trimIndent())
   }
 
@@ -938,6 +1031,33 @@ class PyTypeAliasAndFormsTest : PyCodeInsightTestCase() {
         else:
             v: str = 'ab'
         """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyEvaluator::class])
+    fun `TYPE_CHECKING through a typing alias selects the type checking branch`() = test("""
+      import typing as t
+
+      if t.TYPE_CHECKING:
+          from decimal import Decimal
+      else:
+          Decimal = None
+
+      def func(val: Decimal) -> None:
+          res = val
+      #    └ TYPE Decimal
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-92706"])
+    @TestInspections(enableInspections = [PyUnreachableCodeInspection::class])
+    fun `branch for an older version or another platform is reachable`() = test("""
+      import sys
+
+      if sys.version_info < (3, 9):
+          old = 1 # WARNING FIXME This code is unreachable
+      if sys.platform == "win32":
+          win = 1 # WARNING FIXME This code is unreachable
+      """.trimIndent())
   }
 
   @Nested
@@ -1118,7 +1238,7 @@ class PyTypeAliasAndFormsTest : PyCodeInsightTestCase() {
           x = C()
 
       expr = x.method()
-      #│       ^^^^^^ WEAK-WARNING Member 'Literal[42]' of 'Literal[42] | C' does not have attribute 'method'
+      #│       ^^^^^^ WEAK_WARNING Member 'Literal[42]' of 'Literal[42] | C' does not have attribute 'method'
       #└ TYPE C | Unknown
       """.trimIndent())
 
@@ -1348,7 +1468,7 @@ class PyTypeAliasAndFormsTest : PyCodeInsightTestCase() {
 
       cir.apply(fCircle)
       cir.apply(fShape)
-      sh.apply(fCircle) # WARNING Expected type '(Shape) -> None', got '(c: Circle) -> None' instead
+      sh.apply(fCircle) # WARNING Expected type '(Shape) -> None', got 'def fCircle(c: Circle) -> None' instead
       sh.apply(fShape)
       """.trimIndent())
 
@@ -1448,14 +1568,14 @@ class PyTypeAliasAndFormsTest : PyCodeInsightTestCase() {
 
       A[int]().foo()
       A[str]().foo()
-      #^^^^^^^^^^^ WARNING Invalid self argument 'A[str]' to method 'A.foo' with type '(x: A[int]) -> None'
+      #^^^^^^^^^^^ WARNING Invalid self argument 'A[str]' to method 'A.foo' with type 'def foo(x: A[int]) -> None'
 
       A[int].bar()
       A[int]().bar()
       A[str].bar()
-      #^^^^^^^^^ WARNING Invalid self argument 'type[A[str]]' to method 'A.bar' with type '(x: type[A[int]]) -> None'
+      #^^^^^^^^^ WARNING Invalid self argument 'type[A[str]]' to method 'A.bar' with type 'def bar(x: type[A[int]]) -> None'
       A[str]().bar()
-      #^^^^^^^^^^^ WARNING Invalid self argument 'type[A[str]]' to method 'A.bar' with type '(x: type[A[int]]) -> None'
+      #^^^^^^^^^^^ WARNING Invalid self argument 'type[A[str]]' to method 'A.bar' with type 'def bar(x: type[A[int]]) -> None'
       """.trimIndent())
 
     @Test
@@ -1473,7 +1593,7 @@ class PyTypeAliasAndFormsTest : PyCodeInsightTestCase() {
       def f(x: A | B, y: A | B | C[str]):
           x.foo()
           y.foo()
-      #   ^^^^^ WARNING Invalid self argument 'C[str]' to method 'C.foo' with type '(self: C[int]) -> None'
+      #   ^^^^^ WARNING Invalid self argument 'C[str]' to method 'C.foo' with type 'def foo(self: C[int]) -> None'
       """.trimIndent())
 
     @Test
@@ -1604,6 +1724,33 @@ class PyTypeAliasAndFormsTest : PyCodeInsightTestCase() {
               return self.__class__() # OK
           def clone_cls(self) -> type[Self]:
               return self.__class__ # OK
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93828"])
+    fun `Self vs type of self`() = test("""
+      from typing import Self
+      class ConcreteComparable:
+          def clone(self) -> Self:
+              return type(self)() # OK
+          def clone_cls(self) -> type[Self]:
+              return type(self) # OK
+          def clone_instance(self) -> Self:
+              return type(self) # E
+      #              ^^^^^^^^^^ WARNING Expected type 'Self@ConcreteComparable', got 'type[Self@ConcreteComparable]' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93828"], classes = [PySelfType::class])
+    fun `the type of self is checked against the parameters of a Callable`() = test("""
+      from typing import Callable
+      class C:
+          def __init__(self, x: int) -> None: ...
+
+          def meth(self) -> None:
+              ok: Callable[[int], C] = type(self)
+              bad: Callable[[str], C] = type(self) # E
+      #                                 ^^^^^^^^^^ WARNING Expected type '(str) -> C', got 'type[Self@C]' instead
       """.trimIndent())
 
     @Test

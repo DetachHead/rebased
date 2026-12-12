@@ -2796,6 +2796,8 @@ a:com.intellij.ide.impl.SelectInTargetPsiWrapper
 - p:<init>(com.intellij.openapi.project.Project):V
 f:com.intellij.ide.impl.convert.JDomConvertingUtil
 - s:load(java.nio.file.Path):org.jdom.Element
+com.intellij.ide.projectView.ProjectPaneSelectableFileContributor
+- a:isSelectable(com.intellij.openapi.project.Project,com.intellij.openapi.vfs.VirtualFile):Z
 a:com.intellij.ide.projectView.ProjectView
 - a:addProjectPane(com.intellij.ide.projectView.impl.AbstractProjectViewPane):V
 - a:changeView(java.lang.String):V
@@ -3058,6 +3060,7 @@ com.intellij.ide.projectView.impl.nodes.DropTargetNode
 c:com.intellij.ide.projectView.impl.nodes.ExternalLibrariesNode
 - com.intellij.ide.projectView.ProjectViewNode
 - getChildren():java.util.Collection
+- isSynthetic():Z
 com.intellij.ide.projectView.impl.nodes.FileNodeWithNestedFileNodes
 - a:getNestedFileNodes():java.util.Collection
 a:com.intellij.ide.projectView.impl.nodes.ModuleGroupNode
@@ -3486,6 +3489,7 @@ a:com.intellij.ide.util.gotoByName.SimpleChooseByNameModel
 a:com.intellij.ide.util.projectWizard.AbstractNewProjectDialog
 - com.intellij.openapi.ui.DialogWrapper
 - <init>():V
+- <init>(java.nio.file.Path):V
 a:com.intellij.ide.util.projectWizard.AbstractNewProjectStep
 - com.intellij.openapi.actionSystem.DefaultActionGroup
 - com.intellij.openapi.project.DumbAware
@@ -3514,6 +3518,7 @@ c:com.intellij.ide.util.projectWizard.ProjectSettingsStepBase
 - pf:createContentPanelWithAdvancedSettingsPanel():javax.swing.JPanel
 - p:createLocationComponent():com.intellij.openapi.ui.LabeledComponent
 - getActionButton():javax.swing.JButton
+- pf:getBaseDirectory():java.nio.file.Path
 - pf:getIcon():javax.swing.Icon
 - p:getPeer():com.intellij.platform.ProjectGeneratorPeer
 - getProjectGenerator():com.intellij.platform.DirectoryProjectGenerator
@@ -4127,14 +4132,18 @@ a:com.intellij.openapi.roots.ui.configuration.actions.ContentEntryEditingAction
 c:com.intellij.openapi.roots.ui.configuration.actions.ModuleDeleteProvider
 - com.intellij.ide.DeleteProvider
 - com.intellij.ide.TitledHandler
+- sf:Companion:com.intellij.openapi.roots.ui.configuration.actions.ModuleDeleteProvider$Companion
 - <init>():V
-- f:canDeleteElement(com.intellij.openapi.actionSystem.DataContext):Z
-- f:deleteElement(com.intellij.openapi.actionSystem.DataContext):V
+- canDeleteElement(com.intellij.openapi.actionSystem.DataContext):Z
+- deleteElement(com.intellij.openapi.actionSystem.DataContext):V
 - p:doDetachModules(com.intellij.openapi.project.Project,com.intellij.openapi.module.Module[],java.util.List):V
-- f:getActionTitle():java.lang.String
-- f:getActionUpdateThread():com.intellij.openapi.actionSystem.ActionUpdateThread
-- s:getInstance():com.intellij.openapi.roots.ui.configuration.actions.ModuleDeleteProvider
-- s:removeModule(com.intellij.openapi.module.Module,java.util.Collection,com.intellij.openapi.module.ModifiableModuleModel):V
+- getActionTitle():java.lang.String
+- getActionUpdateThread():com.intellij.openapi.actionSystem.ActionUpdateThread
+- sf:getInstance():com.intellij.openapi.roots.ui.configuration.actions.ModuleDeleteProvider
+- sf:removeModule(com.intellij.openapi.module.Module,java.util.Collection,com.intellij.openapi.module.ModifiableModuleModel):V
+f:com.intellij.openapi.roots.ui.configuration.actions.ModuleDeleteProvider$Companion
+- f:getInstance():com.intellij.openapi.roots.ui.configuration.actions.ModuleDeleteProvider
+- f:removeModule(com.intellij.openapi.module.Module,java.util.Collection,com.intellij.openapi.module.ModifiableModuleModel):V
 f:com.intellij.openapi.roots.ui.configuration.impl.ModuleConfigurationEditorProviderEp
 - com.intellij.openapi.extensions.PluginAware
 - implementationClass:java.lang.String

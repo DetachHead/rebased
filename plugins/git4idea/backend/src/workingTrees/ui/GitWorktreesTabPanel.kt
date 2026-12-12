@@ -21,17 +21,18 @@ import com.intellij.ui.ScrollPaneFactory
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.components.JBList
 import com.intellij.ui.hover.ListHoverListener
-import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.components.BorderLayoutPanel
 import com.intellij.util.ui.launchOnShow
 import git4idea.i18n.GitBundle
 import git4idea.ui.branch.GitBranchReviewPresenter
 import git4idea.workingTrees.GitCreateWorkingTreeService
+import git4idea.workingTrees.GitWorkingTreesService
 import git4idea.workingTrees.ui.GitWorkingTreesContentProvider.Companion.GIT_WORKING_TREE_TOOLWINDOW_TAB_EMPTY_LIST
 import git4idea.workingTrees.ui.GitWorkingTreesContentProvider.Companion.TOOLWINDOW_CONTENT_HELP_ID
 import git4idea.workingTrees.ui.actions.GitWorkingTreeTabActionsDataKeys
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.Component
 import java.awt.Point
@@ -82,6 +83,13 @@ internal class GitWorktreesTabPanel(private val project: Project, cs: CoroutineS
       }
     }
 
+    // Not tied to showing: a request arriving while the tab is hidden must still reset the selection kept by applyEntries.
+    cs.launch(Dispatchers.UI) {
+      GitWorkingTreesService.getInstance(project).focusedFromOtherFrameRequests.collect {
+        selectDefaultEntry()
+      }
+    }
+
     list.launchOnShow("worktree list reviews") {
       viewModel.reviews.collect {
         withContext(Dispatchers.UI) {
@@ -99,12 +107,7 @@ internal class GitWorktreesTabPanel(private val project: Project, cs: CoroutineS
       sink[PlatformCoreDataKeys.HELP_ID] = TOOLWINDOW_CONTENT_HELP_ID
     }
 
-    val worktreeListPanel = BorderLayoutPanel().addToCenter(wrappedComponent).addToLeft(toolbar.component).apply {
-      preferredSize = JBUI.size(LEFT_PANEL_WIDTH, preferredSize.height)
-    }
-    val rightPanel = BorderLayoutPanel()
-
-    component = BorderLayoutPanel().addToLeft(worktreeListPanel).addToCenter(rightPanel)
+    component = BorderLayoutPanel().addToCenter(wrappedComponent).addToLeft(toolbar.component)
   }
 
   private fun createPopupHandler(): PopupHandler = object : PopupHandler() {
@@ -173,8 +176,9 @@ internal class GitWorktreesTabPanel(private val project: Project, cs: CoroutineS
         .appendLine(GitBundle.message("toolwindow.working.trees.tab.empty.text.create.working.tree"),
                     SimpleTextAttributes.LINK_PLAIN_ATTRIBUTES) { _ ->
           val repository = GitWorktreesUiUtil.findBackendRepository(project, singleRepository) ?: return@appendLine
+          val currentBranch = repository.currentBranch
           GitCreateWorkingTreeService.getInstance()
-            .collectDataAndCreateWorkingTree(repository, null, GIT_WORKING_TREE_TOOLWINDOW_TAB_EMPTY_LIST)
+            .collectDataAndCreateWorkingTree(repository, currentBranch, GIT_WORKING_TREE_TOOLWINDOW_TAB_EMPTY_LIST)
         }
     }
     else {
@@ -186,9 +190,5 @@ internal class GitWorktreesTabPanel(private val project: Project, cs: CoroutineS
                          SimpleTextAttributes.LINK_PLAIN_ATTRIBUTES) { _ ->
       HelpManager.getInstance().invokeHelp(GitWorkingTreesContentProvider.EMPTY_TAB_WORKING_TREE_CONCEPT_HELP_ID)
     }
-  }
-
-  companion object {
-    private const val LEFT_PANEL_WIDTH = 500
   }
 }

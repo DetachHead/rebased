@@ -212,9 +212,6 @@
     <completion.contributor language="Python"
                             implementationClass="com.jetbrains.python.codeInsight.completion.PyLiteralTypeCompletionContributor"/>
 
-    <completion.contributor language="Python" order="first" id="pyPyCodeInsightTestCaseOnlyCompletionContributor"
-                            implementationClass="com.jetbrains.python.codeInsight.completion.PyCodeInsightTestCaseOnlyCompletionContributor"/>
-
     <lang.tokenSeparatorGenerator language="Python" implementationClass="com.jetbrains.python.PyTokenSeparatorGenerator"/>
 
     <lang.ast.factory language="Python" implementationClass="com.jetbrains.python.psi.impl.PythonASTFactory"/>
@@ -234,6 +231,7 @@
     <annotator language="Python" implementationClass="com.jetbrains.python.validation.UnsupportedFeatures"/>
 
     <daemon.changeLocalityDetector implementation="com.jetbrains.python.inspections.PyChangeLocalityDetector"/>
+    <inspection.basicVisitor class="com.jetbrains.python.psi.PyElementVisitor"/>
 
     <statistics.applicationUsagesCollector implementation="com.jetbrains.python.psi.types.PyTypeEvaluationAggregatesCollector"/>
 
@@ -266,6 +264,10 @@
                      groupPathKey="INSP.GROUP.python" groupKey="INSP.GROUP.python.general"
                      key="INSP.NAME.division.by.zero" enabledByDefault="true" level="WARNING"
                      implementationClass="com.jetbrains.python.inspections.PyDivisionByZeroInspection"/>
+    <localInspection language="Python" shortName="PyMisplacedRegexFlagInspection" suppressId="PyMisplacedRegexFlag" bundle="messages.PyPsiBundle"
+                     groupPathKey="INSP.GROUP.python" groupKey="INSP.GROUP.python.general"
+                     key="INSP.NAME.misplaced.regex.flag" enabledByDefault="true" level="WARNING"
+                     implementationClass="com.jetbrains.python.inspections.PyMisplacedRegexFlagInspection"/>
     <localInspection language="Python" shortName="PyDefaultArgumentInspection" suppressId="PyDefaultArgument" bundle="messages.PyPsiBundle"
                      groupPathKey="INSP.GROUP.python" groupKey="INSP.GROUP.python.general"
                      key="INSP.NAME.default.argument" enabledByDefault="true" level="WARNING"
@@ -658,6 +660,11 @@
                      groupPathKey="INSP.GROUP.python" groupKey="INSP.GROUP.python.general"
                      key="INSP.NAME.patterns" enabledByDefault="true" level="WARNING"
                      implementationClass="com.jetbrains.python.inspections.PyPatternInspection"/>
+    <localInspection language="Python" shortName="PyNonOverlappingComparisonInspection" suppressId="PyNonOverlappingComparison"
+                     bundle="messages.PyPsiBundle"
+                     groupPathKey="INSP.GROUP.python" groupKey="INSP.GROUP.python.control.flow.issues"
+                     key="INSP.NAME.non.overlapping.comparison" enabledByDefault="true" level="WEAK WARNING"
+                     implementationClass="com.jetbrains.python.inspections.PyNonOverlappingComparisonInspection"/>
     <localInspection language="Python" shortName="PySuspiciousBooleanConditionInspection" suppressId="PySuspiciousBooleanCondition"
                      bundle="messages.PyPsiBundle"
                      groupPathKey="INSP.GROUP.python" groupKey="INSP.GROUP.python.asynchronous.code"
@@ -667,6 +674,10 @@
                      groupPathKey="INSP.GROUP.python" groupKey="INSP.GROUP.python.type.hinting"
                      key="INSP.NAME.variance.checker" enabledByDefault="true" level="WARNING"
                      implementationClass="com.jetbrains.python.inspections.PyVarianceInspection"/>
+    <localInspection language="Python" shortName="PyShadowedTypeParameterDefaultInspection" suppressId="PyShadowedTypeParameterDefault" bundle="messages.PyPsiBundle"
+                     groupPathKey="INSP.GROUP.python" groupKey="INSP.GROUP.python.type.hinting"
+                     key="INSP.NAME.shadowed.type.parameter.default" enabledByDefault="true" level="WEAK WARNING"
+                     implementationClass="com.jetbrains.python.inspections.PyShadowedTypeParameterDefaultInspection"/>
     <intentionAction>
       <language>Python</language>
       <className>com.jetbrains.python.codeInsight.intentions.PyConvertMethodToPropertyIntention</className>
@@ -995,6 +1006,8 @@
                  description="Use a process worker pool for skeleton generation to avoid process creation overhead"/>
     <registryKey key="python.type.checker.diff.tooltip" defaultValue="true"
                  description="Show a structural side-by-side type diff in type-mismatch inspection tooltips (otherwise the plain message tooltip is shown)"/>
+    <registryKey key="python.type.checker.overload.report.all.candidates" defaultValue="true"
+                 description="List also the overloads that take a different number of arguments in the 'No overload matches' report"/>
 
     <virtualFileCustomDataProvider implementation="com.jetbrains.python.formatter.PyCodeStyleSettingsProvider"/>
     <projectSettings service="com.jetbrains.python.findUsages.PyFindUsagesOptions"/>
@@ -1066,10 +1079,13 @@
     <pyDataclassParametersProvider implementation="com.jetbrains.python.codeInsight.stdlib.PyDataclassTransformParametersProvider" id="dataclass_transform"/>
 
     <!-- typing -->
-    <typeProvider id="pyTypingTypeProvider" implementation="com.jetbrains.python.codeInsight.typing.PyTypingTypeProvider" order="before pythonDocstringTypeProvider"/>
-    <typeProvider implementation="com.jetbrains.python.pyi.PyiTypeProvider"/>
-    <typeProvider implementation="com.jetbrains.python.codeInsight.typing.PyTypedDictTypeProvider"/>
-    <typeProvider implementation="com.jetbrains.python.codeInsight.typing.PyTypingNewTypeTypeProvider"/>
+    <typeProvider id="pyTypingTypeProvider" implementation="com.jetbrains.python.codeInsight.typing.PyTypingTypeProvider"
+                  order="after pyDataclassTypeProvider, before pythonDocstringTypeProvider"/>
+    <typeProvider id="pyiTypeProvider" implementation="com.jetbrains.python.pyi.PyiTypeProvider" order="after pyStdlibTypeProvider"/>
+    <typeProvider id="pyTypedDictTypeProvider" implementation="com.jetbrains.python.codeInsight.typing.PyTypedDictTypeProvider"
+                  order="after pyiTypeProvider"/>
+    <typeProvider id="pyTypingNewTypeTypeProvider" implementation="com.jetbrains.python.codeInsight.typing.PyTypingNewTypeTypeProvider"
+                  order="after pyTypedDictTypeProvider"/>
     <pyClassMembersProvider implementation="com.jetbrains.python.pyi.PyiClassMembersProvider"/>
     <pyReferenceResolveProvider implementation="com.jetbrains.python.psi.resolve.PyForwardReferenceResolveProvider"/>
     <inspectionExtension implementation="com.jetbrains.python.pyi.PyiInspectionExtension"/>
@@ -1085,17 +1101,18 @@
     <pyReferenceResolveProvider implementation="com.jetbrains.python.psi.resolve.PythonOverridingBuiltinReferenceResolveProvider"/>
 
     <!-- PyDocstring -->
-    <typeProvider implementation="com.jetbrains.python.documentation.docstrings.PyDocStringTypeProvider" id="pythonDocstringTypeProvider"/>
+    <typeProvider implementation="com.jetbrains.python.documentation.docstrings.PyDocStringTypeProvider" id="pythonDocstringTypeProvider"
+                  order="after numpyDocStringTypeProvider"/>
     <dialectsTokenSetContributor implementation="com.jetbrains.python.documentation.doctest.PyDoctestTokenSetContributor"/>
 
     <!-- PyTypeRepresentation -->
     <dialectsTokenSetContributor implementation="com.jetbrains.python.codeInsight.typeRepresentation.PyTypeRepresentationTokenSetContributor"/>
 
     <!-- Type from ancestors -->
-    <typeProvider implementation="com.jetbrains.python.codeInsight.typing.PyAncestorTypeProvider" order="last"/>
+    <typeProvider id="pyAncestorTypeProvider" implementation="com.jetbrains.python.codeInsight.typing.PyAncestorTypeProvider" order="last"/>
 
     <!-- NumPy -->
-    <typeProvider implementation="com.jetbrains.python.numpy.codeInsight.NumpyDocStringTypeProvider"
+    <typeProvider id="numpyDocStringTypeProvider" implementation="com.jetbrains.python.numpy.codeInsight.NumpyDocStringTypeProvider"
                   order="before pythonDocstringTypeProvider, after pyTypingTypeProvider"/>
     <pyClassMembersProvider implementation="com.jetbrains.python.numpy.codeInsight.NumpyClassMembersProvider"/>
     <resolveResultRater implementation="com.jetbrains.python.numpy.codeInsight.NumpyResolveRater"/>
@@ -1104,16 +1121,18 @@
     <!--stdlib-->
     <canonicalPathProvider implementation="com.jetbrains.python.codeInsight.stdlib.PyStdlibCanonicalPathProvider"/>
     <inspectionExtension implementation="com.jetbrains.python.inspections.stdlib.PyStdlibInspectionExtension"/>
-    <typeProvider implementation="com.jetbrains.python.codeInsight.stdlib.PyDataclassTypeProvider"
-                  order="before pyTypingTypeProvider"
+    <typeProvider id="pyDataclassTypeProvider" implementation="com.jetbrains.python.codeInsight.stdlib.PyDataclassTypeProvider"
+                  order="after pyTypingNewTypeTypeProvider, before pyTypingTypeProvider"
     />
     <typeProvider implementation="com.jetbrains.python.codeInsight.decorator.PyDecoratedFunctionTypeProvider"
-                  id="pyDecoratedFunctionTypeProvider"/>
-    <typeProvider implementation="com.jetbrains.python.codeInsight.decorator.PyFunctoolsWrapsDecoratedFunctionTypeProvider"
-                  order="before pyDecoratedFunctionTypeProvider"/>
-    <typeProvider implementation="com.jetbrains.python.codeInsight.stdlib.PyNamedTupleTypeProvider"/>
+                  id="pyDecoratedFunctionTypeProvider" order="after pyFunctoolsWrapsDecoratedFunctionTypeProvider"/>
+    <typeProvider id="pyFunctoolsWrapsDecoratedFunctionTypeProvider"
+                  implementation="com.jetbrains.python.codeInsight.decorator.PyFunctoolsWrapsDecoratedFunctionTypeProvider"
+                  order="after pythonDocstringTypeProvider, before pyDecoratedFunctionTypeProvider"/>
+    <typeProvider id="pyNamedTupleTypeProvider" implementation="com.jetbrains.python.codeInsight.stdlib.PyNamedTupleTypeProvider"
+                  order="after pyDecoratedFunctionTypeProvider"/>
     <!-- This provider should be able to override the results on anything else, including types coming from .pyi stubs -->
-    <typeProvider implementation="com.jetbrains.python.codeInsight.stdlib.PyStdlibTypeProvider" order="first"/>
+    <typeProvider id="pyStdlibTypeProvider" implementation="com.jetbrains.python.codeInsight.stdlib.PyStdlibTypeProvider" order="first"/>
     <pyClassMembersProvider implementation="com.jetbrains.python.codeInsight.stdlib.PyOverridingClassDunderMembersProvider"/>
     <pyClassMembersProvider implementation="com.jetbrains.python.codeInsight.stdlib.PyStdlibClassMembersProvider"/>
     <pyModuleMembersProvider implementation="com.jetbrains.python.codeInsight.stdlib.PyStdlibOverridingModuleMembersProvider"/>
@@ -1134,6 +1153,8 @@
   <applicationListeners>
     <listener class="com.jetbrains.python.psi.types.PyAnyTypeRegistryListener"
               topic="com.intellij.openapi.util.registry.RegistryValueListener"/>
+    <listener class="com.jetbrains.python.psi.types.PyStrictUnionsSettingListener"
+              topic="com.intellij.openapi.options.advanced.AdvancedSettingsChangeListener"/>
   </applicationListeners>
 
   <actions resource-bundle="messages.PyPsiBundle">

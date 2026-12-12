@@ -5,23 +5,30 @@ import com.intellij.codeInspection.LocalInspectionToolSession
 import com.intellij.codeInspection.LocalQuickFix
 import com.intellij.codeInspection.ProblemHighlightType
 import com.intellij.codeInspection.ProblemsHolder
+import com.intellij.codeInspection.options.OptPane
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.util.Key
 import com.intellij.openapi.util.Ref
+import com.intellij.openapi.util.registry.Registry
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementVisitor
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.childOfType
+import com.intellij.psi.util.parents
 import com.jetbrains.python.PyNames
 import com.jetbrains.python.PyPsiBundle
+import com.jetbrains.python.PyTokenTypes
+import com.jetbrains.python.ast.PyAstBinaryExpression
 import com.jetbrains.python.codeInsight.dataflow.scope.ScopeUtil.getScopeOwner
 import com.jetbrains.python.codeInsight.stdlib.PyDataclassTransformResolver
+import com.jetbrains.python.codeInsight.stdlib.PyNamedTupleTypeProvider
 import com.jetbrains.python.codeInsight.stdlib.PyStdlibTypeProvider
 import com.jetbrains.python.codeInsight.stdlib.PyStdlibTypeProvider.getEnumAttributeInfo
 import com.jetbrains.python.codeInsight.stdlib.PyStdlibTypeProvider.getEnumValueType
 import com.jetbrains.python.codeInsight.stdlib.PyStdlibTypeProvider.isCustomEnum
 import com.jetbrains.python.codeInsight.typing.PyTypingTypeProvider
 import com.jetbrains.python.codeInsight.typing.PyTypingTypeProvider.Companion.coroutineOrGeneratorElementType
+import com.jetbrains.python.codeInsight.typing.PyTypingTypeProvider.Companion.isFinalClass
 import com.jetbrains.python.codeInsight.typing.PyTypingTypeProvider.Companion.isInsideTypeHint
 import com.jetbrains.python.codeInsight.typing.PyTypingTypeProvider.GeneratorTypeDescriptor
 import com.jetbrains.python.codeInsight.typing.PyTypingTypeProvider.GeneratorTypeDescriptor.Companion.fromGeneratorOrProtocol
@@ -31,6 +38,7 @@ import com.jetbrains.python.documentation.PythonDocumentationProvider
 import com.jetbrains.python.inspections.PyInspectionMessages.CodifiedParam
 import com.jetbrains.python.inspections.quickfix.PyMakeFunctionReturnTypeQuickFix
 import com.jetbrains.python.psi.PyAnnotationOwner
+import com.jetbrains.python.psi.PyArgumentList
 import com.jetbrains.python.psi.PyAssignmentStatement
 import com.jetbrains.python.psi.PyAugAssignmentStatement
 import com.jetbrains.python.psi.PyBinaryExpression
@@ -41,12 +49,14 @@ import com.jetbrains.python.psi.PyCallable
 import com.jetbrains.python.psi.PyClass
 import com.jetbrains.python.psi.PyComprehensionElement
 import com.jetbrains.python.psi.PyDictLiteralExpression
+import com.jetbrains.python.psi.PyDisjointBaseUtil.areDisjoint
 import com.jetbrains.python.psi.PyDoubleStarExpression
 import com.jetbrains.python.psi.PyEllipsisLiteralExpression
 import com.jetbrains.python.psi.PyExpression
 import com.jetbrains.python.psi.PyForStatement
 import com.jetbrains.python.psi.PyFunction
 import com.jetbrains.python.psi.PyKeywordArgument
+import com.jetbrains.python.psi.PyLambdaExpression
 import com.jetbrains.python.psi.PyListLiteralExpression
 import com.jetbrains.python.psi.PyNamedParameter
 import com.jetbrains.python.psi.PyParameterList
@@ -58,6 +68,7 @@ import com.jetbrains.python.psi.PyReferenceOwner
 import com.jetbrains.python.psi.PyReturnStatement
 import com.jetbrains.python.psi.PySequenceExpression
 import com.jetbrains.python.psi.PyStarArgument
+import com.jetbrains.python.psi.PyStatement
 import com.jetbrains.python.psi.PyStarExpression
 import com.jetbrains.python.psi.PySubscriptionExpression
 import com.jetbrains.python.psi.PyTargetExpression
@@ -73,13 +84,17 @@ import com.jetbrains.python.psi.PyYieldExpression
 import com.jetbrains.python.psi.impl.PyBuiltinCache
 import com.jetbrains.python.psi.impl.PyCallExpressionHelper
 import com.jetbrains.python.psi.impl.PyCallExpressionHelper.analyzeArguments
+import com.jetbrains.python.psi.impl.PyCallExpressionHelper.knownFixedTupleLength
 import com.jetbrains.python.psi.impl.PyCallExpressionHelper.mapArguments
+import com.jetbrains.python.psi.impl.PyPsiUtils
 import com.jetbrains.python.psi.impl.PyPsiUtils.flattenParens
 import com.jetbrains.python.psi.impl.PyReferenceExpressionImpl
 import com.jetbrains.python.psi.impl.PySubscriptionExpressionImpl
 import com.jetbrains.python.psi.impl.PyTargetExpressionImpl
+import com.jetbrains.python.psi.impl.ResolvedOperator
 import com.jetbrains.python.psi.resolve.PyResolveContext
 import com.jetbrains.python.psi.search.PySuperMethodsSearch
+import com.jetbrains.python.psi.types.PyABCUtil.SUPPORTS_KEYS_AND_GET_ITEM
 import com.jetbrains.python.psi.types.PyABCUtil.isSubtype
 import com.jetbrains.python.psi.types.PyAnyType
 import com.jetbrains.python.psi.types.PyCallableArgument
@@ -88,11 +103,13 @@ import com.jetbrains.python.psi.types.PyCallableParameterListType
 import com.jetbrains.python.psi.types.PyCallableType
 import com.jetbrains.python.psi.types.PyClassLikeType
 import com.jetbrains.python.psi.types.PyClassType
+import com.jetbrains.python.psi.types.PyClassTypeImpl
 import com.jetbrains.python.psi.types.PyCollectionTypeImpl
 import com.jetbrains.python.psi.types.PyConcatenateType
 import com.jetbrains.python.psi.types.PyDescriptorTypeUtil.getExpectedValueTypeForDunderSet
 import com.jetbrains.python.psi.types.PyLiteralType.Companion.promoteToLiteral
 import com.jetbrains.python.psi.types.PyLiteralType.Companion.upcastLiteralToClass
+import com.jetbrains.python.psi.types.PyNarrowedType
 import com.jetbrains.python.psi.types.PyNeverType
 import com.jetbrains.python.psi.types.PyParamSpecType
 import com.jetbrains.python.psi.types.PyPositionalVariadicType
@@ -117,8 +134,11 @@ import com.jetbrains.python.psi.types.PyTypeParameterType
 import com.jetbrains.python.psi.types.PyTypeUtil.asUnionSequence
 import com.jetbrains.python.psi.types.PyTypeUtil.compositeComponents
 import com.jetbrains.python.psi.types.PyTypeUtil.compositeMap
+import com.jetbrains.python.psi.types.PyTypeUtil.convertToType
 import com.jetbrains.python.psi.types.PyTypeUtil.derefOrUnknown
 import com.jetbrains.python.psi.types.PyTypeUtil.getCallableItems
+import com.jetbrains.python.psi.types.PyTypeUtil.isReadOnlyAttribute
+import com.jetbrains.python.psi.types.PyTypeUtil.specializeMemberType
 import com.jetbrains.python.psi.types.PyTypedDictType
 import com.jetbrains.python.psi.types.PyTypedDictType.Companion.checkExpression
 import com.jetbrains.python.psi.types.PyTypedDictType.Companion.isDictExpression
@@ -138,6 +158,29 @@ import org.jetbrains.annotations.PropertyKey
 import kotlin.math.min
 
 open class PyTypeCheckerInspection : PyInspection() {
+  /**
+   * When true, an override of a mutable attribute can have a subtype of the inherited type, as in mypy.
+   * When false, the override must have the inherited type, as in pyright and pyrefly.
+   */
+  @JvmField
+  var allowCovariantAttributeOverrides: Boolean = false
+
+  /**
+   * When true, checks an override of a base class attribute without a type annotation against the inferred type of the attribute.
+   * When false, checks only an override of an annotated attribute.
+   */
+  @JvmField
+  var checkInferredAttributeOverrides: Boolean = false
+
+  override fun getOptionsPane(): OptPane {
+    return OptPane.pane(
+      OptPane.checkbox("allowCovariantAttributeOverrides",
+                       PyPsiBundle.message("INSP.type.checker.allow.covariant.attribute.overrides")),
+      OptPane.checkbox("checkInferredAttributeOverrides",
+                       PyPsiBundle.message("INSP.type.checker.check.inferred.attribute.overrides")),
+    )
+  }
+
   override fun buildVisitor(
     holder: ProblemsHolder,
     isOnTheFly: Boolean,
@@ -150,11 +193,16 @@ open class PyTypeCheckerInspection : PyInspection() {
     if (context.usesExternalTypeEngine) {
       return PsiElementVisitor.EMPTY_VISITOR
     }
-    val visitor = Visitor(holder, context)
+    val visitor = Visitor(holder, context, allowCovariantAttributeOverrides, checkInferredAttributeOverrides)
     return PyReachableElementVisitor(visitor, context)
   }
 
-  open class Visitor(holder: ProblemsHolder, context: TypeEvalContext) : PyInspectionVisitor(holder, context) {
+  open class Visitor(
+    holder: ProblemsHolder,
+    context: TypeEvalContext,
+    private val allowCovariantAttributeOverrides: Boolean = false,
+    private val checkInferredAttributeOverrides: Boolean = false,
+  ) : PyInspectionVisitor(holder, context) {
     override val holder = super.holder!!
 
     private val typedDictProblemReporter = TypedDictProblemReporter()
@@ -172,6 +220,8 @@ open class PyTypeCheckerInspection : PyInspection() {
     }
 
     override fun visitPyBinaryExpression(node: PyBinaryExpression) {
+      if (node.operator == PyTokenTypes.OR && isInsideTypeHint(node, myTypeEvalContext) &&
+          PyTypingTypeProvider.getType(node, myTypeEvalContext) != null) return
       checkCallSite(node)
     }
 
@@ -252,8 +302,25 @@ open class PyTypeCheckerInspection : PyInspection() {
       if (operandType is PyTypedDictType) return
       // Don't type check __class_getitem__ calls inside type hints. Normally these are not type hinted as a construct
       // special-cased by type checkers
-      if (isInsideTypeHint(node, myTypeEvalContext)) return
+      if (isInsideTypeHint(node, myTypeEvalContext) || isInTypePositionOfSuperClassList(node)) return
       checkCallSite(node)
+    }
+
+    /**
+     * Returns `true` when [node] is in a type position of the base class list of a class statement,
+     * such as `C1[T]` in `class C2[T](C1[T])`.
+     * A keyword argument, a star argument, a call and a lambda in the base class list are runtime expressions,
+     * such as `metaclass=Meta[str]` or `make_base(C1[str])`.
+     * A quoted base class, such as `list["C1[T]"]`, gets the position of its string literal.
+     */
+    private fun isInTypePositionOfSuperClassList(node: PySubscriptionExpression): Boolean {
+      for (ancestor in PyPsiUtils.getRealContext(node).parents(false)) {
+        when (ancestor) {
+          is PyArgumentList -> return ancestor.parent is PyClass
+          is PyKeywordArgument, is PyStarArgument, is PyCallExpression, is PyLambdaExpression, is PyStatement -> return false
+        }
+      }
+      return false
     }
 
     override fun visitPyForStatement(node: PyForStatement) {
@@ -265,6 +332,7 @@ open class PyTypeCheckerInspection : PyInspection() {
       val forPart = node.forPart
       val target = flattenParens(forPart.target)
       if (target !is PyTupleExpression && target !is PyListLiteralExpression) return
+      if (checkStarredTargetCount(target)) return
       val source = forPart.source ?: return
       val sourceType = myTypeEvalContext.getType(source) ?: return
       if (sourceType.containsAny(context = myTypeEvalContext)) return
@@ -277,9 +345,7 @@ open class PyTypeCheckerInspection : PyInspection() {
                         ProblemHighlightType.GENERIC_ERROR_OR_WARNING)
         return
       }
-      if (itemType is PyTupleType && !itemType.isHomogeneous) {
-        checkNestedUnpackingBalance(target.elements, itemType)
-      }
+      if (itemType is PyTupleType && checkUnpackingTargetBalance(target, itemType)) return
       if (itemType != null) checkUnpackedTargetTypes(target, itemType, target)
     }
 
@@ -459,6 +525,7 @@ open class PyTypeCheckerInspection : PyInspection() {
       val rhs = node.assignedValue
       if ((lhs !is PyTupleExpression && lhs !is PyListLiteralExpression) || rhs == null) return
       val lhsSeq: PySequenceExpression = lhs
+      if (checkStarredTargetCount(lhsSeq)) return
 
       // Check that the RHS is iterable
       if (checkUnpackIterableValue(rhs)) return
@@ -480,9 +547,9 @@ open class PyTypeCheckerInspection : PyInspection() {
         getUnpackedTupleLength(rhs)
       }
       else {
-        rhsType.elementCount
+        knownFixedTupleLength(rhsType)
       }
-      if (rhsCount >= 0 && checkUnpackBalance(targets.size, lhsStarCount, rhsCount, rhs, lhs,
+      if (rhsCount >= 0 && checkUnpackBalance(targets.size, lhsStarCount, rhsCount, rhs,
                                               CodifiedParam.ofType(rhsType, rhs, myTypeEvalContext))) return
 
       checkNestedUnpackingBalance(targets, rhsType)
@@ -520,7 +587,7 @@ open class PyTypeCheckerInspection : PyInspection() {
             val rhs = possibleLhs.assignedValue
             if (rhs != null) {
               val rhsType = myTypeEvalContext.getType(rhs)
-              if (rhsType is PyClassType && rhsType.isParameterized) {
+              if (rhsType is PyClassType && (rhsType is PyTupleType || rhsType.isParameterized)) {
                 val elementType = upcastLiteralToClass(rhsType.iteratedItemType)
                 val listClass = PyBuiltinCache.getInstance(node).getClass("list")
                 if (listClass != null) {
@@ -549,13 +616,13 @@ open class PyTypeCheckerInspection : PyInspection() {
     override fun visitPyDoubleStarExpression(node: PyDoubleStarExpression) {
       // Check that **expr in dict literals ({**a}) has a mapping type
       if (node.parent is PyDictLiteralExpression) {
-        checkUnpackMappingValue(node.expression)
+        checkUnpackMappingValue(node.expression, requiresStringKeys = false)
       }
     }
 
     override fun visitPyStarArgument(node: PyStarArgument) {
       if (node.isKeyword) {
-        checkUnpackMappingValue(node.expression)
+        checkUnpackMappingValue(node.expression, requiresStringKeys = true)
       }
       else {
         checkUnpackIterableValue(node.expression)
@@ -564,6 +631,7 @@ open class PyTypeCheckerInspection : PyInspection() {
 
     override fun visitPyTargetExpression(node: PyTargetExpression) {
       checkClassAttributeAccess(node)
+      checkOverriddenAttributeType(node)
       val assignedValue = node.findAssignedValue()
       if (assignedValue == null) return
 
@@ -571,6 +639,7 @@ open class PyTypeCheckerInspection : PyInspection() {
       if (scopeOwner is PyClass && isCustomEnum(scopeOwner, myTypeEvalContext)) {
         val info = getEnumAttributeInfo(scopeOwner, node, myTypeEvalContext)
         if (info == null || info.attributeKind != PyStdlibTypeProvider.EnumAttributeKind.MEMBER) return
+        if (PyStdlibTypeProvider.hasCustomMemberConstruction(scopeOwner, myTypeEvalContext)) return
 
         val expected = getEnumValueType(scopeOwner, myTypeEvalContext)
         // `assignedValueType` is the member value type produced by the enum's metaclass/constructor. For enums that
@@ -725,20 +794,23 @@ open class PyTypeCheckerInspection : PyInspection() {
       expected: PyType?, actual: PyType?, expExpr: PyExpression?,
       substitutions: GenericSubstitutions?,
     ): Boolean {
+      // Answer this before substituting the types: a non-creational expression can only end in `false`.
+      val isCreational = expExpr is PySequenceExpression
+                         || expExpr is PyCallExpression && expExpr.callee !is PySubscriptionExpression
+                         || expExpr is PyParenthesizedExpression && expExpr.containedExpression is PyTupleExpression
+      if (!isCreational) return false
+
       val expectedSubst = if (substitutions == null) expected else substitute(expected, substitutions, myTypeEvalContext)
       val actualSubst = if (substitutions == null) actual else substitute(actual, substitutions, myTypeEvalContext)
       if (expectedSubst is PyClassType && expectedSubst.isParameterized && actualSubst is PyClassType && actualSubst.isParameterized) {
         val expClassType = expectedSubst.pyClass.getType(myTypeEvalContext)
         val actClassType = actualSubst.pyClass.getType(myTypeEvalContext)
-        val isCreational = expExpr is PySequenceExpression
-                           || expExpr is PyCallExpression && expExpr.callee !is PySubscriptionExpression
-                           || expExpr is PyParenthesizedExpression && expExpr.containedExpression is PyTupleExpression
         val paramMapping = PyTypeParameterMapping.mapByShape(
           expectedSubst.typeArguments,
           actualSubst.typeArguments,
           PyTypeParameterMapping.Option.USE_DEFAULTS
         )
-        if (isCreational && paramMapping != null && match(expClassType, actClassType, myTypeEvalContext)) {
+        if (paramMapping != null && match(expClassType, actClassType, myTypeEvalContext)) {
           var allElementsMatch = true
           for (i in paramMapping.mappedTypes.indices) {
             val couple = paramMapping.mappedTypes[i]
@@ -769,7 +841,8 @@ open class PyTypeCheckerInspection : PyInspection() {
           val resolved = expression.getReference(PyResolveContext.defaultContext(myTypeEvalContext)).resolve()
           if (resolved is PyTargetExpression && isClassAttribute(resolved)) {
             val targetType = myTypeEvalContext.getType(resolved)
-            if (requiresTypeSpecialization(targetType)) {
+            // PyClassVarInspection reports a type variable in the ClassVar declaration.
+            if (requiresTypeSpecialization(targetType) && !PyTypingTypeProvider.isClassVar(resolved, myTypeEvalContext)) {
               val nameElement = expression.nameElement
               registerProblem(
                 nameElement?.psi,
@@ -798,6 +871,101 @@ open class PyTypeCheckerInspection : PyInspection() {
         resolved
       }
       return PyDataclassTransformResolver.getConverterInputType(field, myTypeEvalContext)
+    }
+
+    /**
+     * Checks the type of a class attribute that overrides an attribute of the nearest ancestor class.
+     * An annotated override must have the inherited type, because a mutable attribute is invariant.
+     * An annotated override of a read-only attribute, such as a frozen dataclass field, can have a subtype of the inherited type.
+     * A NamedTuple field is read-only, but the subclass keeps the constructor of the NamedTuple, so the field stays invariant.
+     * The value of an unannotated override must be assignable to the inherited type.
+     * Without [checkInferredAttributeOverrides], skips an override of an inherited attribute without a type annotation.
+     */
+    private fun checkOverriddenAttributeType(node: PyTargetExpression) {
+      if (node.isQualified || !isClassAttribute(node)) return
+      val ownerClass = getScopeOwner(node) as? PyClass ?: return
+      val name = node.name ?: return
+      val ownDeclaredType = resolvedDeclaredType(node)
+
+      for (ancestor in ownerClass.getAncestorClasses(myTypeEvalContext)) {
+        val inherited = ancestor.findClassAttribute(name, false, myTypeEvalContext) ?: continue
+        if (inherited === node) continue
+        // PyFinalInspection reports an override of a `Final` attribute.
+        if (PyTypingTypeProvider.isFinal(inherited, myTypeEvalContext)) return
+        val inheritedDeclaredType = declaredTypeFromStub(inherited)
+        if (inheritedDeclaredType == null && !checkInferredAttributeOverrides) return
+        val inheritedType = specializeForClass(ownerClass, inheritedDeclaredType
+                                                                ?: upcastLiteralToClass(myTypeEvalContext.getType(inherited)))
+
+        if (ownDeclaredType != null) {
+          val invarianceMessageKey = when {
+            PyNamedTupleTypeProvider.Helper.isNamedTupleField(inherited, myTypeEvalContext) -> "INSP.type.checker.overridden.named.tuple.field.type.not.invariant"
+            isReadOnlyAttribute(inherited, myTypeEvalContext) -> null
+            else -> "INSP.type.checker.overridden.attribute.type.not.invariant"
+          }
+          checkReannotatedOverride(node, inheritedType, ownDeclaredType, invarianceMessageKey)
+        }
+        else {
+          checkUnannotatedOverrideValue(node, inheritedType)
+        }
+        return
+      }
+    }
+
+    /**
+     * Returns the declared type of [attribute].
+     * The attribute can be in another file, so this function reads the annotation only from the stub.
+     */
+    private fun declaredTypeFromStub(attribute: PyTargetExpression): PyType? {
+      if (attribute.annotationValue == null && attribute.typeCommentAnnotation == null) return null
+      return myTypeEvalContext.getType(attribute)
+    }
+
+    /**
+     * Replaces the type parameters of the ancestor classes in [memberType] with the type arguments that [ownerClass] gives them.
+     */
+    private fun specializeForClass(ownerClass: PyClass, memberType: PyType?): PyType? {
+      val ownerType = (myTypeEvalContext.getType(ownerClass) as? PyClassType)?.toInstance() ?: return memberType
+      return specializeMemberType(ownerType, ownerType, memberType, myTypeEvalContext)
+    }
+
+    /**
+     * Reports an annotated override with a type other than [inheritedType].
+     * [invarianceMessageKey] reports a subtype override of an invariant attribute.
+     * If it is null or with [allowCovariantAttributeOverrides], reports only an override type that is not a subtype of [inheritedType].
+     */
+    private fun checkReannotatedOverride(
+      node: PyTargetExpression,
+      inheritedType: PyType?,
+      ownType: PyType?,
+      @PropertyKey(resourceBundle = PyPsiBundle.BUNDLE) invarianceMessageKey: String?,
+    ) {
+      val subtypeOfBase = match(inheritedType, ownType, myTypeEvalContext)
+      val compatible = if (allowCovariantAttributeOverrides || invarianceMessageKey == null) subtypeOfBase
+                       else subtypeOfBase && match(ownType, inheritedType, myTypeEvalContext)
+      if (compatible) return
+      val messageKey = if (subtypeOfBase) invarianceMessageKey ?: return
+                       else "INSP.type.checker.overridden.attribute.type.incompatible"
+      val anchor = node.annotation?.value ?: node
+      registerTypeMismatch(
+        PyTypeCheckerSuppressionCode.BAD_ASSIGNMENT, anchor, inheritedType, ownType,
+        typeMismatchMessage(inheritedType, ownType, anchor, messageKey),
+        ProblemHighlightType.GENERIC_ERROR_OR_WARNING
+      )
+    }
+
+    /**
+     * Reports an unannotated override with a value that is not assignable to [inheritedType].
+     */
+    private fun checkUnannotatedOverrideValue(node: PyTargetExpression, inheritedType: PyType?) {
+      val assignedValue = node.findAssignedValue() ?: return
+      val valueType = upcastLiteralToClass(myTypeEvalContext.getType(assignedValue))
+      if (match(inheritedType, valueType, myTypeEvalContext)) return
+      registerTypeMismatch(
+        PyTypeCheckerSuppressionCode.BAD_ASSIGNMENT, assignedValue, inheritedType, valueType,
+        typeMismatchMessage(inheritedType, valueType, assignedValue),
+        ProblemHighlightType.GENERIC_ERROR_OR_WARNING
+      )
     }
 
     private fun <T> getClassAttributeType(attribute: T): Ref<PyType?>? where T : PyQualifiedExpression?, T : PyReferenceOwner? {
@@ -1054,7 +1222,7 @@ open class PyTypeCheckerInspection : PyInspection() {
         // Calling a value of a union type is valid only if *every* member is callable and accepts the arguments
         // (a member that is not callable at all is reported by PyCallingNonCallableInspection). This differs from an
         // overloaded callable (a `PyOverloadType`, not a `PyUnionType`), for which matching *any* overload is enough.
-        // TODO: intersection type
+        // An intersection callee needs the overload-set rule, not this one, which PY-90282 tracks.
         for (mappings in argumentMappingsPerCallee) {
           if (reportArgumentTypeMismatch(callSite, mappings)) {
             return
@@ -1062,7 +1230,7 @@ open class PyTypeCheckerInspection : PyInspection() {
         }
       }
       else if (callSite is PyQualifiedElement) {
-        val resolvedOperators = PyCallExpressionHelper.multiResolveOperatorGroupedByReceiver(callSite, resolveContext)
+        val resolvedOperators = PyCallExpressionHelper.multiResolveOperator(callSite, resolveContext)
         val analyzedCallees = analyzeOperatorCallees(callSite, resolvedOperators)
 
         if (reportStrictUnionOperatorArgumentMismatch(callSite, analyzedCallees)) return
@@ -1077,17 +1245,17 @@ open class PyTypeCheckerInspection : PyInspection() {
 
     private fun analyzeOperatorCallees(
       callSite: PyCallSiteOwner,
-      callablesByMemberType: List<Pair<PyType, List<PyCallableType>>>,
+      operators: List<ResolvedOperator>,
     ): List<PyCalleeResults>? {
-      if (callablesByMemberType.isEmpty()) return null
+      if (operators.isEmpty()) return null
 
       val analyzedCallees = mutableListOf<PyCalleeResults>()
-      for ((memberType, callables) in callablesByMemberType) {
-        for (callable in callables) {
-          val mapping = mapArguments(callSite, callable, myTypeEvalContext)
+      for ((selfType, method, arguments) in operators) {
+        for (callable in getCallableItems(method)) {
+          val mapping = mapArguments(callSite, arguments, callable, myTypeEvalContext)
           if (mapping.isComplete) {
-            val analysis = analyzeCallee(callSite, mapping) ?: continue
-            analyzedCallees += PyCalleeResults(memberType, analysis, mapping)
+            val analysis = analyzeCallee(mapping) ?: continue
+            analyzedCallees += PyCalleeResults(selfType, analysis, mapping)
           }
         }
       }
@@ -1107,7 +1275,7 @@ open class PyTypeCheckerInspection : PyInspection() {
       val (lhs, rhs) =
         when (callSite) {
           is PyBinaryExpression ->
-            callSite.leftExpression to callSite.rightExpression
+            PyAstBinaryExpression.getChainedComparisonAwareLeftExpression(callSite) as PyExpression? to callSite.rightExpression
           is PyAugAssignmentStatement ->
             callSite.target to callSite.value
           else -> null
@@ -1496,34 +1664,65 @@ open class PyTypeCheckerInspection : PyInspection() {
     ): Boolean {
       if (calleesResults.isEmpty() || calleesResults.any { (mapping, results) -> isMatched(results, mapping) }) return false
 
-      // When there is only ONE arity-complete candidate — where the report would otherwise collapse to a single
-      // "expected …, got …" message that hides that the callee is overloaded — also list any NEAR-MISS overload:
-      // an incomplete one that merely lacks a required argument (so the reader sees the fuller overload the call
-      // was closest to). Near misses are rendered only, so they are analyzed with their type-check side effects
-      // suppressed (see [analyzeCallee]); candidates keep declaration order.
+      if (!Registry.`is`("python.type.checker.overload.report.all.candidates", true)) {
+        reportMatchingCandidates(callSite, calleesResults, allMappings)
+        return true
+      }
+
+      // The report lists every candidate in declaration order, also the ones that do not take this number of
+      // arguments. Past [MAX_REPORTED_CANDIDATES], it keeps the candidates that take this number of arguments and fills
+      // the free places with the others. Only the shown candidates are analyzed. The ones that do not take the
+      // arguments are rendered only, so their type-check side effects are suppressed (see [analyzeCallee]).
+      val candidates = allMappings.filter { it.callableType != null }
+      val chosen = if (candidates.size <= MAX_REPORTED_CANDIDATES) candidates
+      else {
+        val free = (MAX_REPORTED_CANDIDATES - candidates.count { it.isComplete }).coerceAtLeast(0)
+        val others = candidates.filter { !it.isComplete }.take(free).toSet()
+        candidates.filter { it.isComplete || it in others }
+      }
+      val shown = chosen.mapNotNull { mapping ->
+        if (mapping.isComplete) calleesResults.firstOrNull { it.first === mapping }?.second
+        else analyzeCallee(mapping, reportProblems = false)
+      }
+
+      PyTypeCheckerInspectionProblemRegistrar
+        .registerProblem(
+          holder, callSite, shown, myTypeEvalContext,
+          ProblemHighlightType.GENERIC_ERROR_OR_WARNING,
+          hiddenCandidates = candidates.size - chosen.size,
+        )
+      return true
+    }
+
+    /**
+     * Reports only the candidates that take this number of arguments. When there is only one of them, the report also
+     * lists each near miss: a candidate that only lacks a required argument. A near miss is rendered only, so its
+     * type-check side effects are suppressed (see [analyzeCallee]).
+     */
+    private fun reportMatchingCandidates(
+      callSite: PyCallSiteOwner,
+      calleesResults: List<Pair<PyArgumentsMapping, AnalyzeCalleeResults>>,
+      allMappings: List<PyArgumentsMapping>,
+    ) {
       val reportResults =
         if (calleesResults.size != 1) calleesResults.map { it.second }
         else allMappings.mapNotNull { mapping ->
           when {
             mapping.isComplete -> calleesResults.single().takeIf { it.first === mapping }?.second
             mapping.unmappedParameters.isNotEmpty() && mapping.unmappedArguments.isEmpty() ->
-              analyzeCallee(callSite, mapping, reportProblems = false)
+              analyzeCallee(mapping, reportProblems = false)
             else -> null
           }
         }
 
       PyTypeCheckerInspectionProblemRegistrar
-        .registerProblem(
-          holder, callSite, reportResults, myTypeEvalContext,
-          ProblemHighlightType.GENERIC_ERROR_OR_WARNING
-        )
-      return true
+        .registerProblem(holder, callSite, reportResults, myTypeEvalContext, ProblemHighlightType.GENERIC_ERROR_OR_WARNING)
     }
 
     private fun reportArgumentTypeMismatch(callSite: PyCallSiteOwner, argumentsMappings: List<PyArgumentsMapping>): Boolean {
       val (shapeMatches, shapeMismatches) = argumentsMappings.partition { it.isComplete }
 
-      val shapeMatchesCalleesResults = shapeMatches.mapNotNull { mapping -> analyzeCallee(callSite, mapping)?.let { mapping to it } }
+      val shapeMatchesCalleesResults = shapeMatches.mapNotNull { mapping -> analyzeCallee(mapping)?.let { mapping to it } }
       if (shapeMatchesCalleesResults.isNotEmpty()) {
         return reportIfNoCalleeMatches(callSite, shapeMatchesCalleesResults, argumentsMappings)
       }
@@ -1531,7 +1730,7 @@ open class PyTypeCheckerInspection : PyInspection() {
       // We can only reliably report an argument type mismatch if there is a single callable candidate and we have extra arguments
       val onlyShapeMismatch = shapeMismatches.singleOrNull() ?: return false
       if (onlyShapeMismatch.unmappedArguments.isEmpty() || onlyShapeMismatch.unmappedParameters.isNotEmpty()) return false
-      val typeMatchResult = analyzeCallee(callSite, onlyShapeMismatch) ?: return false
+      val typeMatchResult = analyzeCallee(onlyShapeMismatch) ?: return false
       if (areTypesMatched(typeMatchResult)) return false
 
       PyTypeCheckerInspectionProblemRegistrar
@@ -1552,18 +1751,28 @@ open class PyTypeCheckerInspection : PyInspection() {
       val iterableClassName = if (isAsync) PyNames.ASYNC_ITERABLE else PyNames.ITERABLE
 
       if (type != null && !isUnknown(type, myTypeEvalContext) && !isSubtype(type, iterableClassName, myTypeEvalContext)) {
-        val qualifiedName = "collections.$iterableClassName"
+        val iterableQualifiedName = if (isAsync) PyTypingTypeProvider.ASYNC_ITERABLE else PyTypingTypeProvider.ITERABLE
+        val expected = expectedClassParam(iterableQualifiedName, highlightElement)
         PyTypeCheckerProblemReporter.report(
           holder,
           PyTypeCheckerSuppressionCode.NOT_ITERABLE,
           highlightElement,
-          PyPsiBundle.problemMessage("INSP.type.checker.expected.type.got.type.instead", qualifiedName,
+          PyPsiBundle.problemMessage("INSP.type.checker.expected.type.got.type.instead", expected,
                                      CodifiedParam.ofType(type, highlightElement, myTypeEvalContext)),
           ProblemHighlightType.GENERIC_ERROR_OR_WARNING
         )
         return true
       }
       return false
+    }
+
+    /**
+     * Renders the class [classQualifiedName] like any other expected type.
+     * Falls back to the qualified name when the class does not resolve from [anchor].
+     */
+    private fun expectedClassParam(classQualifiedName: String, anchor: PsiElement): Any {
+      val type = PyClassTypeImpl.createTypeByQName(anchor, classQualifiedName, false) ?: return classQualifiedName
+      return CodifiedParam.ofType(type, anchor, myTypeEvalContext)
     }
 
     private fun checkUnpackIterableValue(iteratedValue: PyExpression?): Boolean {
@@ -1589,18 +1798,75 @@ open class PyTypeCheckerInspection : PyInspection() {
       return false
     }
 
-    private fun checkUnpackMappingValue(mappingValue: PyExpression?) {
+    /**
+     * Checks the operand of `**`. CPython needs only `keys()` and `__getitem__` of the operand.
+     * A call needs `str` keys too, so [requiresStringKeys] is true for a `**` argument and false in a dict display.
+     */
+    private fun checkUnpackMappingValue(mappingValue: PyExpression?, requiresStringKeys: Boolean) {
       var value: PyExpression? = mappingValue ?: return
       if (value is PyDoubleStarExpression) value = value.expression
       if (value == null) return
       val type = myTypeEvalContext.getType(value)
-      if (type != null && !isUnknown(type, myTypeEvalContext) &&
-          // TODO: it's not Mapping, but a more wider type
-          !isSubtype(type, PyNames.MAPPING, myTypeEvalContext)) {
+      if (type == null || isUnknown(type, myTypeEvalContext)) return
+      if (!isSubtype(type, SUPPORTS_KEYS_AND_GET_ITEM, myTypeEvalContext)) {
         PyTypeCheckerProblemReporter.report(holder, PyTypeCheckerSuppressionCode.NOT_MAPPING, value,
                                             PyPsiBundle.problemMessage("INSP.type.checker.unpack.expected.mapping",
                                                                        CodifiedParam.ofType(type, value, myTypeEvalContext)),
                                             ProblemHighlightType.GENERIC_ERROR_OR_WARNING)
+        return
+      }
+      if (requiresStringKeys) checkKeywordUnpackingKeys(value, type)
+    }
+
+    /**
+     * Reports a `**` argument whose keys cannot be `str`, as CPython raises "keywords must be strings".
+     * A key type such as `object`, `str | int` or a user class can hold `str` keys, so it is not reported.
+     */
+    private fun checkKeywordUnpackingKeys(value: PyExpression, type: PyType) {
+      val strType = PyBuiltinCache.getInstance(value).strType ?: return
+      val members = type.asUnionSequence().filter { !it.isAnyOrUnknown }.toList()
+      if (members.isEmpty()) return
+      for (member in members) {
+        val keyType = mappingKeyType(member, value) ?: return
+        if (keyType.containsAny(context = myTypeEvalContext)) return
+        if (!keyType.asUnionSequence().all { isDisjointFromStr(it, strType) }) return
+      }
+      PyTypeCheckerProblemReporter.report(holder, PyTypeCheckerSuppressionCode.BAD_ARGUMENT_TYPE, value,
+                                          PyPsiBundle.problemMessage("INSP.type.checker.unpack.expected.string.keys",
+                                                                     CodifiedParam.ofType(type, value, myTypeEvalContext)),
+                                          ProblemHighlightType.GENERIC_ERROR_OR_WARNING)
+    }
+
+    /**
+     * True when no instance of [type] can be a `str`.
+     * That is a final class, or a class with a disjoint base (PEP 800) that conflicts with `str`, such as `int` or `bytes`.
+     */
+    private fun isDisjointFromStr(type: PyType?, strType: PyClassType): Boolean {
+      if (type !is PyClassType || type.isDefinition) return false
+      if (match(strType, type, myTypeEvalContext) || match(type, strType, myTypeEvalContext)) return false
+      return isFinalClass(type.pyClass, myTypeEvalContext) || areDisjoint(strType, type, myTypeEvalContext)
+    }
+
+    /** The key type of [type] as `_typeshed.SupportsKeysAndGetItem` sees it, or `null` when it does not match the protocol. */
+    private fun mappingKeyType(type: PyType?, anchor: PsiElement): PyType? {
+      val converted = type.convertToType(SUPPORTS_KEYS_AND_GET_ITEM_QNAME, anchor, myTypeEvalContext) as? PyClassType ?: return null
+      return converted.typeArguments.firstOrNull()
+    }
+
+    /**
+     * Reports a target list with more than one starred target, at any nesting level.
+     * CPython rejects it at compile time, so the value type does not matter.
+     */
+    private fun checkStarredTargetCount(targetSeq: PySequenceExpression): Boolean {
+      val targets = targetSeq.elements
+      if (targets.count { it is PyStarExpression } > 1) {
+        PyTypeCheckerProblemReporter.report(holder, PyTypeCheckerSuppressionCode.BAD_UNPACKING, targetSeq,
+                                            PyPsiBundle.message("INSP.tuple.assignment.balance.only.one.starred.expression.allowed.in.assignment"))
+        return true
+      }
+      return targets.any { target ->
+        val nested = flattenParens((target as? PyStarExpression)?.expression ?: target)
+        (nested is PyTupleExpression || nested is PyListLiteralExpression) && checkStarredTargetCount(nested)
       }
     }
 
@@ -1644,11 +1910,9 @@ open class PyTypeCheckerInspection : PyInspection() {
       for (element in rhsTuple.elements) {
         if (element is PyStarExpression) {
           val operand = element.expression ?: return -1
-          val operandType = myTypeEvalContext.getType(operand)
-          if (operandType !is PyTupleType || operandType.isHomogeneous) {
-            return -1
-          }
-          count += operandType.elementCount
+          val operandCount = knownFixedTupleLength(myTypeEvalContext.getType(operand))
+          if (operandCount < 0) return -1
+          count += operandCount
         }
         else {
           count++
@@ -1659,14 +1923,11 @@ open class PyTypeCheckerInspection : PyInspection() {
 
     private fun checkUnpackBalance(
       targetCount: Int, starCount: Int, valueCount: Int,
-      balanceHighlight: PsiElement, starHighlight: PsiElement,
+      balanceHighlight: PsiElement,
       valueType: CodifiedParam,
     ): Boolean {
-      if (starCount > 1) {
-        PyTypeCheckerProblemReporter.report(holder, PyTypeCheckerSuppressionCode.BAD_UNPACKING, starHighlight,
-                                            PyPsiBundle.message("INSP.tuple.assignment.balance.only.one.starred.expression.allowed.in.assignment"))
-        return true
-      }
+      // checkStarredTargetCount reports a target list with several starred targets before the balance check.
+      if (starCount > 1) return true
       // A starred target absorbs any surplus, so it only constrains the minimum number of values.
       val expectedCount = if (starCount == 1) targetCount - 1 else targetCount
       val tooMany = starCount == 0 && expectedCount < valueCount
@@ -1683,8 +1944,8 @@ open class PyTypeCheckerInspection : PyInspection() {
     }
 
     private fun checkNestedUnpackingBalance(targets: Array<PyExpression>, assignedTupleType: PyTupleType) {
-      if (assignedTupleType.isHomogeneous) return
-      val count = assignedTupleType.elementCount
+      val count = knownFixedTupleLength(assignedTupleType)
+      if (count < 0) return
       val starIndex = targets.indexOfFirst { it is PyStarExpression }
       for (i in targets.indices) {
         if (i == starIndex) continue
@@ -1699,15 +1960,16 @@ open class PyTypeCheckerInspection : PyInspection() {
       }
     }
 
-    private fun checkUnpackingTargetBalance(targetSeq: PySequenceExpression, assignedTupleType: PyTupleType) {
-      if (assignedTupleType.isHomogeneous) return
-      val valueCount = assignedTupleType.elementCount
-      if (valueCount < 0) return
+    /** Checks the balance of [targetSeq] and of its nested target lists. Returns true when it reports a problem at the top level. */
+    private fun checkUnpackingTargetBalance(targetSeq: PySequenceExpression, assignedTupleType: PyTupleType): Boolean {
+      val valueCount = knownFixedTupleLength(assignedTupleType)
+      if (valueCount < 0) return false
       val targets = targetSeq.elements
       val starCount = targets.count { it is PyStarExpression }
       val valueType = CodifiedParam.ofType(assignedTupleType, targetSeq, myTypeEvalContext)
-      if (checkUnpackBalance(targets.size, starCount, valueCount, targetSeq, targetSeq, valueType)) return
+      if (checkUnpackBalance(targets.size, starCount, valueCount, targetSeq, valueType)) return true
       checkNestedUnpackingBalance(targets, assignedTupleType)
+      return false
     }
 
     private fun checkContextManagerValue(iteratedValue: PyExpression?, isAsync: Boolean) {
@@ -1716,12 +1978,12 @@ open class PyTypeCheckerInspection : PyInspection() {
         val contextManagerClassName = if (isAsync) PyNames.ABSTRACT_ASYNC_CONTEXT_MANAGER else PyNames.ABSTRACT_CONTEXT_MANAGER
 
         if (type != null && !isUnknown(type, myTypeEvalContext) && !isSubtype(type, contextManagerClassName, myTypeEvalContext)) {
-          val qualifiedName = "contextlib.$contextManagerClassName"
+          val expected = expectedClassParam("contextlib.$contextManagerClassName", iteratedValue)
           PyTypeCheckerProblemReporter.report(
             holder,
             PyTypeCheckerSuppressionCode.BAD_CONTEXT_MANAGER,
             iteratedValue,
-            PyPsiBundle.problemMessage("INSP.type.checker.expected.type.got.type.instead", qualifiedName,
+            PyPsiBundle.problemMessage("INSP.type.checker.expected.type.got.type.instead", expected,
                                        CodifiedParam.ofType(type, iteratedValue, myTypeEvalContext)),
             ProblemHighlightType.GENERIC_ERROR_OR_WARNING
           )
@@ -1730,7 +1992,6 @@ open class PyTypeCheckerInspection : PyInspection() {
     }
 
     private fun analyzeCallee(
-      callSite: PyCallSiteOwner,
       mapping: PyArgumentsMapping,
       reportProblems: Boolean = true,
     ): AnalyzeCalleeResults? {
@@ -1744,8 +2005,7 @@ open class PyTypeCheckerInspection : PyInspection() {
       var substitutions = unifyReceiver(mapping, myTypeEvalContext)
 
       val mappedParameters = mapping.mappedParameters
-      val regularMappedParameters =
-        PyCallExpressionHelper.getRegularMappedParameters(mappedParameters)
+      val regularMappedParameters = PyCallExpressionHelper.getRegularMappedParameters(mappedParameters)
 
       for (entry in regularMappedParameters.entries) {
         val argument: PyExpression = entry.key!!
@@ -1754,29 +2014,27 @@ open class PyTypeCheckerInspection : PyInspection() {
         val actual = myTypeEvalContext.getType(argument)
 
         if (expected is PyParamSpecType) {
-          val allArguments = callSite.getArguments(callableType.callable)
           analyzeParamSpec(
-            expected, allArguments, substitutions, result, unexpectedArgumentForParamSpecs,
+            expected, mapping.arguments, substitutions, result, unexpectedArgumentForParamSpecs,
             unfilledParameterFromParamSpecs, reportProblems
           )
           break
         }
         else if (expected is PyConcatenateType) {
-          val allArguments = callSite.getArguments(callableType.callable)
-          if (allArguments.isEmpty()) break
+          if (mapping.arguments.isEmpty()) break
 
           val firstExpectedTypes = expected.firstTypes
           var nonStarCount = 0
-          for (arg in allArguments) {
+          for (arg in mapping.arguments) {
             if (arg is PyStarArgument) break
             nonStarCount++
           }
           val argumentRightBound = min(firstExpectedTypes.size, nonStarCount)
-          val firstArguments = allArguments.subList(0, argumentRightBound)
+          val firstArguments = mapping.arguments.subList(0, argumentRightBound)
           matchArgumentsAndTypes(firstArguments, firstExpectedTypes, substitutions, result, reportProblems)
 
           val paramSpec = expected.paramSpec
-          val restArguments = allArguments.subList(argumentRightBound, allArguments.size)
+          val restArguments = mapping.arguments.subList(argumentRightBound, mapping.arguments.size)
           if (paramSpec != null) {
             if (argumentRightBound < firstExpectedTypes.size) {
               // Not enough positional arguments to satisfy the Concatenate prefix, e.g., int, str in Concatenate[int, str, P]
@@ -1800,7 +2058,7 @@ open class PyTypeCheckerInspection : PyInspection() {
         }
         else {
           val substitutionsCopy = substitutions.addToCopy() // avoid pollution during match call
-          val matched = matchParameterAndArgument(expected, actual, argument, substitutionsCopy)
+          val matched = matchParameterAndArgument(expected, actual, argument, substitutionsCopy, reportProblems)
           val actualPromoted = if (matched) actual else {
             // fallback/promotion approach: only worth trying if the plain match failed
             val promoted = promoteToLiteral(argument, expected, myTypeEvalContext, substitutions)
@@ -1873,6 +2131,7 @@ open class PyTypeCheckerInspection : PyInspection() {
         unfilledPositionalVarargs,
         // The required parameters this call leaves unfilled (arity mismatch); optional ones are excluded by the mapping.
         mapping.unmappedParameters,
+        mapping.unmappedArguments,
       )
     }
 
@@ -2063,6 +2322,9 @@ open class PyTypeCheckerInspection : PyInspection() {
     companion object {
       fun getExpectedReturnStatementType(function: PyFunction, typeEvalContext: TypeEvalContext): PyType? {
         val returnType = typeEvalContext.getReturnType(function)
+        if (returnType is PyNarrowedType) {
+          return PyBuiltinCache.getInstance(function).boolType
+        }
         if (function.isGenerator) {
           val generatorDesc = fromGeneratorOrProtocol(returnType, typeEvalContext)
           if (generatorDesc != null) {
@@ -2152,6 +2414,9 @@ open class PyTypeCheckerInspection : PyInspection() {
     /** The required parameters left unfilled by this call (arity mismatch), so the overload report can show them
      *  as wholly missing. Empty for a complete mapping; optional (defaulted) parameters are never listed here. */
     val unfilledRegularParameters: List<PyCallableParameter> = emptyList(),
+    /** The arguments that this callee has no parameter for (arity mismatch), so the overload report can show a gap
+     *  for each one. Empty for a complete mapping. */
+    val unmappedArguments: List<PyExpression> = emptyList(),
   )
 
   internal class PyCalleeResults(
@@ -2184,5 +2449,10 @@ open class PyTypeCheckerInspection : PyInspection() {
     private val TIME_KEY = Key.create<Long>("PyTypeCheckerInspection.StartTime")
 
     private const val STRICT_UNION_COMBINATION_LIMIT: Int = 16
+
+    private const val SUPPORTS_KEYS_AND_GET_ITEM_QNAME: String = "_typeshed.$SUPPORTS_KEYS_AND_GET_ITEM"
+
+    /** The number of candidates that a "no overload matches" report lists in full. */
+    private const val MAX_REPORTED_CANDIDATES: Int = 6
   }
 }

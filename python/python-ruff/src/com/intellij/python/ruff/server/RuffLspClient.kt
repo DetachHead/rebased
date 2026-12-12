@@ -151,6 +151,9 @@ class RuffLspClientDescriptor(
     return ruffInitializationOptions(fallback, configPath, ::getFileUri)
   }
 
+  // Ruff says "Please refer to the logs for more details" and writes the details, such as a TOML parse error, to stderr.
+  override val offerServerLogInNotifications: Boolean = true
+
   override val lspCustomization: PyLspToolCustomization = object : PyLspToolCustomization(toolConfig, pyTool, project) {
     // `Reformat Code` is delegated to the Ruff LSP server (`textDocument/formatting`), which keeps the long-lived
     // server in charge and avoids a per-format process spawn. The combined "sort imports when formatting" case cannot
@@ -217,11 +220,13 @@ class RuffLspClientDescriptor(
   }
 
   override val commandDescriptions: Map<String, String?> = mapOf(
-    "ruff.applyFormat" to "Format document",
-    "ruff.applyAutofix" to null,
+    "ruff.applyFormat" to RuffBundle.message("ruff.command.apply.format"),
+    "ruff.applyAutofix" to RuffBundle.message("ruff.command.apply.autofix"),
     "ruff.applyOrganizeImports" to null,
-    "ruff.printDebugInformation" to "Print debug information",
+    "ruff.printDebugInformation" to RuffBundle.message("ruff.command.print.debug.information"),
   )
+
+  override val documentCommands: Set<String> = setOf("ruff.applyFormat", "ruff.applyAutofix")
 
   override val lspServerListener: PyLspToolDescriptorLspServerListener = object : PyLspToolDescriptorLspServerListener() {
     override fun serverInitialized(params: InitializeResult) {

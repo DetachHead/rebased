@@ -396,7 +396,7 @@ class PyGenericTypeTest : PyCodeInsightTestCase() {
       def outer[T]() -> None:
           def inner() -> None:
               expr = T
-      #       └ TYPE int
+      #       └ TYPE Literal[-1]
       
           T = -1
       """.trimIndent())
@@ -1274,7 +1274,7 @@ class PyGenericTypeTest : PyCodeInsightTestCase() {
       #              ^^^ WARNING Default type of TypeVar is not a subtype of the bound
 
       expr = f
-      #└ TYPE [T: int = str, *Ts = *tuple[int], **P = [str]](t: T) -> T
+      #└ TYPE def f[T: int = str, *Ts = *tuple[int], **P = [str]](t: T) -> T
       """.trimIndent())
 
     @Test
@@ -1303,7 +1303,7 @@ class PyGenericTypeTest : PyCodeInsightTestCase() {
       MyKT = TypeVar("MyKT")
       MyVT = TypeVar("MyVT")
 
-      class MyMapping(Mapping[MyKT, MyVT]): # WEAK-WARNING Class MyMapping must implement all abstract methods
+      class MyMapping(Mapping[MyKT, MyVT]): # WEAK_WARNING Class MyMapping must implement all abstract methods
           pass
 
       d: MyMapping[str, str] = undefined1 # ERROR Unresolved reference 'undefined1'
@@ -1311,6 +1311,88 @@ class PyGenericTypeTest : PyCodeInsightTestCase() {
       d.get("str")
       d.get(1)
       #     └ WARNING No overload of 'get' matches the arguments. Argument types: (Literal[1]). Expected one of: (key: str), (key: str, default: str), (key: str, default: _T)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-92229"])
+    fun `type var with incompatible lower and upper bounds from a contravariant class`() = test("""
+      class Sink[T]:
+          def put(self, x: T) -> None: ...
+
+      def lower_first[T](a: T, b: Sink[T]) -> T: ...
+      def upper_first[T](b: Sink[T], a: T) -> T: ...
+      def two_sinks[T](a: Sink[T], b: Sink[T]) -> None: ...
+
+      lower_first(1, Sink[int]())
+      lower_first(True, Sink[int]())
+      lower_first("", Sink[int]()) # WARNING Expected type 'Sink[Literal[""]]' (matched generic type 'Sink[T]'), got 'Sink[int]' instead
+      upper_first(Sink[object](), "")
+      upper_first(Sink[int](), "") # WARNING Expected type 'int' (matched generic type 'T'), got 'Literal[""]' instead
+      two_sinks(Sink[int](), Sink[str]())
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-92229"])
+    fun `type var with incompatible lower and upper bounds from a callable parameter`() = test("""
+      from typing import Callable
+
+      def lower_first[T](x: T, cb: Callable[[T], None]) -> None: ...
+      def upper_first[T](cb: Callable[[T], None], x: T) -> None: ...
+      def takes_int(x: int) -> None: ...
+      def takes_object(x: object) -> None: ...
+
+      lower_first(1, takes_int)
+      lower_first("", takes_object)
+      lower_first("", takes_int) # WARNING Expected type '(str) -> None' (matched generic type '(T) -> None'), got 'def takes_int(x: int) -> None' instead
+      upper_first(takes_object, "")
+      upper_first(takes_int, "") # WARNING Expected type 'int' (matched generic type 'T'), got 'Literal[""]' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-92229"])
+    fun `type var with compatible bounds from nested and alternative positions`() = test("""
+      from typing import Callable, Iterable, overload
+
+      class Sink[T]:
+          def put(self, x: T) -> None: ...
+
+      def takes_int(x: int) -> None: ...
+      def takes_objects(xs: Iterable[object]) -> None: ...
+      def takes_sink_str(s: Sink[str]) -> None: ...
+
+      @overload
+      def takes_int_or_str(x: int) -> None: ...
+      @overload
+      def takes_int_or_str(x: str) -> None: ...
+      def takes_int_or_str(x): ...
+
+      def generic_in_callable[T](f: Callable[[T], None], g: Callable[[Iterable[T]], None]) -> None: ...
+      def sink_in_callable[T](x: T, g: Callable[[Sink[T]], None]) -> None: ...
+      def union_member[T](x: T | list[T], cb: Callable[[T], None]) -> None: ...
+      def widened_after_overload[T](cb: Callable[[T], None], x: T, y: Sink[T]) -> None: ...
+      def tuple_in_callable[T](cb: Callable[[tuple[T]], None], x: T) -> None: ...
+      def takes_int_or_str_tuple(x: tuple[int] | tuple[str]) -> None: ...
+
+      generic_in_callable(takes_int, takes_objects)
+      sink_in_callable(1, takes_sink_str)
+      union_member([1], takes_int)
+      widened_after_overload(takes_int_or_str, "", Sink[str]())
+      tuple_in_callable(takes_int_or_str_tuple, "")
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-92229"])
+    fun `constrained type var with incompatible lower and upper bounds`() = test("""
+      from typing import Callable
+
+      def takes_bytes(x: bytes) -> None: ...
+      def takes_str(x: str) -> None: ...
+
+      def lower_first[S: (str, bytes)](x: S, cb: Callable[[S], None]) -> None: ...
+
+      lower_first("", takes_str)
+      lower_first("", takes_bytes)
+      #               ^^^^^^^^^^^ WARNING Expected type '(str) -> None' (matched generic type '(S ≤: str | bytes) -> None'), got 'def takes_bytes(x: bytes) -> None' instead
       """.trimIndent())
 
     @Test
@@ -1874,7 +1956,7 @@ class PyGenericTypeTest : PyCodeInsightTestCase() {
       T1 = TypeVar("T1", default=str)
       T2 = TypeVar("T2", default=bool)
       class Box(Generic[T, T1, T2]):
-          def __init__(self, a: T = None, b: T1 = None, c: T2 = None):
+          def __init__(self, a: T | None = None, b: T1 | None = None, c: T2 | None = None):
               self.value = a
               self.value1 = b
               self.value2 = c
@@ -1887,7 +1969,7 @@ class PyGenericTypeTest : PyCodeInsightTestCase() {
     fun `new style generic function with default`() = test("""
       def foo[T = int](x: T = None) -> T: ...
       expr = foo()
-      #└ TYPE int
+      #└ TYPE None
       """.trimIndent())
 
     @Test

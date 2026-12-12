@@ -64,6 +64,9 @@ pub struct CaseFailure {
 pub struct TestCase {
     pub class_name: String,
     pub name: String,
+    /// The name of the `<testsuite>` that holds the case. A case with no class name, such as `Class Configuration`,
+    /// has its class at the start of the suite name.
+    pub suite_name: String,
     pub outcome: Outcome,
     pub failure: Option<CaseFailure>,
     pub time_seconds: f64,
@@ -83,8 +86,9 @@ pub struct Suite {
     pub errors: u32,
     pub skipped: u32,
     pub cases: Vec<TestCase>,
-    /// The "all tests filtered out by bucketing" stub a non-matching shard writes.
-    pub bucketing_stub: bool,
+    /// The stub a shard without tests writes: `Bucketing` when bucketing filtered out all its tests, `Sharding` when
+    /// other shards run the tests of the target.
+    pub empty_stub: bool,
     /// Bazel's synthesized wrapper suite carries the runner's raw exit code. Exit code 0 from a wrapper that did
     /// report one is not the same as no wrapper suite at all, and the second is the common case.
     pub wrapper_exit_code: Option<i32>,
@@ -140,6 +144,18 @@ pub fn parse(xml: &str) -> Vec<Suite> {
     scan(xml).0
 }
 
+/// The `shardPlan` attribute of the `<testsuites>` root: the digest of the shard plan that the JUnit runner of one
+/// shard read. `None` for a report without it.
+pub fn shard_plan_digest(xml: &str) -> Option<String> {
+    let start = xml.find("<testsuites")?;
+    let tag = Tag::parse(&xml[start..=find_tag_end(xml, start)?]);
+    if tag.opens("testsuites") {
+        tag.attribute("shardPlan")
+    } else {
+        None
+    }
+}
+
 /// Integrity metadata plus suites in stable timestamp order ([`compare_suites_by_timestamp`]).
 pub fn parse_report(xml: &str) -> Report {
     let (mut suites, integrity) = scan(xml);
@@ -174,6 +190,9 @@ struct Scanner {
     suites: Vec<Suite>,
     current: Option<Suite>,
     pending: Option<TestCase>,
+    /// The open `<testcase>` has no `classname` attribute, as the case of Bazel's synthesized wrapper suite. A case of
+    /// the runner can have an empty one: `Class Configuration` names no class.
+    pending_without_class_attribute: bool,
     root_open: bool,
     root_closed: bool,
     malformed: Option<String>,
@@ -191,7 +210,7 @@ impl Scanner {
 
     fn finish_suite(&mut self) {
         if let Some(mut suite) = self.current.take() {
-            suite.bucketing_stub = suite.name == "Bucketing" && suite.tests == 0;
+            suite.empty_stub = matches!(suite.name.as_str(), "Bucketing" | "Sharding") && suite.tests == 0;
             self.suites.push(suite);
         }
     }
@@ -373,7 +392,7 @@ fn scan(xml: &str) -> (Vec<Suite>, Integrity) {
                 errors: tag.count("errors"),
                 skipped: tag.count("skipped"),
                 cases: Vec::new(),
-                bucketing_stub: false,
+                empty_stub: false,
                 wrapper_exit_code: None,
             });
             if tag.self_closing {
@@ -396,6 +415,7 @@ fn scan(xml: &str) -> (Vec<Suite>, Integrity) {
             let case = TestCase {
                 class_name: tag.attribute("classname").unwrap_or_default(),
                 name: tag.attribute("name").unwrap_or_default(),
+                suite_name: state.current.as_ref().map(|suite| suite.name.clone()).unwrap_or_default(),
                 outcome: Outcome::Passed,
                 failure: None,
                 time_seconds: tag.seconds("time"),
@@ -408,6 +428,7 @@ fn scan(xml: &str) -> (Vec<Suite>, Integrity) {
                 state.finish_case(case);
             } else {
                 state.pending = Some(case);
+                state.pending_without_class_attribute = tag.attribute("classname").is_none();
             }
         } else if tag.closes("testcase") {
             if state.pending.is_none() {
@@ -444,8 +465,8 @@ fn scan(xml: &str) -> (Vec<Suite>, Integrity) {
             }
             let message = tag.attribute("message");
             // Bazel's synthesized wrapper suite reports the runner's own exit code in a failure whose case
-            // carries no class name. It is the only place that number appears.
-            let unnamed_case = state.pending.as_ref().is_none_or(|case| case.class_name.is_empty());
+            // carries no classname attribute. It is the only place that number appears.
+            let unnamed_case = state.pending.is_none() || state.pending_without_class_attribute;
             if let (Some(code), Some(suite), true) = (message.as_deref().and_then(wrapper_exit_code), &mut state.current, unnamed_case) {
                 suite.wrapper_exit_code = Some(code);
             }

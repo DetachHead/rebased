@@ -6,7 +6,6 @@ import com.intellij.codeInsight.daemon.impl.TextEditorBackgroundHighlighter
 import com.intellij.codeInsight.folding.CodeFoldingManager
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.application.readActionBlocking
-import com.intellij.openapi.application.writeIntentReadAction
 import com.intellij.openapi.components.serviceAsync
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.editor.Document
@@ -30,17 +29,22 @@ import com.intellij.openapi.fileEditor.createdFileEditorSink
 import com.intellij.openapi.fileEditor.impl.text.AsyncEditorLoader.Companion.isEditorLoaded
 import com.intellij.openapi.fileTypes.BinaryFileTypeDecompilers
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.WriteExternalException
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.vfs.encoding.EncodingProjectManager
 import com.intellij.platform.diagnostic.telemetry.impl.span
 import com.intellij.psi.PsiDocumentManager
+import com.intellij.util.SystemProperties
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import org.jdom.Element
 import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.annotations.NonNls
@@ -81,16 +85,23 @@ open class PsiAwareTextEditorProvider : TextEditorProvider(), AsyncFileEditorPro
         Necropolis.getInstanceAsync(project)
       }
 
+      // the editor listeners on EDT can detect the file type from the content, which asks for the project encoding
+      project.serviceAsync<EncodingProjectManager>()
+
       val highlighterDeferred = async(CoroutineName("editor highlighter creating")) {
         val scheme = serviceAsync<EditorColorsManager>().globalScheme
         val editorHighlighterFactory = serviceAsync<EditorHighlighterFactory>()
         // two separate read actions to avoid one long-running - https://youtrack.jetbrains.com/issue/IJPL-796
-        val highlighter = readActionBlocking {
-          editorHighlighterFactory.createEditorHighlighter(file = file, editorColorScheme = scheme, project = project)
+        val highlighter = span("editor highlighter factory") {
+          readActionBlocking {
+            editorHighlighterFactory.createEditorHighlighter(file = file, editorColorScheme = scheme, project = project)
+          }
         }
         // editor.setHighlighter also sets text, but we set it here to avoid executing related work in EDT
         // (the document text is compared, so, double work is not performed)
-        highlighter.setText(effectiveDocument.immutableCharSequence)
+        span("editor highlighter tokenization") {
+          highlighter.setText(effectiveDocument.immutableCharSequence)
+        }
         if (effectiveDocument.immutableCharSequence.isNotEmpty()) {
           // preload the syntax highlighter in BGT because it's expensive
           // - to classload all highlighters and
@@ -112,18 +123,47 @@ open class PsiAwareTextEditorProvider : TextEditorProvider(), AsyncFileEditorPro
       )
 
       val factory = serviceAsync<EditorFactory>() as EditorFactoryImpl
-      val highlighter = highlighterDeferred.await()
+      var pendingEditor: EditorFactoryImpl.PendingMainEditor? = null
+      var disposeOnFailure: (() -> Unit)? = null
 
-      span("initialize text editor on EDT", Dispatchers.EDT) {
-        writeIntentReadAction {
-          val editor = initializeEditor(factory, effectiveDocument, project, file, highlighter, asyncLoader)
+      try {
+        if (SystemProperties.getBooleanProperty("idea.editor.highlighter.prepare.in.parallel", true) &&
+            this@PsiAwareTextEditorProvider.javaClass == PsiAwareTextEditorProvider::class.java &&
+            !highlighterDeferred.isCompleted) {
+          span("editor shell construction on EDT", Dispatchers.EDT) {
+            if (!highlighterDeferred.isCompleted) {
+              val pending = factory.prepareMainEditor(effectiveDocument, project, file)
+              pendingEditor = pending
+              disposeOnFailure = pending::close
+            }
+          }
+        }
+        val highlighter = span("editor prepared highlighter await") { highlighterDeferred.await() }
+        val textEditor = span("initialize text editor on EDT", Dispatchers.EDT) {
+          val editor = pendingEditor?.complete(highlighter) { it.putUserData(AsyncEditorLoader.ASYNC_LOADER, asyncLoader) }
+                       ?: initializeEditor(factory, effectiveDocument, project, file, highlighter, asyncLoader)
+          disposeOnFailure = { factory.releaseEditor(editor) }
           editorDeferred.complete(editor)
           editor.gutterComponentEx.setInitialIconAreaWidth(EditorGutterLayout.getInitialGutterWidth())
           val component = createPsiAwareTextEditorComponent(file = file, editor = editor)
           val textEditor = PsiAwareTextEditorImpl(project = project, file = file, component = component, asyncLoader = asyncLoader)
-          createdEditors?.register(textEditor)
+          disposeOnFailure = { Disposer.dispose(textEditor) }
           asyncLoader.start(textEditor = textEditor, task = task)
+          if (createdEditors != null) {
+            createdEditors.register(textEditor)
+            disposeOnFailure = null
+          }
           textEditor
+        }
+        disposeOnFailure = null
+        textEditor
+      }
+      finally {
+        val dispose = disposeOnFailure
+        if (dispose != null) {
+          withContext(NonCancellable + Dispatchers.EDT) {
+          dispose()
+          }
         }
       }
     }

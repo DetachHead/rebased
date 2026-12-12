@@ -5,6 +5,7 @@ import com.jetbrains.python.allure.Layers;
 import com.jetbrains.python.allure.Subsystems;
 
 import com.intellij.codeInsight.CodeInsightSettings;
+import com.intellij.idea.TestFor;
 import com.intellij.openapi.actionSystem.IdeActions;
 import com.intellij.openapi.editor.LogicalPosition;
 import com.intellij.openapi.editor.ex.EditorSettingsExternalizable;
@@ -716,6 +717,152 @@ public class PyEditingTest extends PyTestCase {
     doTypingTest('(');
   }
 
+  @TestFor(issues = "PY-92734")
+  public void testFirstParamMetaClassInSameFile() {
+    doTestTyping("""
+                   class Meta(type):
+                       pass
+
+                   class SubMeta(Meta):
+                       def f<caret>""", "(", """
+                   class Meta(type):
+                       pass
+
+                   class SubMeta(Meta):
+                       def f(cls):""");
+  }
+
+  @TestFor(issues = "PY-92734")
+  public void testFirstParamImportedMetaClass() {
+    doTestTyping("""
+                   from abc import ABCMeta
+
+                   class Meta(ABCMeta):
+                       def f<caret>""", "(", """
+                   from abc import ABCMeta
+
+                   class Meta(ABCMeta):
+                       def f(cls):""");
+  }
+
+  // The handler reads only the current file. It gives "self" when a star import gives the metaclass.
+  @TestFor(issues = "PY-92734")
+  public void testFirstParamMetaClassFromStarImport() {
+    doTestTyping("""
+                   from abc import *
+
+                   class Meta(ABCMeta):
+                       def f<caret>""", "(", """
+                   from abc import *
+
+                   class Meta(ABCMeta):
+                       def f(self):""");
+  }
+
+  // The handler reads only the current file. It gives "self" when another module re-exports the metaclass.
+  @TestFor(issues = "PY-92734")
+  public void testFirstParamMetaClassReExportedByAnotherModule() {
+    myFixture.addFileToProject("meta.py", """
+      from abc import ABCMeta
+      """);
+    doTestTyping("""
+                   from meta import ABCMeta
+
+                   class Meta(ABCMeta):
+                       def f<caret>""", "(", """
+                   from meta import ABCMeta
+
+                   class Meta(ABCMeta):
+                       def f(self):""");
+  }
+
+  // The handler reads only the current file. It gives "self" when another module declares the metaclass.
+  @TestFor(issues = "PY-92734")
+  public void testFirstParamMetaClassDeclaredInAnotherModule() {
+    myFixture.addFileToProject("meta.py", """
+      class Meta(type):
+          pass
+      """);
+    doTestTyping("""
+                   from meta import Meta
+
+                   class SubMeta(Meta):
+                       def f<caret>""", "(", """
+                   from meta import Meta
+
+                   class SubMeta(Meta):
+                       def f(self):""");
+  }
+
+  @TestFor(issues = "PY-92734")
+  public void testFirstParamNewInImportedMetaClass() {
+    doTestTyping("""
+                   import abc
+
+                   class Meta(abc.ABCMeta):
+                       def __new__<caret>""", "(", """
+                   import abc
+
+                   class Meta(abc.ABCMeta):
+                       def __new__(typ):""");
+  }
+
+  @TestFor(issues = "PY-92734")
+  public void testFirstParamAliasedClassmethodDecorator() {
+    doTestTyping("""
+                   from abc import abstractclassmethod as acm
+
+                   class A:
+                       @acm
+                       def f<caret>""", "(", """
+                   from abc import abstractclassmethod as acm
+
+                   class A:
+                       @acm
+                       def f(cls):""");
+  }
+
+  @TestFor(issues = "PY-92734")
+  public void testFirstParamShadowedClassmethodDecorator() {
+    doTestTyping("""
+                   def classmethod(f):
+                       return f
+
+                   class A:
+                       @classmethod
+                       def f<caret>""", "(", """
+                   def classmethod(f):
+                       return f
+
+                   class A:
+                       @classmethod
+                       def f(self):""");
+  }
+
+  @TestFor(issues = "PY-92734")
+  public void testFirstParamQualifiedClassmethodDecorator() {
+    doTestTyping("""
+                   import abc
+
+                   class A:
+                       @abc.abstractclassmethod
+                       def f<caret>""", "(", """
+                   import abc
+
+                   class A:
+                       @abc.abstractclassmethod
+                       def f(cls):""");
+  }
+
+  @TestFor(issues = "PY-92734")
+  public void testFirstParamInitSubclass() {
+    doTestTyping("""
+                   class A:
+                       def __init_subclass__<caret>""", "(", """
+                   class A:
+                       def __init_subclass__(cls):""");
+  }
+
   // PY-21289
   public void testPairedParenthesesMultipleCalls() {
     doTypingTest('(');
@@ -1103,6 +1250,30 @@ public class PyEditingTest extends PyTestCase {
         """, true);
   }
 
+  @TestFor(issues = "PY-94100")
+  public void testBackslashBeforeImportKeywordInFromImport() {
+    doTestEnter(
+      """
+        from collections <caret>import Hashable, Iterable
+        """,
+      """
+        from collections \\
+            import Hashable, Iterable
+        """, true);
+  }
+
+  @TestFor(issues = "PY-94100")
+  public void testParenthesiseImportStatementBeforeFirstName() {
+    doTestEnter(
+      """
+        from collections import <caret>Hashable, Iterable
+        """,
+      """
+        from collections import (
+            Hashable, Iterable)
+        """, true);
+  }
+
   public void testParenthesiseCallChain() {
     doTestEnter(
       """
@@ -1218,6 +1389,56 @@ public class PyEditingTest extends PyTestCase {
         with (open('foo.txt') as foo,\s
               open('bar.txt') as bar):
             pass
+        """, true);
+  }
+
+  @TestFor(issues = "PY-94100")
+  public void testBackslashBeforeWithItems() {
+    doTestEnter(
+      """
+        with<caret> open('foo.txt') as foo, open('bar.txt') as bar:
+            pass
+        """,
+      """
+        with\\
+                open('foo.txt') as foo, open('bar.txt') as bar:
+            pass
+        """, true);
+  }
+
+  @TestFor(issues = "PY-94100")
+  public void testParenthesiseBinaryExpressionInWithStatementBody() {
+    doTestEnter(
+      """
+        with f() as g: x = a + <caret>b
+        """,
+      """
+        with f() as g: x = (a +\s
+                            b)
+        """, true);
+  }
+
+  @TestFor(issues = "PY-94100")
+  public void testBackslashBeforeImportKeywordInStarImport() {
+    doTestEnter(
+      """
+        from collections <caret>import *
+        """,
+      """
+        from collections \\
+            import *
+        """, true);
+  }
+
+  @TestFor(issues = "PY-94100")
+  public void testBackslashBeforeStarInStarImport() {
+    doTestEnter(
+      """
+        from collections import <caret>*
+        """,
+      """
+        from collections import \\
+            *
         """, true);
   }
 

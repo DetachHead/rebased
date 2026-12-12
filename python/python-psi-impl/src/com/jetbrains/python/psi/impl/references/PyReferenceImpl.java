@@ -6,6 +6,7 @@ import com.intellij.codeInsight.controlflow.Instruction;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementBuilder;
 import com.intellij.lang.annotation.HighlightSeverity;
+import com.intellij.openapi.util.NotNullLazyValue;
 import com.intellij.openapi.util.Pair;
 import com.intellij.psi.PsiDirectory;
 import com.intellij.psi.PsiElement;
@@ -45,6 +46,7 @@ import com.jetbrains.python.psi.PyQualifiedExpression;
 import com.jetbrains.python.psi.PyReferenceExpression;
 import com.jetbrains.python.psi.PyTargetExpression;
 import com.jetbrains.python.psi.PyTupleExpression;
+import com.jetbrains.python.psi.PyTypeParameter;
 import com.jetbrains.python.psi.PyUtil;
 import com.jetbrains.python.psi.impl.PropertyBunch;
 import com.jetbrains.python.psi.impl.PyBuiltinCache;
@@ -76,6 +78,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 
 
@@ -639,6 +642,8 @@ public class PyReferenceImpl extends PyReferenceBase {
 
     final PyBuiltinCache builtinCache = PyBuiltinCache.getInstance(element);
     final LanguageLevel languageLevel = LanguageLevel.forElement(myElement);
+    ScopeOwner scopeOwner = ScopeUtil.getScopeOwner(element);
+    NotNullLazyValue<Set<PsiElement>> definedBeforeElement = NotNullLazyValue.lazy(() -> PyDefUseUtil.getElementsDefinedBefore(element));
     final CompletionVariantsProcessor processor = new CompletionVariantsProcessor(element, e -> {
       if (builtinCache.isBuiltin(e)) {
         if (e instanceof PyImportElement) {
@@ -655,8 +660,12 @@ public class PyReferenceImpl extends PyReferenceBase {
           return false;
         }
       }
-      else if (ScopeUtil.getScopeOwner(e) == ScopeUtil.getScopeOwner(element)) {
-        return PyDefUseUtil.isDefinedBefore(e, element);
+      else if (e instanceof PyTypeParameter typeParameter) {
+        // The control flow does not define a type parameter.
+        return isTypeParameterAllowed(typeParameter, element);
+      }
+      else if (ScopeUtil.getScopeOwner(e) == scopeOwner) {
+        return definedBeforeElement.getValue().contains(e);
       }
       return true;
     }, null);
@@ -693,6 +702,27 @@ public class PyReferenceImpl extends PyReferenceBase {
 
     ret.addAll(getOriginalElements(processor));
     return ret.toArray();
+  }
+
+  /**
+   * Returns true when the completion can offer {@code candidate} at {@code reference}.
+   * A bound or a constraint of a type parameter must not refer to a type parameter.
+   * A default of a type parameter refers only to the type parameters before it in the same list.
+   */
+  private static boolean isTypeParameterAllowed(@NotNull PyTypeParameter candidate, @NotNull PsiElement reference) {
+    final PyTypeParameter owner = PsiTreeUtil.getParentOfType(reference, PyTypeParameter.class);
+    if (owner == null) {
+      return true;
+    }
+    final PyExpression bound = owner.getBoundExpression();
+    if (bound != null && PsiTreeUtil.isAncestor(bound, reference, false)) {
+      return false;
+    }
+    final PyExpression defaultExpression = owner.getDefaultExpression();
+    if (defaultExpression != null && PsiTreeUtil.isAncestor(defaultExpression, reference, false)) {
+      return candidate.getParent() == owner.getParent() && candidate.getTextOffset() < owner.getTextOffset();
+    }
+    return true;
   }
 
   /**

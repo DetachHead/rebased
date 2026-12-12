@@ -424,6 +424,175 @@ class PySubtypingTypeTest : PyCodeInsightTestCase() {
   }
 
   @Nested
+  @TestFor(issues = ["PY-90231"])
+  inner class NumericTowerOfInferredTypes {
+
+    @Test
+    fun `list comprehension of float calls has the type of a list display of float`() = test("""
+      def f(xs: list[str]) -> None:
+          expr = [float(x) for x in xs]
+      #   └ TYPE list[float | int]
+      """.trimIndent())
+
+    @Test
+    fun `dict comprehension with float values has the type of a dict display with float values`() = test("""
+      def f(xs: list[str]) -> None:
+          expr = {x: float(x) for x in xs}
+      #   └ TYPE dict[str, float | int]
+      """.trimIndent())
+
+    @Test
+    fun `list comprehension of tuple literals has the type of a list display of tuple literals`() = test("""
+      def f(xs: list[str]) -> None:
+          expr = [(1, "a") for x in xs]
+      #   └ TYPE list[tuple[int, str]]
+      """.trimIndent())
+
+    @Test
+    fun `list comprehension of float calls returned as list of float`() = test("""
+      def f(xs: list[str]) -> list[float]:
+          return [float(x) for x in xs]
+      """.trimIndent())
+
+    @Test
+    fun `set comprehension of float calls returned as set of float`() = test("""
+      def f(xs: list[str]) -> set[float]:
+          return {float(x) for x in xs}
+      """.trimIndent())
+
+    @Test
+    fun `dict comprehension through a variable returned as dict with float values`() = test("""
+      def f(xs: list[str]) -> dict[str, float]:
+          d = {x: float(x) for x in xs}
+          return d
+      """.trimIndent())
+
+    @Test
+    fun `dict comprehension through a variable passed as dict with float values`() = test("""
+      def g(arg: dict[str, float]) -> None: ...
+
+      def f(xs: list[str]) -> None:
+          d = {x: 20.0 for x in xs}
+          g(d)
+      """.trimIndent())
+
+    @Test
+    fun `list comprehension of complex calls through a variable returned as list of complex`() = test("""
+      def f(xs: list[str]) -> list[complex]:
+          result = [complex(x) for x in xs]
+          return result
+      """.trimIndent())
+
+    @Test
+    fun `list of float through a variable assigned to an attribute of list of float`() = test("""
+      class A:
+          rates: list[float] = []
+
+      def f(a: A, xs: list[str]) -> None:
+          rates = [float(x) for x in xs]
+          a.rates = rates
+      """.trimIndent())
+
+    @Test
+    fun `list of float through a variable as a TypedDict value of list of float`() = test("""
+      from typing import TypedDict
+
+      class TD(TypedDict):
+          rates: list[float]
+
+      def f(xs: list[str]) -> TD:
+          rates = [float(x) for x in xs]
+          return {"rates": rates}
+      """.trimIndent())
+
+    @Test
+    fun `unannotated list of float overrides an inherited list of float`() = test("""
+      class A:
+          rates: list[float] = []
+
+      class B(A):
+          rates = [float(x) for x in "12"]
+      """.trimIndent())
+
+    @Test
+    fun `list of float attribute matches a mutable list of float protocol member`() = test("""
+      from typing import Protocol
+
+      class HasRates(Protocol):
+          rates: list[float]
+
+      class C:
+          def __init__(self, xs: list[str]) -> None:
+              self.rates = [float(x) for x in xs]
+
+      def g(x: HasRates) -> None: ...
+
+      def f(xs: list[str]) -> None:
+          g(C(xs))
+      """.trimIndent())
+
+    @Test
+    fun `float attribute matches a mutable float protocol member`() = test("""
+      from typing import Protocol
+
+      class HasRate(Protocol):
+          rate: float
+
+      class C:
+          def __init__(self) -> None:
+              self.rate = float(1)
+
+      def g(x: HasRate) -> None: ...
+
+      g(C())
+      """.trimIndent())
+
+    @Test
+    fun `int attribute does not match a mutable float protocol member`() = test("""
+      from typing import Protocol
+
+      class HasRate(Protocol):
+          rate: float
+
+      class C:
+          def __init__(self) -> None:
+              self.rate = int(1)
+
+      def g(x: HasRate) -> None: ...
+
+      g(C()) # WARNING Expected type 'HasRate', got 'C' instead
+      """.trimIndent())
+
+    @Test
+    fun `list of int through a variable does not match list of float`() = test("""
+      def f(xs: list[str]) -> list[float]:
+          result = [int(x) for x in xs]
+          return result # WARNING Expected type 'list[float | int]', got 'list[int]' instead
+      """.trimIndent())
+
+    @Test
+    fun `list of float through a variable does not match list of int`() = test("""
+      def f(xs: list[str]) -> list[int]:
+          result = [float(x) for x in xs]
+          return result # WARNING Expected type 'list[int]', got 'list[float | int]' instead
+      """.trimIndent())
+
+    @Test
+    fun `list of float through a variable does not match list of complex`() = test("""
+      def f(xs: list[str]) -> list[complex]:
+          result = [float(x) for x in xs]
+          return result # WARNING Expected type 'list[complex | float | int]', got 'list[float | int]' instead
+      """.trimIndent())
+
+    @Test
+    fun `list of complex through a variable does not match list of float`() = test("""
+      def f(xs: list[str]) -> list[float]:
+          result = [complex(x) for x in xs]
+          return result # WARNING Expected type 'list[float | int]', got 'list[complex | float | int]' instead
+      """.trimIndent())
+  }
+
+  @Nested
   inner class VarPositionalKeywordParamAssignment {
 
     @Test
@@ -615,7 +784,7 @@ class PySubtypingTypeTest : PyCodeInsightTestCase() {
     @TestCaseOptions(assertRecursionPrevention = false)
     fun `type var widening`() = test("""
       from collections.abc import Iterable
-      from typing import assert_type
+      from typing import assert_type, Literal
 
       # PY-84544
       def foo(iterable: Iterable[int] | Iterable[str]) -> None:
@@ -623,9 +792,9 @@ class PySubtypingTypeTest : PyCodeInsightTestCase() {
 
 
       # PY-25989
-      assert_type(max(1, 2.6), float | int)
-      assert_type(max(2.6, 1), float | int)
-      max(1, object()) # WARNING No overload of 'max' matches the arguments. Argument types: (Literal[1], object). Expected one of: (arg1: SupportsRichComparisonT, arg2: SupportsRichComparisonT, *_args: tuple[SupportsRichComparisonT, ...], key: None), (arg1: _T, arg2: _T, *_args: tuple[_T, ...], key: (_T) -> SupportsDunderLT[Any] | SupportsDunderGT[Any])
+      assert_type(max(1, 2.6), Literal[1] | float | int)
+      assert_type(max(2.6, 1), Literal[1] | float | int)
+      max(1, object()) # WARNING No overload of 'max' matches the arguments. Argument types: (Literal[1], object). Expected one of: (arg1: SupportsRichComparisonT, arg2: SupportsRichComparisonT, *_args: tuple[SupportsRichComparisonT, ...], key: None), (arg1: _T, arg2: _T, *_args: tuple[_T, ...], key: (_T) -> SupportsDunderLT[Any] | SupportsDunderGT[Any]), (iterable: Iterable[SupportsRichComparisonT], key: None), (iterable: Iterable[_T], key: (_T) -> SupportsDunderLT[Any] | SupportsDunderGT[Any]), (iterable: Iterable[SupportsRichComparisonT], key: None, default: _T), (iterable: Iterable[_T1], key: (_T1) -> SupportsDunderLT[Any] | SupportsDunderGT[Any], default: _T2)
 
 
       def bar[T: int, str](v1: T, v2: T) -> T:
@@ -678,7 +847,7 @@ class PySubtypingTypeTest : PyCodeInsightTestCase() {
 
         def f(param=x): ...
         expr = f
-        #└ TYPE (param: int) -> None
+        #└ TYPE def f(param: int = ...) -> None
         """.trimIndent())
     }
 
@@ -686,7 +855,7 @@ class PySubtypingTypeTest : PyCodeInsightTestCase() {
     fun `parameter with default literal widening to int`() = test("""
       def f(param=1): ...
       expr = f
-      #└ TYPE (param: int) -> None
+      #└ TYPE def f(param: int = ...) -> None
       """.trimIndent())
 
     @Test
@@ -697,7 +866,7 @@ class PySubtypingTypeTest : PyCodeInsightTestCase() {
 
       def f(param: Literal[1] = x): ...
       expr = f
-      #└ TYPE (param: Literal[1]) -> None
+      #└ TYPE def f(param: Literal[1] = ...) -> None
       """.trimIndent())
 
     @Test
@@ -709,7 +878,7 @@ class PySubtypingTypeTest : PyCodeInsightTestCase() {
 
       def f(param=E.A): ...
       expr = f
-      #└ TYPE (param: E) -> None
+      #└ TYPE def f(param: E = ...) -> None
       """.trimIndent())
 
     @Test
@@ -987,7 +1156,7 @@ class PySubtypingTypeTest : PyCodeInsightTestCase() {
 
       b = B()
 
-      open(b) # WARNING No overload of 'open' matches the arguments. Argument types: (B). Expected one of: (file: int | str | bytes | PathLike[str] | PathLike[bytes], mode: Literal["r+", "+r", "rt+", "r+t", "+rt", "tr+", "t+r", "+tr", "w+", "+w", "wt+", "w+t", "+wt", "tw+", "t+w", "+tw", "a+", "+a", "at+", "a+t", "+at", "ta+", "t+a", "+ta", "x+", "+x", "xt+", "x+t", "+xt", "tx+", "t+x", "+tx", "w", "wt", "tw", "a", "at", "ta", "x", "xt", "tx", "r", "rt", "tr", "U", "rU", "Ur", "rtU", "rUt", "Urt", "trU", "tUr", "Utr"], buffering: int, encoding: str | None, errors: str | None, newline: str | None, closefd: bool, opener: (str, int) -> int | None), (file: int | str | bytes | PathLike[str] | PathLike[bytes], mode: Literal["rb+", "r+b", "+rb", "br+", "b+r", "+br", "wb+", "w+b", "+wb", "bw+", "b+w", "+bw", "ab+", "a+b", "+ab", "ba+", "b+a", "+ba", "xb+", "x+b", "+xb", "bx+", "b+x", "+bx", "rb", "br", "rbU", "rUb", "Urb", "brU", "bUr", "Ubr", "wb", "bw", "ab", "ba", "xb", "bx"], buffering: Literal[0], encoding: None, errors: None, newline: None, closefd: bool, opener: (str, int) -> int | None), (file: int | str | bytes | PathLike[str] | PathLike[bytes], mode: Literal["rb+", "r+b", "+rb", "br+", "b+r", "+br", "wb+", "w+b", "+wb", "bw+", "b+w", "+bw", "ab+", "a+b", "+ab", "ba+", "b+a", "+ba", "xb+", "x+b", "+xb", "bx+", "b+x", "+bx"], buffering: Literal[-1, 1], encoding: None, errors: None, newline: None, closefd: bool, opener: (str, int) -> int | None), (file: int | str | bytes | PathLike[str] | PathLike[bytes], mode: Literal["wb", "bw", "ab", "ba", "xb", "bx"], buffering: Literal[-1, 1], encoding: None, errors: None, newline: None, closefd: bool, opener: (str, int) -> int | None), (file: int | str | bytes | PathLike[str] | PathLike[bytes], mode: Literal["rb", "br", "rbU", "rUb", "Urb", "brU", "bUr", "Ubr"], buffering: Literal[-1, 1], encoding: None, errors: None, newline: None, closefd: bool, opener: (str, int) -> int | None), (file: int | str | bytes | PathLike[str] | PathLike[bytes], mode: Literal["rb+", "r+b", "+rb", "br+", "b+r", "+br", "wb+", "w+b", "+wb", "bw+", "b+w", "+bw", "ab+", "a+b", "+ab", "ba+", "b+a", "+ba", "xb+", "x+b", "+xb", "bx+", "b+x", "+bx", "rb", "br", "rbU", "rUb", "Urb", "brU", "bUr", "Ubr", "wb", "bw", "ab", "ba", "xb", "bx"], buffering: int, encoding: None, errors: None, newline: None, closefd: bool, opener: (str, int) -> int | None), (file: int | str | bytes | PathLike[str] | PathLike[bytes], mode: str, buffering: int, encoding: str | None, errors: str | None, newline: str | None, closefd: bool, opener: (str, int) -> int | None)
+      open(b) # WARNING No overload of 'open' matches the arguments. Argument types: (B). Expected one of: (file: int | str | bytes | PathLike[str] | PathLike[bytes], mode: Literal["r+", "+r", "rt+", "r+t", "+rt", "tr+", "t+r", "+tr", "w+", "+w", "wt+", "w+t", "+wt", "tw+", "t+w", "+tw", "a+", "+a", "at+", "a+t", "+at", "ta+", "t+a", "+ta", "x+", "+x", "xt+", "x+t", "+xt", "tx+", "t+x", "+tx", "w", "wt", "tw", "a", "at", "ta", "x", "xt", "tx", "r", "rt", "tr", "U", "rU", "Ur", "rtU", "rUt", "Urt", "trU", "tUr", "Utr"], buffering: int, encoding: str | None, errors: str | None, newline: str | None, closefd: bool, opener: ((str, int) -> int) | None), (file: int | str | bytes | PathLike[str] | PathLike[bytes], mode: Literal["rb+", "r+b", "+rb", "br+", "b+r", "+br", "wb+", "w+b", "+wb", "bw+", "b+w", "+bw", "ab+", "a+b", "+ab", "ba+", "b+a", "+ba", "xb+", "x+b", "+xb", "bx+", "b+x", "+bx", "rb", "br", "rbU", "rUb", "Urb", "brU", "bUr", "Ubr", "wb", "bw", "ab", "ba", "xb", "bx"], buffering: Literal[0], encoding: None, errors: None, newline: None, closefd: bool, opener: ((str, int) -> int) | None), (file: int | str | bytes | PathLike[str] | PathLike[bytes], mode: Literal["rb+", "r+b", "+rb", "br+", "b+r", "+br", "wb+", "w+b", "+wb", "bw+", "b+w", "+bw", "ab+", "a+b", "+ab", "ba+", "b+a", "+ba", "xb+", "x+b", "+xb", "bx+", "b+x", "+bx"], buffering: Literal[-1, 1], encoding: None, errors: None, newline: None, closefd: bool, opener: ((str, int) -> int) | None), (file: int | str | bytes | PathLike[str] | PathLike[bytes], mode: Literal["wb", "bw", "ab", "ba", "xb", "bx"], buffering: Literal[-1, 1], encoding: None, errors: None, newline: None, closefd: bool, opener: ((str, int) -> int) | None), (file: int | str | bytes | PathLike[str] | PathLike[bytes], mode: Literal["rb", "br", "rbU", "rUb", "Urb", "brU", "bUr", "Ubr"], buffering: Literal[-1, 1], encoding: None, errors: None, newline: None, closefd: bool, opener: ((str, int) -> int) | None), (file: int | str | bytes | PathLike[str] | PathLike[bytes], mode: Literal["rb+", "r+b", "+rb", "br+", "b+r", "+br", "wb+", "w+b", "+wb", "bw+", "b+w", "+bw", "ab+", "a+b", "+ab", "ba+", "b+a", "+ba", "xb+", "x+b", "+xb", "bx+", "b+x", "+bx", "rb", "br", "rbU", "rUb", "Urb", "brU", "bUr", "Ubr", "wb", "bw", "ab", "ba", "xb", "bx"], buffering: int, encoding: None, errors: None, newline: None, closefd: bool, opener: ((str, int) -> int) | None). And 1 more overload with a different number of parameters
 
       os.fspath(b) # WARNING No overload of 'fspath' matches the arguments. Argument types: (B). Expected one of: (path: str), (path: bytes), (path: PathLike[AnyStr])
       os.fsencode(b) # WARNING Expected type 'str | bytes | PathLike[str] | PathLike[bytes]', got 'B' instead
@@ -1015,13 +1184,23 @@ class PySubtypingTypeTest : PyCodeInsightTestCase() {
       """.trimIndent())
 
     @Test
-    @TestFor(issues = ["PY-24287"])
-    fun `promoting bytearray to bytes`() = test("""
-      def f(bar: bytes):
-          return bar
+    @TestFor(issues = ["PY-24287", "PY-92641"])
+    fun `bytearray and memoryview are not promoted to bytes`() = test("""
+      from collections.abc import Buffer
 
+      def take(data: bytes) -> None: ...
+      def take_either(data: bytes | bytearray) -> None: ...
+      def take_buffer(data: Buffer) -> None: ...
 
-      f(bytearray())
+      take(bytearray(b"x")) # WARNING Expected type 'bytes', got 'bytearray' instead
+      take(memoryview(b"x")) # WARNING Expected type 'bytes', got 'memoryview[int]' instead
+      take_either(bytearray(b"x"))
+      take_buffer(bytearray(b"x"))
+
+      def narrow(data: bytes | bytearray):
+          if not isinstance(data, bytes):
+              expr = data
+      #       └ TYPE bytearray
       """.trimIndent())
 
     @Test
@@ -1137,6 +1316,36 @@ class PySubtypingTypeTest : PyCodeInsightTestCase() {
       class SiteSlug(StrIdentifier):
           def __new__(cls, value):
               return super().__new__(cls, str(value).lower()) # assert no issues here
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-83103"])
+    fun `user class named after a standard protocol is nominal`() = test("""
+      class Sequence:
+          pass
+
+      class Iterable:
+          pass
+
+      def take_sequence(s: Sequence) -> None: ...
+      def take_iterable(i: Iterable) -> None: ...
+
+      def numbers() -> list[int]: ...
+
+      take_sequence(numbers()) # WARNING Expected type 'Sequence', got 'list[int]' instead
+      take_iterable("abc") # WARNING Expected type 'Iterable', got 'Literal["abc"]' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-83103"])
+    fun `numbers ABCs accept the builtin numbers`() = test("""
+      import numbers
+
+      def take_integral(i: numbers.Integral) -> None: ...
+      def take_real(r: numbers.Real) -> None: ...
+
+      take_integral(1)
+      take_real(1.0)
       """.trimIndent())
   }
 
@@ -1653,7 +1862,7 @@ class PySubtypingTypeTest : PyCodeInsightTestCase() {
       class A:
           pass
 
-      with A() as a: # WARNING Expected type 'contextlib.AbstractContextManager', got 'A' instead
+      with A() as a: # WARNING Expected type 'AbstractContextManager', got 'A' instead
           pass
       """.trimIndent())
 
