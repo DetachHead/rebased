@@ -31,6 +31,7 @@ import org.eclipse.lsp4j.DocumentLinkCapabilities
 import org.eclipse.lsp4j.DocumentSymbolCapabilities
 import org.eclipse.lsp4j.ExecuteCommandCapabilities
 import org.eclipse.lsp4j.FailureHandlingKind
+import org.eclipse.lsp4j.FileOperationsWorkspaceCapabilities
 import org.eclipse.lsp4j.FoldingRangeCapabilities
 import org.eclipse.lsp4j.FoldingRangeKind
 import org.eclipse.lsp4j.FoldingRangeKindSupportCapabilities
@@ -41,6 +42,7 @@ import org.eclipse.lsp4j.HoverCapabilities
 import org.eclipse.lsp4j.ImplementationCapabilities
 import org.eclipse.lsp4j.InlayHintCapabilities
 import org.eclipse.lsp4j.InlayHintWorkspaceCapabilities
+import org.eclipse.lsp4j.InsertTextMode
 import org.eclipse.lsp4j.MarkupKind
 import org.eclipse.lsp4j.OnTypeFormattingCapabilities
 import org.eclipse.lsp4j.ParameterInformationCapabilities
@@ -84,6 +86,7 @@ internal fun createClientCapabilities(lspCustomization: LspCustomization): Clien
       resourceOperations = listOf(ResourceOperationKind.Create, ResourceOperationKind.Rename, ResourceOperationKind.Delete)
       failureHandling = FailureHandlingKind.Abort
       normalizesLineEndings = true
+      snippetEditSupport = true
     }
     didChangeWatchedFiles = DidChangeWatchedFilesCapabilities(true).apply {
       relativePatternSupport = true
@@ -104,6 +107,10 @@ internal fun createClientCapabilities(lspCustomization: LspCustomization): Clien
       symbolKind = SymbolKindCapabilities().apply {
         valueSet = lspCustomization.symbolKindCustomizer.supportedKinds
       }
+    }
+    fileOperations = FileOperationsWorkspaceCapabilities().apply {
+      dynamicRegistration = true
+      willRename = true
     }
   }
 
@@ -137,6 +144,7 @@ internal fun createClientCapabilities(lspCustomization: LspCustomization): Clien
         insertReplaceSupport = true
         labelDetailsSupport = true
         snippetSupport = true
+        insertTextMode = InsertTextMode.AsIs
         resolveSupport = CompletionItemResolveSupportCapabilities().apply {
           properties = listOf("documentation")
         }

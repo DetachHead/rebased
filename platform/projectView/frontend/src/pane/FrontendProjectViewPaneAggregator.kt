@@ -46,7 +46,7 @@ internal class FrontendProjectViewPaneAggregator(
   private val backendServiceDeferred = coroutineScope.async(CoroutineName("Waiting for the Project View backend")) {
     BackendDelegatingProjectViewPaneService(project, ProjectViewRpc.awaitConnectionAndGetInstance())
   }
-  
+
   // null means "not loaded yet", as opposed to "loaded, but there are no panes"
   private val uiDescriptors = MutableStateFlow<Map<ProjectViewPaneId, ProjectViewPaneDescriptorImpl>?>(null)
   private val frontendDescriptors = MutableStateFlow<Map<ProjectViewPaneId, ProjectViewPaneDescriptorImpl>?>(null)

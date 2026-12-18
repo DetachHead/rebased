@@ -570,7 +570,7 @@ public final class FileBasedIndexImpl extends FileBasedIndexEx {
                                        @NotNull IndexVersionRegistrationSink versionRegistrationStatusSink,
                                        @NotNull IntSet dirtyFiles) throws Exception {
     ID<K, V> name = extension.getName();
-    int version = getIndexExtensionVersion(extension);
+    int version = getIndexExtensionVersion(extension) + GlobalIndexFilter.getFiltersVersion(name);
 
     IndexVersion.IndexVersionDiff diff = IndexVersion.versionDiffers(name, version);
     versionRegistrationStatusSink.setIndexVersionDiff(name, diff);
@@ -590,7 +590,7 @@ public final class FileBasedIndexImpl extends FileBasedIndexEx {
     }
 
     return initIndexStorage(
-      extension, layout, version, diff instanceof IndexVersion.IndexVersionDiff.InitialBuild, state, versionRegistrationStatusSink, dirtyFiles
+      extension, layout, version, diff == IndexVersion.IndexVersionDiff.UP_TO_DATE, state, versionRegistrationStatusSink, dirtyFiles
     );
   }
 
@@ -613,7 +613,7 @@ public final class FileBasedIndexImpl extends FileBasedIndexEx {
   private static <K, V> IntSet initIndexStorage(@NotNull FileBasedIndexExtension<K, V> extension,
                                                 @NotNull VfsAwareIndexStorageLayout<K, V> layout,
                                                 int version,
-                                                boolean isInitialBuild,
+                                                boolean isUpToDate,
                                                 @NotNull IndexConfiguration state,
                                                 @NotNull IndexVersionRegistrationSink registrationStatusSink,
                                                 @NotNull IntSet dirtyFiles) throws Exception {
@@ -625,7 +625,7 @@ public final class FileBasedIndexImpl extends FileBasedIndexEx {
     int attemptCount = 2;
     for (int attempt = 0; attempt < attemptCount; attempt++) {
       try {
-        index = createIndex(extension, layout, isInitialBuild);
+        index = createIndex(extension, layout, isUpToDate);
 
         for (FileBasedIndexInfrastructureExtension infrastructureExtension : FileBasedIndexInfrastructureExtension.EP_NAME.getExtensionList()) {
           UpdatableIndex<K, V, FileContent, ?> intermediateIndex = infrastructureExtension.combineIndex(extension, index);
@@ -634,10 +634,7 @@ public final class FileBasedIndexImpl extends FileBasedIndexEx {
           }
         }
 
-        state.registerIndex(indexId,
-                            index,
-                            inputFilter,
-                            version + GlobalIndexFilter.getFiltersVersion(indexId));
+        state.registerIndex(indexId, index, inputFilter, version);
         break;
       }
       catch (Exception e) {
@@ -668,6 +665,7 @@ public final class FileBasedIndexImpl extends FileBasedIndexEx {
 
         registrationStatusSink.setIndexVersionDiff(indexId, new IndexVersion.IndexVersionDiff.CorruptedRebuild(version));
         IndexVersion.rewriteVersion(indexId, version);
+        isUpToDate = false;
         IndexStatisticGroup.reportIndexRebuild(indexId, e, true);
 
         boolean lastAttempt = (attempt == attemptCount - 1);
@@ -707,7 +705,7 @@ public final class FileBasedIndexImpl extends FileBasedIndexEx {
 
   private static @NotNull <K, V> UpdatableIndex<K, V, FileContent, ?> createIndex(@NotNull FileBasedIndexExtension<K, V> extension,
                                                                                   @NotNull VfsAwareIndexStorageLayout<K, V> layout,
-                                                                                  boolean isInitialBuild)
+                                                                                  boolean isUpToDate)
     throws StorageException, IOException {
     //noinspection removal
     if (FileBasedIndexExtension.USE_VFS_FOR_FILENAME_INDEX && extension.getName() == FilenameIndex.NAME) {
@@ -721,7 +719,7 @@ public final class FileBasedIndexImpl extends FileBasedIndexEx {
     }
     else if (extension instanceof CustomImplementationFileBasedIndexExtension) {
       @SuppressWarnings("unchecked") UpdatableIndex<K, V, FileContent, ?> index =
-        ((CustomImplementationFileBasedIndexExtension<K, V>)extension).createIndexImplementation(extension, layout, isInitialBuild);
+        ((CustomImplementationFileBasedIndexExtension<K, V>)extension).createIndexImplementation(extension, layout, isUpToDate);
       return index;
     }
     else {
@@ -2472,20 +2470,10 @@ public final class FileBasedIndexImpl extends FileBasedIndexEx {
     }
   }
 
-  // ==== Flushers implementations: =====
-
-  //We're trying to guess when and how to flush indexes so that this flush is the least intrusive for others, who
-  //  also want access Indexes.
-  //  Indexes are protected by (many) locks, so the flushing could hold those locks for a long time, which freezes
-  //  the whole app very easily, especially if there is a lot of data to flush.
-  //  We're trying to reduce the probability of such long freezes by looking for the signs of intensive Indexes use
-  //  and postponing index flushing if such signs are present.
-
-
-  /**
-   * Basic flusher implementation: do some basic precautions against contention.
-   * Wait for a period without modifications to avoid competing with other threads.
-   */
+  /// Flush indexes periodically.
+  ///
+  /// Does some basic precautions against contention: e.g. wait for a period without modifications
+  /// and with empty index writing queue -- to avoid competing with other threads using indexes
   private final class SimpleFlusher implements Runnable, AutoCloseable {
 
     private int lastModCount;
@@ -2575,6 +2563,10 @@ public final class FileBasedIndexImpl extends FileBasedIndexEx {
 
       //Any heavy processes are in progress:
       if (HeavyProcessLatch.INSTANCE.isRunning()) {
+        return true;
+      }
+      //There are still some updates in the asynchronous writer queue:
+      if (IndexWriter.defaultParallelWriter().writesQueued() > 0) {
         return true;
       }
       //There have been some _updates_ in indexes since the last invocation of this method:

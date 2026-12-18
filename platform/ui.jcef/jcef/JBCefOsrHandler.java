@@ -27,6 +27,8 @@ import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
+import java.awt.GraphicsConfiguration;
+import java.awt.GraphicsDevice;
 import java.awt.Image;
 import java.awt.Point;
 import java.awt.Rectangle;
@@ -41,6 +43,7 @@ import java.nio.ByteOrder;
 import java.nio.IntBuffer;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -72,6 +75,7 @@ class JBCefOsrHandler implements CefRenderHandler {
   private volatile double myScaleFactor = 1;
 
   private final @NotNull AtomicReference<Point> myLocationOnScreenRef = new AtomicReference<>(new Point());
+  private final @NotNull CompletableFuture<Void> myFirstFrameFuture = new CompletableFuture<>();
 
   private @Nullable Timer myResizePusherAlarm = null;
   private @Nullable Instant resizePushStarted = null;
@@ -126,6 +130,7 @@ class JBCefOsrHandler implements CefRenderHandler {
     else {
       drawByteBuffer(image, buffer, dirtyRects);
       myImage = image;
+      markFrameReceived();
     }
 
     myContentOutdated = true;
@@ -154,17 +159,37 @@ class JBCefOsrHandler implements CefRenderHandler {
     return image == null ? null : new Dimension(image.getWidth(), image.getHeight());
   }
 
+  /**
+   * Returns the future that completes when the handler receives the first frame of the browser view.
+   *
+   * @see JBCefBrowserBase#getFirstFrameReadyFuture()
+   */
+  @NotNull CompletableFuture<Void> getFirstFrameFuture() {
+    return myFirstFrameFuture;
+  }
+
+  /**
+   * Completes {@link #getFirstFrameFuture()}. Call it when the handler receives a frame of the browser view, not of a popup.
+   */
+  protected final void markFrameReceived() {
+    if (!myFirstFrameFuture.isDone()) {
+      myFirstFrameFuture.complete(null);
+    }
+  }
+
   public void paint(Graphics2D g) {
     Dimension frameSize = getCurrentFrameSize();
     if (frameSize == null)
       return;
 
     myFpsMeter.paintFrameStarted();
-    VolatileImage vi = myVolatileImage;
+    GraphicsConfiguration paintConfiguration = g.getDeviceConfiguration();
+    boolean onScreen = paintConfiguration != null && paintConfiguration.getDevice().getType() == GraphicsDevice.TYPE_RASTER_SCREEN;
+    VolatileImage vi = onScreen ? myVolatileImage : null;
 
     do {
       boolean contentOutdated = myContentOutdated;
-      myContentOutdated = false;
+      if (onScreen) myContentOutdated = false;
       if (vi == null || vi.getWidth() != frameSize.width || vi.getHeight() != frameSize.height) {
         vi = createVolatileImage(g, frameSize.width, frameSize.height);
       }
@@ -181,7 +206,8 @@ class JBCefOsrHandler implements CefRenderHandler {
     }
     while (vi.contentsLost());
 
-    myVolatileImage = vi;
+    if (onScreen) myVolatileImage = vi;
+    else vi.flush();
 
     if (myPopupShown) {
       synchronized (myPopupMutex) {

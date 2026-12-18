@@ -5,8 +5,9 @@ use std::time::Duration;
 use avl_base::Exit;
 use pretty_assertions::assert_eq;
 
-use super::{ArmChoice, BenchVerb, DEFAULT_TARGET, ProjectArmChoice, ReplayArgs, parse_hold, parse_load};
-use crate::bench::arm::Arm;
+use super::{ArmChoice, BenchVerb, DEFAULT_TARGET, ProjectArmChoice, ReplayArgs, SpanThread, parse_hold, parse_load};
+use crate::bench::arm::{Arm, Property};
+use crate::bench::profile::ProfileEvent;
 use crate::cli::{Cmd, Parsed, parse};
 use crate::terminal::{Output, TerminalFacts};
 
@@ -37,8 +38,120 @@ fn welcome_takes_the_defaults_of_the_plan() {
     assert_eq!(args.launch.hold, Duration::from_secs(3));
     assert_eq!(args.launch.session, None);
     assert_eq!(args.launch.max_load, None);
-    assert!(!args.cold && !args.profile);
-    assert_eq!(args.arm.arms(), vec![Arm::Modal, Arm::NonModal]);
+    assert_eq!(args.launch.generation, None);
+    assert!(!args.measure.cold && !args.measure.profile);
+    assert_eq!(args.measure.profile_event, ProfileEvent::Cpu);
+    assert_eq!(args.arm.arms(), vec![Arm::MODAL, Arm::NON_MODAL]);
+}
+
+/// `--generation` takes the start of a digest on every session verb. It names the distribution, so it conflicts with
+/// `--target`.
+#[test]
+fn a_session_runs_over_a_generation_by_a_prefix_of_its_digest() {
+    let BenchVerb::Welcome(args) = verb(&["welcome", "--generation", "5f1c0d9e2b7a"]) else {
+        panic!("expected welcome");
+    };
+    assert_eq!(args.launch.generation.as_deref(), Some("5f1c0d9e2b7a"));
+    let BenchVerb::Project(args) = verb(&["project", "markdown", "--generation", "5f1c"]) else {
+        panic!("expected project");
+    };
+    assert_eq!(args.launch.generation.as_deref(), Some("5f1c"));
+    for argv in [
+        &["welcome", "--generation", "5F1C"][..],
+        &["welcome", "--generation", ""],
+        &["welcome", "--generation", "5f1c", "--target", "//build:idea_dist"],
+    ] {
+        match parsed(argv) {
+            Parsed::Refused { refusal, .. } => assert_eq!(refusal.code, "usage", "{argv:?}"),
+            other => panic!("{argv:?} parsed: {other:?}"),
+        }
+    }
+}
+
+/// `--profile-event` picks the event of the profile, and it needs `--profile`.
+#[test]
+fn the_profile_samples_the_cpu_or_the_wall_clock() {
+    let BenchVerb::Welcome(args) = verb(&["welcome", "--profile", "--profile-event", "wall"]) else {
+        panic!("expected welcome");
+    };
+    assert_eq!((args.measure.profile, args.measure.profile_event), (true, ProfileEvent::Wall));
+    match parsed(&["welcome", "--profile-event", "wall"]) {
+        Parsed::Refused { refusal, .. } => assert_eq!(refusal.code, "usage"),
+        other => panic!("--profile-event without --profile parsed: {other:?}"),
+    }
+}
+
+/// `classes --span` takes the thread, the run and the timeline. `--at`, `--entries`, `--kinds` and `--plugin` refuse it, and the
+/// options of the window need it.
+#[test]
+fn the_span_window_of_classes_takes_its_options() {
+    let BenchVerb::Classes(args) = verb(&[
+        "classes",
+        "latest",
+        "--span",
+        "air.emptyState.createContent",
+        "--thread",
+        "all",
+        "--run",
+        "empty-editor-run-05",
+        "--timeline",
+        "20",
+    ]) else {
+        panic!("expected classes");
+    };
+    assert_eq!(
+        (args.span.as_deref(), args.thread, args.run.as_deref(), args.timeline),
+        (
+            Some("air.emptyState.createContent"),
+            SpanThread::All,
+            Some("empty-editor-run-05"),
+            Some(20)
+        )
+    );
+    let BenchVerb::Classes(args) = verb(&["classes", "latest", "--span", "x"]) else {
+        panic!("expected classes");
+    };
+    assert_eq!(args.thread, SpanThread::Edt);
+    for argv in [
+        &["classes", "latest", "--span", "x", "--at", "quit"][..],
+        &["classes", "latest", "--span", "x", "--entries", "3"],
+        &["classes", "latest", "--span", "x", "--kinds"],
+        &["classes", "latest", "--span", "x", "--plugin", "com.intellij.air"],
+        &["classes", "latest", "--thread", "all"],
+        &["classes", "latest", "--timeline", "20"],
+        &["classes", "latest", "--run", "empty-editor-run-05"],
+        &["classes", "latest", "--span", "x", "--timeline", "0"],
+    ] {
+        match parsed(argv) {
+            Parsed::Refused { refusal, .. } => assert_eq!(refusal.code, "usage", "{argv:?}"),
+            other => panic!("{argv:?} parsed: {other:?}"),
+        }
+    }
+}
+
+/// `project` takes `--profile` and `--profile-event` as `welcome` does, also for the empty-editor arm.
+#[test]
+fn the_project_verb_takes_the_profile() {
+    let BenchVerb::Project(args) = verb(&[
+        "project",
+        "markdown",
+        "--arm",
+        "empty-editor",
+        "--profile",
+        "--profile-event",
+        "wall",
+    ]) else {
+        panic!("expected project");
+    };
+    assert_eq!((args.measure.profile, args.measure.profile_event), (true, ProfileEvent::Wall));
+    let BenchVerb::Project(args) = verb(&["project", "markdown"]) else {
+        panic!("expected project");
+    };
+    assert_eq!((args.measure.profile, args.measure.profile_event), (false, ProfileEvent::Cpu));
+    match parsed(&["project", "markdown", "--profile-event", "wall"]) {
+        Parsed::Refused { refusal, .. } => assert_eq!(refusal.code, "usage"),
+        other => panic!("--profile-event without --profile parsed: {other:?}"),
+    }
 }
 
 #[test]
@@ -65,8 +178,8 @@ fn welcome_takes_every_option_and_the_global_form() {
         panic!("expected welcome");
     };
     assert_eq!(args.runs, 2);
-    assert_eq!(args.arm.arms(), vec![Arm::NonModal]);
-    assert!(args.cold && args.profile);
+    assert_eq!(args.arm.arms(), vec![Arm::NON_MODAL]);
+    assert!(args.measure.cold && args.measure.profile);
     assert_eq!(args.launch.hold, Duration::from_millis(500));
     assert_eq!(args.launch.target, "//build:idea_air_dist");
     assert_eq!(args.launch.session, Some(PathBuf::from("s")));
@@ -129,20 +242,224 @@ fn project_takes_the_empty_editor_arm_and_cold_for_it_alone() {
     let BenchVerb::Project(args) = verb(&["project", "markdown"]) else {
         panic!("expected project");
     };
-    assert_eq!((args.arm, args.cold), (ProjectArmChoice::Project, false));
-    assert_eq!(arms(&["project", "markdown"]), Ok(vec![Arm::Project]));
-    assert_eq!(arms(&["project", "markdown", "--arm", "empty-editor"]), Ok(vec![Arm::EmptyEditor]));
+    assert_eq!((args.arm, args.measure.cold), (ProjectArmChoice::Project, false));
+    assert_eq!(arms(&["project", "markdown"]), Ok(vec![Arm::PROJECT]));
+    assert_eq!(arms(&["project", "markdown", "--arm", "empty-editor"]), Ok(vec![Arm::EMPTY_EDITOR]));
+    assert_eq!(arms(&["project", "markdown", "--arm", "cargo-sync"]), Ok(vec![Arm::CARGO_SYNC]));
+    assert_eq!(
+        arms(&[
+            "project",
+            "markdown",
+            "--arm",
+            "cargo-sync",
+            "--cold",
+            "--suppress-plugin",
+            "com.intellij.air"
+        ]),
+        Ok(vec![Arm::CARGO_SYNC, Arm::CARGO_SYNC.without("com.intellij.air")]),
+        "a cold session and a twin without Air are valid: the gate is a line of the Rust plugin"
+    );
+    let cold = |argv: &[&str]| {
+        let BenchVerb::Project(args) = verb(argv) else {
+            panic!("expected project");
+        };
+        args.cold()
+    };
+    assert!(
+        cold(&["project", "markdown", "--arm", "cargo-sync"]),
+        "the cargo-sync arm is a first start"
+    );
+    assert!(!cold(&["project", "markdown", "--arm", "empty-editor"]));
+    assert!(cold(&["project", "markdown", "--arm", "empty-editor", "--cold"]));
     assert_eq!(
         arms(&["project", "markdown", "--arm", "both"]),
-        Ok(vec![Arm::Project, Arm::EmptyEditor])
+        Ok(vec![Arm::PROJECT, Arm::EMPTY_EDITOR])
     );
     assert_eq!(
         arms(&["project", "markdown", "--arm", "empty-editor", "--cold"]),
-        Ok(vec![Arm::EmptyEditor])
+        Ok(vec![Arm::EMPTY_EDITOR])
     );
     let refused = "--cold needs --arm empty-editor: the project arm restores the editor that its prime run saved, and a cold session has no prime run";
     assert_eq!(arms(&["project", "markdown", "--cold"]), Err(refused.to_owned()));
     assert_eq!(arms(&["project", "markdown", "--arm", "both", "--cold"]), Err(refused.to_owned()));
+
+    let refused = "--suppress-plugin com.intellij.air needs --arm project: the gate of the empty-editor arm is the span of the Air composer, so a run without Air never passes it";
+    for arm in ["both", "empty-editor"] {
+        assert_eq!(
+            arms(&["project", "markdown", "--arm", arm, "--suppress-plugin", "com.intellij.air"]),
+            Err(refused.to_owned())
+        );
+    }
+    assert_eq!(
+        arms(&["project", "markdown", "--suppress-plugin", "com.intellij.air"]),
+        Ok(vec![Arm::PROJECT, Arm::PROJECT.without("com.intellij.air")])
+    );
+    assert_eq!(
+        arms(&[
+            "project",
+            "markdown",
+            "--arm",
+            "empty-editor",
+            "--suppress-plugin",
+            "org.jetbrains.kotlin"
+        ]),
+        Ok(vec![Arm::EMPTY_EDITOR, Arm::EMPTY_EDITOR.without("org.jetbrains.kotlin")])
+    );
+}
+
+/// The find-in-files arm needs a query, a query needs that arm, and a query holds no `;`. The project opens in place
+/// with --in-place, and --context-plugins names the plugins of each sandbox.
+#[test]
+fn project_takes_the_find_in_files_arm_with_its_queries() {
+    let BenchVerb::Project(args) = verb(&[
+        "project",
+        "idea",
+        "--arm",
+        "find-in-files",
+        "--query",
+        "FindModel",
+        "--query",
+        "create Searcher",
+        "--in-place",
+        "--context-plugins",
+        "//platform/unified:performance_testing_plugin_dir",
+        "--with-property",
+        "ijlight.accio.enabled=false",
+    ]) else {
+        panic!("expected project");
+    };
+    assert_eq!(args.queries, ["FindModel", "create Searcher"]);
+    assert_eq!(args.directory, None);
+    assert!(args.in_place);
+    assert_eq!(args.context_plugins.as_deref(), Some("//platform/unified:performance_testing_plugin_dir"));
+    assert_eq!(
+        args.arms(),
+        Ok(vec![
+            Arm::FIND_IN_FILES,
+            Arm::FIND_IN_FILES.with(&Property::parse("ijlight.accio.enabled=false").expect("a property"))
+        ])
+    );
+    let arms = |argv: &[&str]| {
+        let BenchVerb::Project(args) = verb(argv) else {
+            panic!("expected project");
+        };
+        args.arms()
+    };
+    assert_eq!(
+        arms(&["project", "idea", "--arm", "find-in-files"]),
+        Err("--arm find-in-files needs --query: a run searches for each query".to_owned())
+    );
+    assert_eq!(
+        arms(&["project", "idea", "--query", "FindModel"]),
+        Err("--query needs --arm find-in-files".to_owned())
+    );
+    for query in ["a;b", " a", ""] {
+        assert!(
+            matches!(
+                parsed(&["project", "idea", "--arm", "find-in-files", "--query", query]),
+                Parsed::Refused { .. }
+            ),
+            "{query:?}"
+        );
+    }
+}
+
+/// `--directory` adds the directory pass to the find-in-files arm and stays inside the project. `--property` takes a
+/// value with a `/`, which a twin cannot name, and repeats.
+#[test]
+fn project_takes_a_directory_of_the_find_in_files_arm_and_session_properties() {
+    let BenchVerb::Project(args) = verb(&[
+        "project",
+        "idea",
+        "--arm",
+        "find-in-files",
+        "--query",
+        "createSearcher",
+        "--directory",
+        "platform/lang-impl",
+        "--property",
+        "accio.binary=/opt/accio/bin/accio",
+        "--property",
+        "accio.home=/opt/accio/home",
+    ]) else {
+        panic!("expected project");
+    };
+    assert_eq!(args.directory, Some(PathBuf::from("platform/lang-impl")));
+    assert_eq!(
+        args.launch.properties.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        ["accio.binary=/opt/accio/bin/accio", "accio.home=/opt/accio/home"]
+    );
+    let BenchVerb::Project(args) = verb(&["project", "idea", "--directory", "platform"]) else {
+        panic!("expected project");
+    };
+    assert_eq!(args.arms(), Err("--directory needs --arm find-in-files".to_owned()));
+    for directory in ["/abs", "../up", "a b", ""] {
+        assert!(
+            matches!(
+                parsed(&[
+                    "project",
+                    "idea",
+                    "--arm",
+                    "find-in-files",
+                    "--query",
+                    "a",
+                    "--directory",
+                    directory
+                ]),
+                Parsed::Refused { .. }
+            ),
+            "{directory:?}"
+        );
+    }
+    assert!(matches!(
+        parsed(&["project", "idea", "--property", "novalue"]),
+        Parsed::Refused { .. }
+    ));
+}
+
+/// `--suppress-plugin` adds a twin right after each arm of a welcome or a project session. `--arm` of a verb that reads
+/// a session takes the label of a twin.
+#[test]
+fn suppress_plugin_adds_an_interleaved_twin_to_each_arm() {
+    let air = "com.intellij.air";
+    let BenchVerb::Welcome(args) = verb(&["welcome", "--suppress-plugin", air]) else {
+        panic!("expected welcome");
+    };
+    assert_eq!(
+        args.arms(),
+        vec![Arm::MODAL, Arm::MODAL.without(air), Arm::NON_MODAL, Arm::NON_MODAL.without(air)]
+    );
+    let BenchVerb::Welcome(args) = verb(&["welcome"]) else {
+        panic!("expected welcome");
+    };
+    assert_eq!(
+        (args.measure.twins.plugin.clone(), args.arms()),
+        (None, vec![Arm::MODAL, Arm::NON_MODAL])
+    );
+    let kotlin = "org.jetbrains.kotlin";
+    let BenchVerb::Project(args) = verb(&["project", "markdown", "--arm", "both", "--suppress-plugin", kotlin]) else {
+        panic!("expected project");
+    };
+    assert_eq!(
+        args.arms(),
+        Ok(vec![
+            Arm::PROJECT,
+            Arm::PROJECT.without(kotlin),
+            Arm::EMPTY_EDITOR,
+            Arm::EMPTY_EDITOR.without(kotlin)
+        ])
+    );
+    let BenchVerb::Classes(args) = verb(&["classes", "s", "--arm", "project-without-com.intellij.air"]) else {
+        panic!("expected classes");
+    };
+    assert_eq!(args.arm, Some(Arm::PROJECT.without(air)));
+    let BenchVerb::Triggers(args) = verb(&["triggers", "s", "--arm", "empty-editor", "--plugin", air, "--top", "3"]) else {
+        panic!("expected triggers");
+    };
+    assert_eq!(
+        (args.selection.arm, args.plugins, args.at, args.top),
+        (Some(Arm::EMPTY_EDITOR), vec![air.to_owned()], None, 3)
+    );
 }
 
 #[test]
@@ -153,10 +470,19 @@ fn a_bad_option_is_a_usage_refusal() {
         &["welcome", "--target", "--json"],
         &["welcome", "--hold", "3"],
         &["welcome", "--max-load", "0"],
+        &["welcome", "--profile", "--profile-event", "alloc"],
         &["open-project", "p", "--max-load", "-1"],
         &["project"],
         &["project", "markdown", "--runs", "0"],
         &["project", "markdown", "--arm", "modal"],
+        &["welcome", "--suppress-plugin", "a,b"],
+        &["welcome", "--suppress-plugin", ""],
+        &["project", "markdown", "--suppress-plugin", "a:b"],
+        &["open-project", "p", "--suppress-plugin", "a"],
+        &["classes", "s", "--arm", "project-with-a"],
+        &["trace", "s", "--arm", "nonModal"],
+        &["triggers"],
+        &["triggers", "s", "--top", "0"],
         &["ls", "--limit", "0"],
         &["ls", "latest"],
         &["welcome", "--bogus"],
@@ -309,5 +635,45 @@ fn a_window_bound_is_a_finite_number_of_milliseconds() {
             Parsed::Refused { refusal, .. } => assert_eq!(refusal.code, "usage", "{argv:?}"),
             other => panic!("{argv:?} parsed: {other:?}"),
         }
+    }
+}
+
+/// `--with-property` adds a twin right after each arm, after the twin of `--suppress-plugin`, and its value reads as one
+/// property. A value without `=` is a usage refusal.
+#[test]
+fn with_property_adds_an_interleaved_twin_to_each_arm() {
+    let webview = Property::parse("air.native.webview=true").expect("a property");
+    let BenchVerb::Project(args) = verb(&[
+        "project",
+        "markdown",
+        "--arm",
+        "empty-editor",
+        "--with-property",
+        "air.native.webview=true",
+    ]) else {
+        panic!("expected project");
+    };
+    assert_eq!(args.measure.twins.property, Some(webview.clone()));
+    assert_eq!(args.arms(), Ok(vec![Arm::EMPTY_EDITOR, Arm::EMPTY_EDITOR.with(&webview)]));
+    let kotlin = "org.jetbrains.kotlin";
+    let BenchVerb::Welcome(args) = verb(&[
+        "welcome",
+        "--arm",
+        "modal",
+        "--suppress-plugin",
+        kotlin,
+        "--with-property",
+        "air.native.webview=true",
+    ]) else {
+        panic!("expected welcome");
+    };
+    assert_eq!(args.arms(), vec![Arm::MODAL, Arm::MODAL.without(kotlin), Arm::MODAL.with(&webview)]);
+    let BenchVerb::Classes(args) = verb(&["classes", "s", "--arm", "empty-editor-with-air.native.webview=true"]) else {
+        panic!("expected classes");
+    };
+    assert_eq!(args.arm, Some(Arm::EMPTY_EDITOR.with(&webview)));
+    match parsed(&["project", "markdown", "--with-property", "air.native.webview"]) {
+        Parsed::Refused { refusal, .. } => assert_eq!(refusal.code, "usage"),
+        other => panic!("expected a usage refusal, got {other:?}"),
     }
 }

@@ -1,6 +1,7 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.intellij.openapi.application
 
+import com.intellij.ide.plugins.PluginManagerCore
 import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.updateSettings.impl.FORCE_INTERNAL_USER_FOR_TESTS_IN_PLUGIN_UPDATE_SOURCES
 import com.intellij.openapi.updateSettings.impl.PluginUpdateSource
@@ -37,12 +38,12 @@ internal class PluginUpdateSourceInitializationActivityTest : UpdateCheckerTestB
     originalCustomRepositoryHosts?.let { restoreCustomRepositoryHosts(it) }
     originalCustomRepositoryHosts = null
 
-    PluginUpdateSourceInitializer.allowInitializationHappenAgain()
-    eraseAllPluginUpdateSources(TESTED_PLUGIN_IDS)
+    PluginUpdateSourceInitializer.resetStartupAttemptForTests()
+    eraseAllPluginUpdateSources()
   }
 
   @Test
-  fun `plugin update sources are initialized only for unambiguous plugins and only once for non-nightly servers`(): Unit =
+  fun `plugin update sources are initialized for unambiguous plugins on each IDE start with non-nightly servers`(): Unit =
     timeoutRunBlocking {
       val customServer = createTestServer()
       val anotherCustomServer = createTestServer()
@@ -89,16 +90,22 @@ internal class PluginUpdateSourceInitializationActivityTest : UpdateCheckerTestB
       executeInitializationActivity()
       assertEquals(sourcesAfterFirstInitialization, pluginUpdateSourcesByPluginId())
 
-      eraseAllPluginUpdateSources(TESTED_PLUGIN_IDS)
+      eraseAllPluginUpdateSources()
       executeInitializationActivity()
       for (pluginId in TESTED_PLUGIN_IDS) {
         assertNoPluginUpdateSource(pluginId)
       }
+
+      PluginUpdateSourceInitializer.resetStartupAttemptForTests()
+      executeInitializationActivity()
+      assertEquals(sourcesAfterFirstInitialization - ALREADY_INITIALIZED_PLUGIN,
+                   pluginUpdateSourcesByPluginId() - ALREADY_INITIALIZED_PLUGIN)
+      assertPluginUpdateSource(ALREADY_INITIALIZED_PLUGIN, customRepositoryUpdateSourceId)
     }
 
   @RegistryKey(key = "platform.disable.plugin.update.sources.ui.and.filtering.for.internal.users", value = "false")
   @Test
-  fun `plugin update sources are initialized only for unambiguous plugins and only once with nightly servers`(): Unit = timeoutRunBlocking {
+  fun `plugin update sources are initialized for unambiguous plugins on each IDE start with nightly servers`(): Unit = timeoutRunBlocking {
     val customServer = createTestServer()
     val firstNightlyServer = createTestServer()
     val secondNightlyServer = createTestServer()
@@ -144,12 +151,83 @@ internal class PluginUpdateSourceInitializationActivityTest : UpdateCheckerTestB
       executeInitializationActivity()
       assertEquals(sourcesAfterFirstInitialization, pluginUpdateSourcesByPluginId())
 
-      eraseAllPluginUpdateSources(TESTED_PLUGIN_IDS)
+      eraseAllPluginUpdateSources()
       executeInitializationActivity()
       for (pluginId in TESTED_PLUGIN_IDS) {
         assertNoPluginUpdateSource(pluginId)
       }
+
+      PluginUpdateSourceInitializer.resetStartupAttemptForTests()
+      executeInitializationActivity()
+      assertEquals(sourcesAfterFirstInitialization - ALREADY_INITIALIZED_PLUGIN,
+                   pluginUpdateSourcesByPluginId() - ALREADY_INITIALIZED_PLUGIN)
+      assertNoPluginUpdateSource(ALREADY_INITIALIZED_PLUGIN)
     }
+  }
+
+  @Test
+  fun `implicit Marketplace source is reinitialized from custom repository`(): Unit = timeoutRunBlocking {
+    val customServer = createTestServer()
+    val pluginIdString = BUNDLED_UPDATEABLE_JET_BRAINS_PLUGIN_CUSTOM_REPOSITORY_PLUGIN
+    setInstalledPluginMocks(installedPlugin(pluginIdString, isBundled = true, allowBundledUpdate = true, isJetBrainsPlugin = true))
+    setCustomRepositoryHosts(listOf(customServer.url))
+    setCustomRepositoryPlugins(customServer, listOf(CustomRepositoryPlugin(pluginIdString, "2.0")))
+
+    val service = PluginUpdateSourceService.getInstance()
+    assertEquals(service.createMarketplacePluginUpdateSourceId(), service.getPluginUpdateSourceId(pluginId(pluginIdString)))
+    assertNoPluginUpdateSource(pluginIdString)
+
+    executeInitializationActivity()
+
+    assertPluginUpdateSource(pluginIdString, service.createCustomRepositoryPluginUpdateSourceId(customServer.url))
+  }
+
+  @Test
+  fun `disabled plugin is initialized`(): Unit = timeoutRunBlocking {
+    val customServer = createTestServer()
+    val pluginIdString = NOT_FROM_LIST_SINGLE_CUSTOM_REPOSITORY_PLUGIN
+    setInstalledPluginMocks(installedPlugin(pluginIdString, enabled = false))
+    setCustomRepositoryHosts(listOf(customServer.url))
+    setCustomRepositoryPlugins(customServer, listOf(CustomRepositoryPlugin(pluginIdString, "2.0")))
+
+    executeInitializationActivity()
+
+    assertPluginUpdateSource(pluginIdString,
+                             PluginUpdateSourceService.getInstance().createCustomRepositoryPluginUpdateSourceId(customServer.url))
+  }
+
+  @Test
+  fun `initialization is skipped when every updateable plugin has an explicit source`() {
+    val brokenServer = createTestServer()
+    brokenServer.httpServer.stop(0)
+    setCustomRepositoryHosts(listOf(brokenServer.url))
+    setInstalledPluginMocks(installedPlugin(UNKNOWN_PLUGIN))
+    val service = PluginUpdateSourceService.getInstance()
+    val marketplaceSource = service.createMarketplacePluginUpdateSourceId()
+    service.setPluginUpdateSourceId(pluginId(UNKNOWN_PLUGIN), marketplaceSource)
+
+    assertEquals(PluginUpdateSourceInitializer.Result.Success(0), PluginUpdateSourceInitializer.enforceInitialization())
+    assertPluginUpdateSource(UNKNOWN_PLUGIN, marketplaceSource)
+  }
+
+  @Test
+  fun `failed startup initialization retries on the next IDE start`(): Unit = timeoutRunBlocking {
+    val brokenServer = createTestServer()
+    brokenServer.httpServer.stop(0)
+    setCustomRepositoryHosts(listOf(brokenServer.url))
+    setInstalledPluginMocks(installedPlugin(FROM_LIST_NO_CUSTOM_REPOSITORY_PLUGIN))
+
+    executeInitializationActivity()
+    assertNoPluginUpdateSource(FROM_LIST_NO_CUSTOM_REPOSITORY_PLUGIN)
+
+    setCustomRepositoryHosts(emptyList())
+    executeInitializationActivity()
+    assertNoPluginUpdateSource(FROM_LIST_NO_CUSTOM_REPOSITORY_PLUGIN)
+
+    PluginUpdateSourceInitializer.resetStartupAttemptForTests()
+    executeInitializationActivity()
+    assertPluginUpdateSource(FROM_LIST_NO_CUSTOM_REPOSITORY_PLUGIN,
+                             PluginUpdateSourceService.getInstance().createMarketplacePluginUpdateSourceId())
   }
 
   @Test
@@ -191,6 +269,9 @@ internal class PluginUpdateSourceInitializationActivityTest : UpdateCheckerTestB
 
     val success = assertIs<PluginUpdateSourceInitializer.Result.Success>(result)
     assertTrue(success.loadedPluginsWithoutUpdateSource >= 1)
+    val service = PluginUpdateSourceService.getInstance()
+    assertEquals(PluginManagerCore.loadedPlugins.count { service.isMissingPluginUpdateSource(it) },
+                 success.loadedPluginsWithoutUpdateSource)
   }
 
   @Test
@@ -198,11 +279,42 @@ internal class PluginUpdateSourceInitializationActivityTest : UpdateCheckerTestB
     val brokenServer = createTestServer()
     brokenServer.httpServer.stop(0)
     setCustomRepositoryHosts(listOf(brokenServer.url))
+    setInstalledPluginMocks(installedPlugin(UNKNOWN_PLUGIN))
 
     val result = PluginUpdateSourceInitializer.enforceInitialization()
 
     val failure = assertIs<PluginUpdateSourceInitializer.Result.Failure>(result)
     assertTrue(assertNotNull(failure.errorMessage).contains(brokenServer.url))
+  }
+
+  @Test
+  fun `plugins in repositories distinguished by query parameters get update sources`(): Unit = timeoutRunBlocking {
+    val firstRepository = Server(server, "repo?name=first")
+    val secondRepository = Server(server, "repo?name=second")
+    val firstPlugin = CustomRepositoryPlugin(FIRST_QUERY_CUSTOM_REPOSITORY_PLUGIN, "2.0")
+    val secondPlugin = CustomRepositoryPlugin(SECOND_QUERY_CUSTOM_REPOSITORY_PLUGIN, "2.0")
+
+    setInstalledPluginMocks(installedPlugin(firstPlugin.pluginId), installedPlugin(secondPlugin.pluginId))
+    setCustomRepositoryHosts(listOf(firstRepository.url, secondRepository.url))
+    server.createContext("/repo") { handler ->
+      val plugin = when (handler.requestURI.rawQuery?.split('&')?.find { it.startsWith("name=") }) {
+        "name=first" -> firstPlugin
+        "name=second" -> secondPlugin
+        else -> error("Unexpected repository query: ${handler.requestURI.rawQuery}")
+      }
+      handler.sendResponseHeaders(200, 0)
+      handler.responseBody.writer().use { it.write("<plugins>${plugin.toPluginXml(server)}</plugins>") }
+    }
+
+    eraseAllPluginUpdateSources()
+    assertNoPluginUpdateSource(firstPlugin.pluginId)
+    assertNoPluginUpdateSource(secondPlugin.pluginId)
+
+    executeInitializationActivity()
+
+    val service = PluginUpdateSourceService.getInstance()
+    assertPluginUpdateSource(firstPlugin.pluginId, service.createCustomRepositoryPluginUpdateSourceId(firstRepository.url))
+    assertPluginUpdateSource(secondPlugin.pluginId, service.createCustomRepositoryPluginUpdateSourceId(secondRepository.url))
   }
 
   private fun setCustomRepositoryHosts(hosts: List<String>) {
@@ -245,9 +357,9 @@ internal class PluginUpdateSourceInitializationActivityTest : UpdateCheckerTestB
     assertNull(PluginUpdateSourceService.getInstance().getPersistedPluginUpdateSourceId(pluginId(pluginId)))
   }
 
-  private fun eraseAllPluginUpdateSources(pluginIds: Collection<String>) {
+  private fun eraseAllPluginUpdateSources() {
     val pluginUpdateSourceService = PluginUpdateSourceService.getInstance()
-    for (pluginId in pluginIds) {
+    for (pluginId in ALL_PLUGIN_IDS) {
       pluginUpdateSourceService.erasePluginUpdateSourceId(pluginId(pluginId))
     }
   }
@@ -278,6 +390,8 @@ internal class PluginUpdateSourceInitializationActivityTest : UpdateCheckerTestB
     const val NIGHTLY_AND_CUSTOM_REPOSITORIES_PLUGIN = "test.nightly.and.custom.repositories"
     const val FIRST_MARKETPLACE_CUSTOM_REPOSITORY_PLUGIN = "test.first.marketplace.channel.custom.repository"
     const val SECOND_MARKETPLACE_CUSTOM_REPOSITORY_PLUGIN = "test.second.marketplace.channel.custom.repository"
+    const val FIRST_QUERY_CUSTOM_REPOSITORY_PLUGIN = "test.first.query.custom.repository"
+    const val SECOND_QUERY_CUSTOM_REPOSITORY_PLUGIN = "test.second.query.custom.repository"
 
     val INSTALLED_PLUGINS = listOf(
       installedPlugin(ALREADY_INITIALIZED_PLUGIN),
@@ -310,14 +424,21 @@ internal class PluginUpdateSourceInitializationActivityTest : UpdateCheckerTestB
       add(SECOND_MARKETPLACE_CUSTOM_REPOSITORY_PLUGIN)
     }
 
+    val ALL_PLUGIN_IDS = buildList {
+      addAll(TESTED_PLUGIN_IDS)
+      add(FIRST_QUERY_CUSTOM_REPOSITORY_PLUGIN)
+      add(SECOND_QUERY_CUSTOM_REPOSITORY_PLUGIN)
+    }
+
     private fun installedPlugin(
       pluginId: String,
+      enabled: Boolean = true,
       isBundled: Boolean = false,
       allowBundledUpdate: Boolean = false,
       isJetBrainsPlugin: Boolean = false,
     ): InstalledPluginMock {
       val vendor = if (isJetBrainsPlugin) "JetBrains" else "Some Company"
-      return InstalledPluginMock(pluginId, pluginId, vendor, "1.0", "1.0", "999.9999", true, vendor, isBundled, allowBundledUpdate)
+      return InstalledPluginMock(pluginId, pluginId, vendor, "1.0", "1.0", "999.9999", enabled, vendor, isBundled, allowBundledUpdate)
     }
   }
 }

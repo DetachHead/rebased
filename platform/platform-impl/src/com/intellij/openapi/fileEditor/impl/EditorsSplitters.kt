@@ -7,6 +7,7 @@ import com.intellij.codeWithMe.ClientId
 import com.intellij.diagnostic.Activity
 import com.intellij.diagnostic.StartUpMeasurer
 import com.intellij.diagnostic.rethrowControlFlowException
+import com.intellij.featureStatistics.fusCollectors.FileEditorCollector
 import com.intellij.featureStatistics.fusCollectors.FileEditorCollector.EmptyStateCause
 import com.intellij.frontend.FrontendApplicationInfo
 import com.intellij.frontend.FrontendType
@@ -258,6 +259,13 @@ open class EditorsSplitters internal constructor(
    */
   private var startupPresentationHoldTaken: Boolean = false
 
+  /**
+   * Set when startup finds no editor state to restore (see [markNoEditorsToRestore]).
+   *
+   * The release of the last startup hold then reports the empty state, because no restore reports it.
+   */
+  private var noEditorsToRestore: Boolean = false
+
   private val splittersLayout: EditorsSplittersLayout
     get() = layout as EditorsSplittersLayout
 
@@ -375,6 +383,32 @@ open class EditorsSplitters internal constructor(
     }
     enableRichEmptyStateComponents()
     applyStartupPresentationHolds()
+    if (startupPresentationHolds == 0) {
+      logEmptyStateIfNoEditorsWereRestored()
+    }
+  }
+
+  /**
+   * Reports that startup found no editor state to restore.
+   *
+   * Call it under the startup hold, before project open releases it.
+   */
+  @RequiresEdt(generateAssertion = false /* IJPL-115548 */)
+  internal fun markNoEditorsToRestore() {
+    noEditorsToRestore = true
+  }
+
+  /**
+   * Reports the empty state once, when startup restored no editors and project open opened none of its own.
+   */
+  private fun logEmptyStateIfNoEditorsWereRestored() {
+    if (!noEditorsToRestore) {
+      return
+    }
+    noEditorsToRestore = false
+    if (EditorEmptyTextPainter.isEnabled() && showEmptyText()) {
+      FileEditorCollector.logEditorEmptyState(manager.project, EmptyStateCause.NO_EDITORS_TO_RESTORE)
+    }
   }
 
   /**
@@ -432,6 +466,7 @@ open class EditorsSplitters internal constructor(
     startupPresentationHolds = 0
     startupPresentationAbandoned = false
     startupPresentationHoldTaken = false
+    noEditorsToRestore = false
     applyStartupPresentationHolds()
   }
 
@@ -1258,6 +1293,7 @@ open class EditorsSplitters internal constructor(
     openInRightSplit(file, options, newWindowOptions = options)
 
   private fun openInRightSplit(file: VirtualFile, options: FileEditorOpenOptions, newWindowOptions: FileEditorOpenOptions?): EditorWindow? {
+    if (!FileEditorManagerImpl.isRightSplitAvailable(manager, file)) return null
     val window = currentWindow ?: return null
     findRightSplitWindow(window)?.let { rightSplitWindow ->
       manager.openFile(file = file, window = rightSplitWindow, options = options)
@@ -1628,7 +1664,6 @@ private fun computeFileEntry(
     }
     else -> {
       val prepareFile: suspend () -> VirtualFile = {
-        windowAdded.await()
         if (notFullyPreparedFile !is VirtualFileWithoutContent && !notFullyPreparedFile.isCharsetSet) {
           withContext(Dispatchers.IO) {
             withProgressReport {
@@ -1649,16 +1684,22 @@ private fun computeFileEntry(
         fileProviderDeferred.complete(notFullyPreparedFile)
         notFullyPreparedFile
       }
-      val doBackgroundPreload = if (fileEntry.currentInTab || !isLazyComposite) { // for eager init
+      val startEagerly = fileEntry.currentInTab || !isLazyComposite
+      val doBackgroundPreload = if (startEagerly) {
         null
       } else {
-        compositeCoroutineScope.async(CoroutineName("editor file content preload"), start = CoroutineStart.LAZY) { prepareFile() }
+        compositeCoroutineScope.async(CoroutineName("editor file content preload"), start = CoroutineStart.LAZY) {
+          windowAdded.await()
+          prepareFile()
+        }
       }
 
       val model = fileEditorManager.createEditorCompositeModelOnStartup(
         compositeCoroutineScope = compositeCoroutineScope,
         fileProvider = { doBackgroundPreload?.await() ?: prepareFile() },
         fileEntry = fileEntry,
+        startEagerly = startEagerly,
+        publicationReady = windowAdded,
       )
       (doBackgroundPreload ?: fileProviderDeferred) to StartupFileEditorOpenOptionsHint(compositeCoroutineScope, model)
     }
@@ -1719,11 +1760,12 @@ fun setupFileTab(
     notFullyPreparedFile.presentableName
   }
 
+  var cachedIcon: Icon? = null
   val initialTabIcon = if (tabIconTask == null) {
     null
   }
   else {
-    val cachedIcon = tabEntry.icon
+    cachedIcon = tabEntry.icon
       ?.takeIf { fileEntry.ideFingerprint == ideFingerprint() }
       ?.let { decodeCachedImageIconFromByteArray(it) }
     if (cachedIcon == null) {
@@ -1775,6 +1817,7 @@ fun setupFileTab(
     fileEntry = fileEntry,
     file = notFullyPreparedFile,
     hint = hint,
+    cachedTabIcon = cachedIcon,
     customizer = { tab ->
       tab.setText(initialTabTitle)
       tab.setIcon(initialTabIcon)
@@ -1825,6 +1868,7 @@ data class FileToOpen(
   @JvmField val hint: FileEditorOpenOptionsHint?,
   @JvmField val fileEntry: FileEntry,
   @JvmField val customizer: (TabInfo) -> Unit,
+  @JvmField val cachedTabIcon: Icon? = null,
 )
 
 private fun resolveFileOrLogError(fileEntry: FileEntry, virtualFileManager: VirtualFileManager, project: Project): VirtualFile? {

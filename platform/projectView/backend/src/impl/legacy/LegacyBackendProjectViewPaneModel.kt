@@ -17,10 +17,13 @@ import com.intellij.ide.projectView.impl.ProjectViewImpl
 import com.intellij.ide.projectView.impl.ProjectViewPane
 import com.intellij.ide.projectView.impl.ProjectViewState
 import com.intellij.ide.projectView.impl.nodes.PsiDirectoryNode
+import com.intellij.ide.projectView.impl.nodes.getVirtualFileForNodeOrItsPSI
 import com.intellij.ide.scopeView.ScopeViewPane
 import com.intellij.ide.util.treeView.AbstractTreeNode
 import com.intellij.ide.util.treeView.NodeDescriptor
+import com.intellij.ide.util.treeView.PathElementIdProvider
 import com.intellij.ide.util.treeView.PresentableNodeDescriptor
+import com.intellij.ide.util.treeView.TreeState
 import com.intellij.idea.AppMode
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.CustomizedDataContext
@@ -38,13 +41,16 @@ import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.diagnostic.trace
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.projectView.actions.legacyProjectViewOption
 import com.intellij.platform.projectView.impl.DataContextCutCopyPasteDeleteHandler
 import com.intellij.platform.projectView.impl.navigateSafely
+import com.intellij.platform.projectView.impl.rightSplitNavigationRequest
 import com.intellij.platform.projectView.pane.PROJECT_VIEW_SELECTED_NODE_IDS_KEY
 import com.intellij.platform.projectView.pane.ProjectViewDnDOptions
 import com.intellij.platform.projectView.pane.ProjectViewNodeModel
 import com.intellij.platform.projectView.pane.ProjectViewNodePath
+import com.intellij.platform.projectView.pane.ProjectViewNodeUserObject
 import com.intellij.platform.projectView.pane.ProjectViewPaneCutCopyPasteDeleteHandler
 import com.intellij.platform.projectView.pane.ProjectViewPaneDescriptor
 import com.intellij.platform.projectView.pane.ProjectViewPaneDescriptorBuilder
@@ -225,11 +231,11 @@ private class LegacyBackendProjectViewPaneModel(
   }
 
   override suspend fun navigate(
-      nodeId: Long,
+      nodeIds: List<Long>,
       options: ProjectViewPaneNavigateOptions,
   ): Boolean {
     return withContext(Dispatchers.UI) {
-      legacyPaneManager.navigate(nodeId, options.requestFocus)
+      legacyPaneManager.navigate(nodeIds, options)
     }
   }
 
@@ -556,8 +562,9 @@ private class AbstractProjectViewPaneStateManager(
     val isLeaf = withContext(Dispatchers.UI) {
       treeModel.isLeaf(node)
     }
+    val modelNode = requireNotNull(TreeUtil.getUserObject(node)) { "The node has a null user object: $node" }
     return readAction {
-      buildProjectViewNodeModel(id, node) { nodeBuilder ->
+      buildProjectViewNodeModel(id, LegacyProjectViewNodeUserObject(modelNode)) { nodeBuilder ->
         nodeBuilder.buildPresentation { presentationBuilder ->
           buildNodePresentation(node, presentationBuilder, isLeaf)
         }
@@ -636,11 +643,14 @@ private class AbstractProjectViewPaneStateManager(
 
   private fun isExpandOnDoubleClick(node: Any): Boolean = (TreeUtil.getUserObject(node) as? NodeDescriptor<*>)?.expandOnDoubleClick() != false
 
-  suspend fun navigate(id: Long, requestFocus: Boolean): Boolean {
-    val node = nodeById[id] ?: return false
-    val navigatable = TreeUtil.getUserObject(node.modelNode) as? Navigatable? ?: return false
-    val navigationRequest = readAction { navigatable.navigationRequest() } ?: return false
-    return navigateSafely(project, navigationRequest, requestFocus)
+  suspend fun navigate(ids: List<Long>, options: ProjectViewPaneNavigateOptions): Boolean {
+    val navigatables = ids.mapNotNull { id -> nodeById[id]?.let { TreeUtil.getUserObject(it.modelNode) as? Navigatable? } }
+    val navigationRequests = readAction {
+      navigatables.mapNotNull {
+        if (options.openInRightSplit) rightSplitNavigationRequest(project, it) else it.navigationRequest()
+      }
+    }
+    return navigateSafely(project, navigationRequests, options)
   }
 
   private fun loadInitialState() {
@@ -971,6 +981,20 @@ private data class LegacyProjectViewNode(
   val modelNode: Any,
   var childrenState: ChildrenState = ChildrenState.NOT_LOADED,
 )
+
+private data class LegacyProjectViewNodeUserObject(
+  val modelNode: Any,
+) : ProjectViewNodeUserObject, PathElementIdProvider {
+  override val name: String = (modelNode as? PresentableNodeDescriptor<*>)?.name ?: ""
+
+  override fun getVirtualFile(): VirtualFile? {
+    return (modelNode as? AbstractTreeNode<*>)?.getVirtualFileForNodeOrItsPSI()
+  }
+
+  override fun getPathElementType(): String = TreeState.calcType(modelNode)
+
+  override fun getPathElementId(): String = TreeState.calcId(modelNode)
+}
 
 private enum class ChildrenState {
   NOT_LOADED,

@@ -26,6 +26,7 @@ import com.intellij.openapi.wm.impl.welcomeScreen.recentProjects.ProjectsGroupIt
 import com.intellij.openapi.wm.impl.welcomeScreen.recentProjects.ProviderRecentProjectItem
 import com.intellij.openapi.wm.impl.welcomeScreen.recentProjects.RecentProjectItem
 import com.intellij.openapi.wm.impl.welcomeScreen.recentProjects.RecentProjectTreeItem
+import com.intellij.platform.ide.productMode.IdeProductMode
 import com.intellij.ui.UIBundle
 import com.intellij.util.containers.forEachLoggingErrors
 import org.jetbrains.annotations.ApiStatus.Internal
@@ -417,7 +418,7 @@ internal class RemoteRecentProjectActionGroup(val projectId: String, val project
   override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
 
   override fun update(e: AnActionEvent) {
-    e.presentation.isPerformGroup = project.additionalActions.isEmpty() || e.place == ActionPlaces.DOCK_MENU
+    e.presentation.isPerformGroup = true
     e.presentation.isPopupGroup = true
   }
 
@@ -432,7 +433,7 @@ internal class RemoteRecentProjectActionGroup(val projectId: String, val project
     }
 
     val result = mutableListOf<AnAction>()
-    if (project.canOpenProject()) {
+    if (!project.status.isOpened && project.canOpenProject()) {
       result.add(DumbAwareAction.create(UIBundle.message("project.widget.opening.project.group.child.action.text")) { event ->
         project.openProject(event)
       })
@@ -510,8 +511,10 @@ private val EP_NAME: ExtensionPointName<RecentProjectsBranchesProvider> = Extens
 
 private const val RECENT_PROJECT_VCS_ACTIONS_ENABLED = "ide.welcome.screen.recent.project.vcs.actions"
 
+// The split mode frontend opens a frame for each project that the backend loads, also for a project without a frame of its own.
 private fun vcsActionsEnabled(projectPath: String): Boolean =
-  Registry.`is`(RECENT_PROJECT_VCS_ACTIONS_ENABLED) && EP_NAME.findFirstSafe { it.hasRepository(projectPath) } != null
+  !IdeProductMode.isBackend &&
+  Registry.`is`(RECENT_PROJECT_VCS_ACTIONS_ENABLED) && EP_NAME.findFirstSafe { it.hasRepository(projectPath) != false } != null
 
 private fun getCurrentBranch(projectPath: String, nameIsDistinct: Boolean): String? {
   for (provider in EP_NAME.extensionList) {

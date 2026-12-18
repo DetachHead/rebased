@@ -5,6 +5,7 @@ import com.jetbrains.python.allure.Subsystems
 import com.jetbrains.python.allure.Layers
 import com.jetbrains.python.allure.Components
 import com.intellij.idea.TestFor
+import com.jetbrains.python.PyCustomType
 import com.jetbrains.python.codeInsight.controlflow.PyTypeAssertionEvaluator
 import com.jetbrains.python.codeInsight.typing.PyTypedDictTypeProvider
 import com.jetbrains.python.fixtures.PyCodeInsightTestCase
@@ -25,7 +26,715 @@ import org.junit.jupiter.api.Test
 class PyNarrowingTypeTest : PyCodeInsightTestCase() {
 
   @Nested
+  @TestInspections(enableInspections = [PyUnreachableCodeInspection::class])
+  inner class LiteralComparisonNarrowing {
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class, PyUnreachableCodeInspection::class])
+    fun `decimal equality with integer zero keeps the branch reachable`() = test("""
+      from decimal import Decimal
+
+      def decimal_equals_int(value: Decimal) -> bool:
+          expr = value
+      #   └ TYPE Decimal
+          if value == 0:
+              expr = value
+      #       └ TYPE Decimal
+              return True
+          return False
+
+      def int_equals_decimal(value: Decimal) -> bool:
+          if 0 == value:
+              return True
+          return False
+
+      def decimal_equals_decimal(value: Decimal) -> bool:
+          if value == Decimal(0):
+              return True
+          return False
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `decimal inequality keeps the equal branch reachable`() = test("""
+      from decimal import Decimal
+
+      def f(value: Decimal):
+          if value != 0:
+              expr = value
+      #       └ TYPE Decimal
+          else:
+              expr = value
+      #       └ TYPE Decimal
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `literal equality preserves custom equality in a union`() = test("""
+      from typing import final
+
+      @final
+      class EqualToZero:
+          def __eq__(self, other: object) -> bool:
+              return other == 0
+
+      def f(value: EqualToZero | int):
+          if value == 0:
+              expr = value
+      #       └ TYPE EqualToZero | Literal[0]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93035"], classes = [PyTypeAssertionEvaluator::class])
+    fun `callable equality with a literal keeps the branch reachable`() = test("""
+      from typing import Callable
+
+      def f(fn: Callable[[int], None]):
+          if fn == "asdf":
+              expr = fn
+      #       └ TYPE (int) -> None
+              fn(1)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `literal identity still excludes disjoint types`() = test("""
+      from decimal import Decimal
+      from typing import Literal
+
+      def f(value: Decimal, zero: Literal[0]):
+          if value is zero:
+              return True
+      #       ^^^^^^^^^^^ WARNING This code is unreachable
+          return False
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `final default equality excludes an unrelated literal`() = test("""
+      from typing import final
+
+      @final
+      class Token:
+          pass
+
+      def f(value: Token):
+          if value == 0:
+              return True
+      #       ^^^^^^^^^^^ WARNING This code is unreachable
+          return False
+
+      def g[T: Token](value: T):
+          if value == 0:
+              return True
+      #       ^^^^^^^^^^^ WARNING This code is unreachable
+          return False
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `equality preserves a decimal bound type parameter`() = test("""
+      from decimal import Decimal
+
+      def f[T: Decimal](value: T):
+          if value == 0:
+              expr = value
+      #       └ TYPE T
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `equality preserves a constrained type parameter`() = test("""
+      from decimal import Decimal
+
+      def f[T: (Decimal, int)](value: T):
+          if value == 0:
+              expr = value
+      #       └ TYPE T
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `final classes retain inherited and assigned equality`() = test("""
+      from typing import final
+
+      class Base:
+          def __eq__(self, other: object) -> bool:
+              return True
+
+      @final
+      class Inherited(Base):
+          pass
+
+      @final
+      class Assigned:
+          __eq__ = lambda self, other: True
+
+      def f(value: Inherited):
+          if value == 0:
+              expr = value
+      #       └ TYPE Inherited
+
+      def g(value: Assigned):
+          if value == 0:
+              expr = value
+      #       └ TYPE Assigned
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `literal equality can be implemented by the other operand`() = test("""
+      from enum import Enum
+      from typing import final
+
+      @final
+      class Token:
+          pass
+
+      class E(Enum):
+          A = 1
+          def __eq__(self, other: object) -> bool:
+              return True
+
+      def f(value: Token):
+          if value == E.A:
+              expr = value
+      #       └ TYPE Token
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `open classes can inherit custom equality in a subclass`() = test("""
+      class Token:
+          pass
+
+      def f(value: Token):
+          if value == 0:
+              expr = value
+      #       └ TYPE Token
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `custom inequality counts as custom comparison`() = test("""
+      from typing import final
+
+      @final
+      class Token:
+          def __ne__(self, other: object) -> bool:
+              return False
+
+      def f(value: Token):
+          if value != 0:
+              return False
+          else:
+              expr = value
+      #       └ TYPE Token
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `builtin classes of different equality groups are still excluded`() = test("""
+      def f(value: int | str):
+          if value == "a":
+              expr = value
+      #       └ TYPE Literal["a"]
+              value.upper()
+
+      def g(value: str):
+          if value == 0:
+              return True
+      #       ^^^^^^^^^^^ WARNING This code is unreachable
+          return False
+
+      def h(value: float):
+          if value == 0:
+              expr = value
+      #       └ TYPE float | Literal[0]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `equality preserves a type parameter with a matching bound`() = test("""
+      def f[T: int](value: T):
+          if value == 0:
+              expr = value
+      #       └ TYPE T
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `membership of a decimal in literals keeps the branch reachable`() = test("""
+      from decimal import Decimal
+
+      def f(value: Decimal):
+          if value in (0, 1):
+              expr = value
+      #       └ TYPE Decimal
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `membership with an element that is not a literal does not narrow`() = test("""
+      from typing import Literal
+
+      def f(value: Literal["a", "b"], other: str):
+          if value in ("c", other):
+              expr = value
+      #       └ TYPE Literal["a", "b"]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `literal patterns of a decimal keep the cases reachable`() = test("""
+      from decimal import Decimal
+
+      def f(value: Decimal):
+          match value:
+              case 0:
+                  expr = value
+      #           └ TYPE Decimal
+              case 1 | 2:
+                  expr = value
+      #           └ TYPE Decimal
+              case (3 as three):
+                  expr = value
+      #           └ TYPE Decimal
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `or pattern of a literal and None keeps the case reachable`() = test("""
+      from decimal import Decimal
+
+      def f(value: Decimal | None):
+          match value:
+              case 0 | None:
+                  expr = value
+      #           └ TYPE Decimal | None
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `None among the values does not keep a builtin of another equality group`() = test("""
+      def f(value: int | None):
+          if value in (None, "a"):
+              expr = value
+      #       └ TYPE None
+          match value:
+              case "a" | None:
+                  expr = value
+      #           └ TYPE None
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `an enum with members compares with the default equality`() = test("""
+      from enum import Enum
+
+      class Color(Enum):
+          RED = 1
+          GREEN = 2
+
+      def f(value: Color | str):
+          if value == "red":
+              expr = value
+      #       └ TYPE Literal["red"]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94131"], classes = [PyTypeAssertionEvaluator::class, PyUnreachableCodeInspection::class])
+    fun `an enum with members is never equal to a literal of another class`() = test("""
+      from enum import Enum
+
+      class Color(Enum):
+          RED = 1
+          GREEN = 2
+
+      def equality(color: Color):
+          if color == "red":
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+
+      def isinstance_check(color: Color):
+          if isinstance(color, str):
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94131"], classes = [PyTypeAssertionEvaluator::class, PyUnreachableCodeInspection::class])
+    fun `an enum with a builtin mixin can be equal to a literal of the mixin`() = test("""
+      from enum import Enum, IntEnum
+      from typing import Literal
+
+      class Color(str, Enum):
+          RED = "red"
+
+      class Number(IntEnum):
+          ONE = 1
+
+      def str_mixin(color: Color):
+          if color == "red":
+              expr = color
+      #       └ TYPE Color
+
+      def int_mixin(number: Number):
+          if number == 1:
+              expr = number
+      #       └ TYPE Number
+
+      def member_literals(one: Literal[Number.ONE], red: Literal[Color.RED], i: Literal[1]):
+          if one == 1:
+              expr = one
+      #       └ TYPE Literal[Number.ONE]
+          if red == "red":
+              expr = red
+      #       └ TYPE Literal[Color.RED]
+          if i == Number.ONE:
+              expr = i
+      #       └ TYPE Literal[1]
+          match one:
+              case 1:
+                  expr = one
+      #           └ TYPE Literal[Number.ONE]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94131"], classes = [PyTypeAssertionEvaluator::class, PyUnreachableCodeInspection::class])
+    fun `an enum with a builtin mixin is never equal to a literal of another builtin`() = test("""
+      from enum import IntEnum
+      from typing import Literal
+
+      class Number(IntEnum):
+          ONE = 1
+
+      def f(s: Literal["a"], t: Literal["a", "b"], one: Literal[Number.ONE], number: Number):
+          if s == Number.ONE:
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if one == "a":
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if number == "a":
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if t in ("a", Number.ONE):
+              expr = t
+      #       └ TYPE Literal["a"]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94131"], classes = [PyTypeAssertionEvaluator::class, PyUnreachableCodeInspection::class])
+    fun `an enum without members can have a subclass`() = test("""
+      from enum import Enum
+
+      class Base(Enum):
+          def describe(self) -> str: ...
+
+      def f(value: Base):
+          if isinstance(value, str):
+              print(1)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `enum value pattern does not keep a builtin`() = test("""
+      from enum import Enum
+
+      class Color(Enum):
+          RED = 1
+          GREEN = 2
+
+      def f(value: Color | str):
+          match value:
+              case Color.RED:
+                  expr = value
+      #           └ TYPE Literal[Color.RED]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `None pattern still compares by identity`() = test("""
+      from decimal import Decimal
+
+      def f(value: Decimal | None):
+          match value:
+              case None:
+                  expr = value
+      #           └ TYPE None
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `or pattern with a class pattern narrows by the class`() = test("""
+      def f(value: int | str):
+          match value:
+              case 0 | int():
+                  expr = value
+      #           └ TYPE int
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93614"], classes = [PyTypeAssertionEvaluator::class])
+    fun `value pattern of an Any value keeps the subject type`() = test("""
+      from decimal import Decimal
+      from typing import Any
+
+      class Holder:
+          CONST: Any
+
+      def f(value: Decimal | str):
+          match value:
+              case Holder.CONST:
+                  expr = value
+      #           └ TYPE Decimal | str
+      """.trimIndent())
+  }
+
+  @Nested
+  @TestInspections(enableInspections = [PyUnreachableCodeInspection::class])
+  inner class ComparisonReachability {
+    @Test
+    @TestFor(issues = ["PY-94129"], classes = [PyTypeAssertionEvaluator::class, PyUnreachableCodeInspection::class])
+    fun `values of disjoint final classes are never equal or identical`() = test("""
+      from typing import final
+
+      @final
+      class A: ...
+
+      @final
+      class B: ...
+
+      def f(a: A, b: B, a2: A):
+          if A() == B():
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if a == b:
+              print(2)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if a is b:
+              print(3)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if a != b:
+              print(4)
+          else:
+              print(5)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if a2 == a == b:
+              print(6)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if a == a2:
+              print(7)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94129"], classes = [PyTypeAssertionEvaluator::class, PyUnreachableCodeInspection::class])
+    fun `a class with its own comparison or a subclass keeps the branch reachable`() = test("""
+      from typing import final
+
+      @final
+      class A: ...
+
+      @final
+      class WithEq:
+          def __eq__(self, other: object) -> bool: ...
+
+      @final
+      class WithNe:
+          def __ne__(self, other: object) -> bool: ...
+
+      class Open: ...
+
+      def f(a: A, with_eq: WithEq, with_ne: WithNe, open: Open, nothing: None):
+          if a == with_eq:
+              print(1)
+          if with_eq == a:
+              print(2)
+          if a == with_ne:
+              print(3)
+          if a == open:
+              print(4)
+          if open == nothing:
+              print(5)
+          if a == nothing:
+              print(6)
+      #       ^^^^^^^^ WARNING This code is unreachable
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94129"], classes = [PyTypeAssertionEvaluator::class, PyUnreachableCodeInspection::class])
+    fun `a false negated chain keeps the branch reachable`() = test("""
+      from typing import final
+
+      @final
+      class A: ...
+
+      @final
+      class B: ...
+
+      def f(x: A, y: A, b: B):
+          if x != y != b:
+              print(1)
+          else:
+              print(2)
+          if x is not y is not b:
+              print(3)
+          else:
+              print(4)
+          if x == b == False:
+              print(5)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          else:
+              print(6)
+          if x is b is False:
+              print(7)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          else:
+              print(8)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94129"], classes = [PyTypeAssertionEvaluator::class, PyUnreachableCodeInspection::class])
+    fun `builtin values compare by their equality groups`() = test("""
+      def f(i: int, s: str, b: bytes, x: float):
+          if i == s:
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if s == b:
+              print(2)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if i == x:
+              print(3)
+          if i is x:
+              print(4)
+          if i is s:
+              print(5)
+      #       ^^^^^^^^ WARNING This code is unreachable
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94128"], classes = [PyTypeAssertionEvaluator::class, PyUnreachableCodeInspection::class])
+    fun `two different literals of one builtin class are never equal or identical`() = test("""
+      from typing import Literal
+
+      def equality(x: Literal["a"], y: Literal["b"]):
+          if x == y:
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if x == "a":
+              print(2)
+
+      def identity(x: Literal["a"], y: Literal["b"]):
+          if x is y:
+              print(3)
+      #       ^^^^^^^^ WARNING This code is unreachable
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94128"], classes = [PyTypeAssertionEvaluator::class, PyUnreachableCodeInspection::class])
+    fun `a subclass of a builtin with its own comparison is ignored`() = test("""
+      from enum import Enum
+
+      class Color(Enum):
+          RED = "red"
+
+      def f(color: Color, name: str):
+          if color == name:
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if name == color:
+              print(2)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          else:
+              print(3)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94129"], classes = [PyTypeAssertionEvaluator::class, PyUnreachableCodeInspection::class])
+    fun `one final class is enough for identity`() = test("""
+      from typing import final
+
+      @final
+      class A: ...
+
+      class Open: ...
+
+      class Base: ...
+
+      class Derived(Base): ...
+
+      def f(a: A, open: Open, base: Base, derived: Derived):
+          if a is open:
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if base is derived:
+              print(2)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94326"], classes = [PyUnreachableCodeInspection::class])
+    fun `a chained comparison is always false only when every result is falsy`() = test("""
+      from typing import Literal
+
+      class AlwaysTrue:
+          def __lt__(self, other: object) -> Literal[True]: ...
+
+      class AlwaysFalse:
+          def __lt__(self, other: object) -> Literal[False]: ...
+
+      def f(t: AlwaysTrue, f: AlwaysFalse, o: object):
+          if o is t < o:
+              print(1)
+          else:
+              print(2)
+          if o is f < o:
+              print(3)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          else:
+              print(4)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94129"], classes = [PyTypeAssertionEvaluator::class, PyUnreachableCodeInspection::class])
+    fun `members of different enums are never equal unless a builtin mixin compares them`() = test("""
+      from enum import Enum, IntEnum
+
+      class Color(Enum):
+          RED = 1
+
+      class Shape(Enum):
+          SQUARE = 1
+
+      class Number(IntEnum):
+          ONE = 1
+
+      class Size(IntEnum):
+          SMALL = 1
+
+      def f(color: Color, shape: Shape, number: Number, size: Size, i: int):
+          if color == shape:
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if number == size:
+              print(2)
+          if number == i:
+              print(3)
+      """.trimIndent())
+  }
+
+  @Nested
   inner class IsinstanceNarrowing {
+    @Test
+    @TestFor(classes = [PyCustomType::class])
+    fun `call of a value narrowed to Callable`() = test("""
+      from typing import Callable
+
+      def f(x: object):
+          if isinstance(x, Callable):
+              expr = x()
+      #       └ TYPE Unknown
+      """.trimIndent())
+
     @Test
     fun `isinstance narrows in if`() = test("""
       def f(c):
@@ -303,7 +1012,7 @@ class PyNarrowingTypeTest : PyCodeInsightTestCase() {
           x.foo
 
       expr = f
-      #└ TYPE (x: {foo}) -> None
+      #└ TYPE def f(x: {foo}) -> None
       """.trimIndent())
 
     @Test
@@ -707,7 +1416,7 @@ class PyNarrowingTypeTest : PyCodeInsightTestCase() {
       def main() -> None:
           assert isinstance(g_b, B)
           expr = g_b
-      #   └ TYPE () -> None & B
+      #   └ TYPE (def g_b() -> None) & B
       """.trimIndent())
 
     @Test
@@ -1227,7 +1936,7 @@ class PyNarrowingTypeTest : PyCodeInsightTestCase() {
               p = "foo"
           x = p.lower()
       expr = f
-      #└ TYPE (p: Unknown) -> None
+      #└ TYPE def f(p: Unknown) -> None
       """.trimIndent())
 
     @Test
@@ -1239,7 +1948,7 @@ class PyNarrowingTypeTest : PyCodeInsightTestCase() {
                   p.upper()
           p.attr
       expr = patmat
-      #└ TYPE (p: {attr}) -> None
+      #└ TYPE def patmat(p: {attr}) -> None
       """.trimIndent())
 
     @Test
@@ -1249,7 +1958,7 @@ class PyNarrowingTypeTest : PyCodeInsightTestCase() {
           x = p.upper() if isinstance(p, str) else "bar"
           p.attr
       expr = conditional
-      #└ TYPE (p: {attr}) -> None
+      #└ TYPE def conditional(p: {attr}) -> None
       """.trimIndent())
 
     @Test
@@ -1491,7 +2200,7 @@ class PyNarrowingTypeTest : PyCodeInsightTestCase() {
 
       def func1(val: List[object]):
           expr = is_str_list(val)
-      #       └ TYPE (val: list[object]) -> None FIXME TypeGuard[list[str]]
+      #       └ TYPE def func1(val: list[object]) -> None FIXME TypeGuard[list[str]]
       """.trimIndent())
 
     @Test
@@ -1505,7 +2214,7 @@ class PyNarrowingTypeTest : PyCodeInsightTestCase() {
 
       def func1(val: List[object]):
           expr = is_str_list(val)
-      #       └ TYPE (val: list[object]) -> None FIXME TypeIs[list[str]]
+      #       └ TYPE def func1(val: list[object]) -> None FIXME TypeIs[list[str]]
       """.trimIndent())
 
     @Test
@@ -1798,7 +2507,21 @@ class PyNarrowingTypeTest : PyCodeInsightTestCase() {
     fun `TypeGuard return type treated as bool`() = test("""
       from typing import TypeGuard
       def foo(param: str | int) -> TypeGuard[str]:
-          return param # WARNING Expected type 'TypeGuard[str]', got 'str | int' instead
+          return param # WARNING Expected type 'bool', got 'str | int' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-89124"])
+    fun `narrowing function returns bool`() = test("""
+      from typing import TypeGuard, TypeIs
+
+      def is_int(x: object) -> TypeIs[int]:
+          return isinstance(x, int)
+
+      def is_str(x: object) -> TypeGuard[str]:
+          if x:
+              return True
+          return False
       """.trimIndent())
 
     @Test
@@ -1903,6 +2626,132 @@ class PyNarrowingTypeTest : PyCodeInsightTestCase() {
       if a:
           print(1)
       #   ^^^^^^^^ WARNING This code is unreachable
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94288"])
+    fun `false global value that the function rebinds keeps code after the if reachable`() = test("""
+      _created = False
+
+      def reset():
+          global _created
+          if not _created:
+              _created = True
+              return
+          print(1)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94288"])
+    fun `false module value that another function rebinds keeps both branches reachable`() = test("""
+      _created = False
+
+      def create():
+          global _created
+          _created = True
+
+      create()
+      if _created:
+          print(1)
+      else:
+          print(2)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94288"])
+    fun `false local value that a nested function rebinds keeps both branches reachable`() = test("""
+      def outer():
+          started = False
+
+          def start():
+              nonlocal started
+              started = True
+
+          start()
+          if started:
+              print(1)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94288"])
+    fun `false final module value read in a function still makes if unreachable`() = test("""
+      from typing import Final
+
+      DEBUG: Final = False
+
+      def f():
+          if DEBUG:
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94288"])
+    fun `false local value without a rebinding still makes if unreachable`() = test("""
+      def f():
+          created = False
+          if created:
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93958"])
+    fun `false literal TYPE_CHECKING keeps the if body and the code after it reachable`() = test("""
+      from typing import Literal
+
+      TYPE_CHECKING: Literal[False] = False
+      if TYPE_CHECKING:
+          print(1)
+      print(2)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93958"])
+    fun `false literal TYPE_CHECKING of a module keeps the code after the if reachable`() = test("""
+      import mod
+
+      if mod.TYPE_CHECKING:
+          pass
+      if __name__ == "__main__":
+          print(1)
+      """.trimIndent(), "mod.py" to """
+      TYPE_CHECKING = False
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93958"])
+    fun `false literal TYPE_CHECKING in parentheses keeps the code after the if reachable`() = test("""
+      from typing import Literal
+
+      TYPE_CHECKING: Literal[False] = False
+      if (TYPE_CHECKING):
+          print(1)
+      print(2)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93958"])
+    fun `false literal TYPE_CHECKING keeps a compound condition body reachable`() = test("""
+      from typing import Literal
+
+      TYPE_CHECKING: Literal[False] = False
+
+      def f(flag: bool):
+          if TYPE_CHECKING and flag:
+              print(1)
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93958"], classes = [PyTypeCheckerInspection::class])
+    @TestInspections(enableInspections = [PyTypeCheckerInspection::class])
+    fun `false literal TYPE_CHECKING keeps the type check after a negated if`() = test("""
+      from typing import Literal
+
+      TYPE_CHECKING: Literal[False] = False
+      if not TYPE_CHECKING:
+          pass
+      x: int = "s" # WARNING Expected type 'int', got 'Literal["s"]' instead
       """.trimIndent())
   }
 

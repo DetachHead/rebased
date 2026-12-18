@@ -7,7 +7,7 @@ use super::*;
 use bt_core::bep::parse_bep;
 use bt_core::exit;
 use bt_core::fake::{AttemptSpec, FakeRuntime, attempt, bep_lines, case, suite, suite_xml, test_result_event, wrapper_xml};
-use bt_core::result::{FlakyRun, collect_results};
+use bt_core::result::{Failure, FlakyRun, ShardTimeout, collect_results};
 use bt_core::runtime::Runtime;
 
 #[test]
@@ -199,6 +199,10 @@ fn digest_result(apply: impl FnOnce(&mut RunResult)) -> RunResult {
         flaky: Vec::new(),
         build_errors: Vec::new(),
         degraded: false,
+        timings: Vec::new(),
+        lower_bounds: Vec::new(),
+        mixed_shard_plans: Vec::new(),
+        timeouts: Vec::new(),
     };
     apply(&mut result);
     result
@@ -208,6 +212,7 @@ fn digest_failure(apply: impl FnOnce(&mut TestCase)) -> TestCase {
     let mut failure = TestCase {
         class_name: "com.intellij.air.threads.AgentThreadCliTest".to_owned(),
         name: "resolvesWorktreeCwd".to_owned(),
+        suite_name: String::new(),
         outcome: Outcome::Failed,
         failure: Some(CaseFailure {
             kind: FailureKind::Failure,
@@ -221,6 +226,14 @@ fn digest_failure(apply: impl FnOnce(&mut TestCase)) -> TestCase {
     failure
 }
 
+/// The case as a failure of the target of the digest.
+fn failed(case: TestCase) -> Failure {
+    Failure {
+        label: DIGEST_LABEL.to_owned(),
+        case,
+    }
+}
+
 fn render(result: &RunResult) -> String {
     render_digest(result, &RenderOptions::default())
 }
@@ -231,6 +244,22 @@ fn a_green_single_target_run_is_one_line() {
         result.targets = vec![digest_target(|_| {})];
     }));
     assert_eq!(text, format!("PASS  47 tests  12.3s  {DIGEST_LABEL}"));
+}
+
+#[test]
+fn a_class_time_budget_violation_has_a_separate_summary_line() {
+    let text = render_digest(
+        &digest_result(|_| {}),
+        &RenderOptions {
+            class_time_budget_violations: vec!["com.air.SlowTest in //air:tests: 35.4s > 30s".to_owned()],
+            ..RenderOptions::default()
+        },
+    );
+
+    assert!(
+        text.lines()
+            .any(|line| line == "class-time budget  com.air.SlowTest in //air:tests: 35.4s > 30s")
+    );
 }
 
 /// 63 labels is the noise the digest exists to remove; the cost line carries what the run actually spent.
@@ -263,6 +292,51 @@ fn the_cost_line_ignores_cache_hits_when_naming_the_slowest_target() {
     assert_eq!(cost.as_deref(), Some("cost   1 ran · 1 cached · slowest ran 9.0s"));
 }
 
+/// A shard timeout is named as one, with the test where the shard stopped, and the log of that target is the one shown.
+#[test]
+fn a_shard_timeout_is_named_as_the_cause_and_not_as_a_failure() {
+    let label = "//plugins/air/backend/session/acp:air-backend-session-acp-tests_test";
+    let timeout = |shard: u32, interrupted: &[&str]| ShardTimeout {
+        label: label.to_owned(),
+        shard,
+        shards: 2,
+        duration_ms: 300_000,
+        interrupted: interrupted.iter().map(|id| (*id).to_owned()).collect(),
+    };
+    let text = render(&digest_result(|result| {
+        result.status = RunStatus::Fail;
+        result.exit_code = exit::TEST_FAILED;
+        result.targets = vec![
+            digest_target(|target| {
+                target.label = "//p:green".to_owned();
+                target.log_path = Some("out/bazel-testlogs/p/green/test.log".to_owned());
+            }),
+            digest_target(|target| {
+                target.label = label.to_owned();
+                target.log_path = Some("out/bazel-testlogs/acp/shard_1_of_2/test.log".to_owned());
+            }),
+        ];
+        result.timeouts = vec![
+            timeout(
+                1,
+                &["com.intellij.air.acp.AcpSessionManagerBackgroundWorkRowTest#a close stops the row"],
+            ),
+            timeout(2, &["com.a.ATest#one", "com.a.BTest#two"]),
+        ];
+    }));
+    assert_eq!(
+        text.lines().take(4).collect::<Vec<_>>(),
+        [
+            "FAIL  0 of 94 tests, 2 shard timeouts  2 targets  12.3s",
+            "",
+            "shard timeout  air-backend-session-acp-tests_test shard 1 of 2 after 5m00s, stopped in \
+             AcpSessionManagerBackgroundWorkRowTest#a close stops the row",
+            "shard timeout  air-backend-session-acp-tests_test shard 2 of 2 after 5m00s, stopped in ATest#one (+1 more)",
+        ]
+    );
+    assert!(text.contains("log    out/bazel-testlogs/acp/shard_1_of_2/test.log\n"), "{text}");
+}
+
 #[test]
 fn a_red_multi_target_run_reports_its_cost_too() {
     let text = render(&digest_result(|result| {
@@ -279,7 +353,7 @@ fn a_red_multi_target_run_reports_its_cost_too() {
                 target.cached = true;
             }),
         ];
-        result.failures = vec![digest_failure(|_| {})];
+        result.failures = vec![failed(digest_failure(|_| {}))];
     }));
     assert!(text.contains("cost   1 ran · 1 cached · slowest a 4.0s"), "{text}");
 }
@@ -365,7 +439,7 @@ fn a_single_failure_renders_id_type_message_and_trimmed_frames() {
                 target.failed = 1;
                 target.log_path = Some("out/bazel-testlogs/plugins/air/x/test.log".to_owned());
             })];
-            result.failures = vec![digest_failure(|_| {})];
+            result.failures = vec![failed(digest_failure(|_| {}))];
         }),
         &RenderOptions {
             rerun_hint: Some(hint.to_owned()),
@@ -389,7 +463,7 @@ fn a_single_failure_renders_id_type_message_and_trimmed_frames() {
 #[test]
 fn failures_past_the_cap_collapse_to_one_liners() {
     let failures = (0..5)
-        .map(|index| digest_failure(|failure| failure.name = format!("case{index}")))
+        .map(|index| failed(digest_failure(|failure| failure.name = format!("case{index}"))))
         .collect();
     let text = render_digest(
         &digest_result(|result| {
@@ -482,38 +556,146 @@ fn a_method_filtered_no_tests_run_blames_the_method_filter() {
     assert!(!skipped.contains("#method filter"), "{skipped}");
 }
 
-// --- the rerun selector ------------------------------------------------------------------------------------------
-
-/// [`test_case_id`] prints what test.xml carries and [`rerun_selector`] answers what `bt` can run. The two differ
-/// exactly where the renderer writes a display name instead of a method name.
+/// A wildcard filter ran no test, and the digest named no fix. The hint names the form of the filter that works.
 #[test]
-fn rerun_selector_keeps_a_method_only_when_the_method_is_selectable() {
+fn a_no_tests_run_gives_the_hint_of_its_filter() {
+    let hinted = RenderOptions {
+        no_tests_hint: Some("--filter takes no wildcard. To run every class of the package, pass --filter a.b".to_owned()),
+        ..RenderOptions::default()
+    };
+    let named = no_tests(|_| {}, &hinted);
+    assert!(
+        named.contains("\nhint      --filter takes no wildcard. To run every class of the package, pass --filter a.b"),
+        "{named}"
+    );
+    // A skipped test was matched, so the filter did its job.
+    let skipped = no_tests(|target| target.skipped = 1, &hinted);
+    assert!(!skipped.contains("hint "), "{skipped}");
+    // A passing run gives no hint.
+    let passed = render_digest(&digest_result(|_| {}), &hinted);
+    assert!(!passed.contains("hint "), "{passed}");
+}
+
+// --- the rerun filter --------------------------------------------------------------------------------------------
+
+/// [`test_case_id`] prints what test.xml carries and [`rerun_filter`] answers what the runner can select. The two
+/// differ exactly where the renderer writes a display name instead of a method name.
+#[test]
+fn rerun_filter_keeps_a_method_only_when_the_method_is_selectable() {
+    const CLASS: &str = "com.intellij.air.x.FooTest";
     for (class_name, name, want) in [
         // An ordinary method, and a Kotlin backticked one, both round-trip whole.
-        ("com.intellij.air.x.FooTest", "resolvesCwd", "FooTest#resolvesCwd"),
+        (CLASS, "resolvesCwd", "com.intellij.air.x.FooTest#resolvesCwd"),
         (
-            "com.intellij.air.x.FooTest",
+            CLASS,
             "the client's token is not logged",
-            "FooTest#the client's token is not logged",
+            "com.intellij.air.x.FooTest#the client's token is not logged",
         ),
         // A dynamic test's display name, and a test-template child's parent-prefixed one.
-        ("com.intellij.air.x.FooTest", "[1] value=x", "FooTest"),
-        ("com.intellij.air.x.FooTest", "renders.[1] value=x", "FooTest"),
+        (CLASS, "[1] value=x", CLASS),
+        (CLASS, "renders.[1] value=x", CLASS),
         // Each JVM-forbidden character on its own.
-        ("com.intellij.air.x.FooTest", "a.b", "FooTest"),
-        ("com.intellij.air.x.FooTest", "a;b", "FooTest"),
-        ("com.intellij.air.x.FooTest", "a/b", "FooTest"),
-        ("com.intellij.air.x.FooTest", "<init>", "FooTest"),
-        // A `@Nested` class reaches test.xml as `Outer$Nested`, and the outer class runs the nested one.
-        ("com.intellij.air.x.FooTest$Inner", "resolvesCwd", "FooTest#resolvesCwd"),
-        // A suite that named no class leaves the name as the only thing there is to print.
-        ("", "orphan", "orphan"),
+        (CLASS, "a.b", CLASS),
+        (CLASS, "a;b", CLASS),
+        (CLASS, "a/b", CLASS),
+        (CLASS, "<init>", CLASS),
+        // A `@Nested` class reaches test.xml as `Outer$Nested`. The outer class alone runs the nested one, and
+        // `Outer#method` would look for the method in the outer class.
+        ("com.intellij.air.x.FooTest$Inner", "resolvesCwd", CLASS),
+        ("com.intellij.air.x.FooTest$Inner", "resolvesCwd()[MONOLITH]", CLASS),
+        // The name of a test as TeamCity shows it: the method ends at the first `[`.
+        (CLASS, "resolvesCwd()", "com.intellij.air.x.FooTest#resolvesCwd()"),
+        (CLASS, "resolvesCwd(Path)", "com.intellij.air.x.FooTest#resolvesCwd(Path)"),
+        (CLASS, "renders()[MONOLITH]", "com.intellij.air.x.FooTest#renders()"),
+        (CLASS, "renders[custom name]", "com.intellij.air.x.FooTest#renders"),
+        (CLASS, "parameterized[FIRST]", "com.intellij.air.x.FooTest#parameterized"),
+        // An array parameter type keeps its brackets.
+        (CLASS, "main(String[])", CLASS),
+        (CLASS, "main(String[])[MONOLITH]", CLASS),
+        // A libtest test: the wrapper writes the module path as the class, and `crate` at the root of the crate.
+        ("agent_home::tests", "reads_the_home", "agent_home::tests::reads_the_home"),
+        ("crate", "reads_the_home", "crate::reads_the_home"),
+        ("tests", "reads_the_home", "tests::reads_the_home"),
     ] {
         let failure = digest_failure(|failure| {
             failure.class_name = class_name.to_owned();
             failure.name = name.to_owned();
+            // The libtest wrapper names the suite by the label of the target, and a JVM runner by the class.
+            failure.suite_name = if class_name.contains('.') { class_name } else { DIGEST_LABEL }.to_owned();
         });
-        assert_eq!(rerun_selector(&failure), want, "{class_name} / {name:?}");
+        assert_eq!(rerun_filter(&failure).as_deref(), Some(want), "{class_name} / {name:?}");
+    }
+}
+
+/// A suite that names no class leaves no filter: the rerun runs the target.
+#[test]
+fn a_case_without_a_class_has_no_rerun_filter() {
+    let failure = digest_failure(|failure| {
+        failure.class_name = String::new();
+        failure.name = "orphan".to_owned();
+    });
+    assert_eq!(rerun_filter(&failure), None);
+    assert_eq!(test_case_id(&failure), "orphan");
+}
+
+/// Two failed containers of one target keep apart in the digest: each id takes the class from the suite.
+#[test]
+fn a_class_configuration_id_names_the_class_of_its_suite() {
+    let failure = digest_failure(|failure| {
+        failure.class_name = String::new();
+        failure.name = "Class Configuration".to_owned();
+        failure.suite_name = "com.intellij.air.x.FooTest".to_owned();
+    });
+    assert_eq!(test_case_id(&failure), "FooTest#Class Configuration");
+}
+
+/// A JVM class that a Rust test names with `junit_class` keeps the JVM form, which the libtest wrapper reads.
+#[test]
+fn a_jvm_class_of_a_libtest_suite_stays_a_jvm_class() {
+    let failure = digest_failure(|failure| {
+        failure.class_name = "com.example.ModelTest".to_owned();
+        failure.name = "authoredModelIsValid".to_owned();
+        failure.suite_name = DIGEST_LABEL.to_owned();
+    });
+    assert_eq!(
+        rerun_filter(&failure).as_deref(),
+        Some("com.example.ModelTest#authoredModelIsValid")
+    );
+}
+
+/// The digest names a libtest failure by the path that libtest and `--filter` take.
+#[test]
+fn a_libtest_id_is_the_path_of_the_test() {
+    let failure = digest_failure(|failure| {
+        failure.class_name = "agent_home::tests".to_owned();
+        failure.name = "reads_the_home".to_owned();
+    });
+    assert_eq!(test_case_id(&failure), "agent_home::tests::reads_the_home");
+}
+
+/// A failed container has no class name in test.xml. Its suite name starts with the class.
+#[test]
+fn rerun_filter_takes_the_class_of_a_class_configuration_from_its_suite() {
+    for (suite_name, want) in [
+        ("com.intellij.air.x.FooTest", Some("com.intellij.air.x.FooTest")),
+        ("com.intellij.air.x.FooTest$Inner.Inner", Some("com.intellij.air.x.FooTest")),
+        (
+            "com.intellij.air.x.FooTest$Inner[MONOLITH].SPLIT",
+            Some("com.intellij.air.x.FooTest"),
+        ),
+        ("com.intellij.air.x.FooTest.factory()", Some("com.intellij.air.x.FooTest")),
+        (
+            "com.intellij.air.x.AllTests: com.intellij.air.x.FooTest",
+            Some("com.intellij.air.x.FooTest"),
+        ),
+        ("", None),
+    ] {
+        let failure = digest_failure(|failure| {
+            failure.class_name = String::new();
+            failure.name = "Class Configuration".to_owned();
+            failure.suite_name = suite_name.to_owned();
+        });
+        assert_eq!(rerun_filter(&failure).as_deref(), want, "{suite_name:?}");
     }
 }
 
@@ -535,11 +717,11 @@ fn no_digest_ever_leaks_captured_output() {
     let text = render(&digest_result(|result| {
         result.status = RunStatus::Fail;
         result.targets = vec![digest_target(|target| target.failed = 1)];
-        result.failures = vec![digest_failure(|failure| {
+        result.failures = vec![failed(digest_failure(|failure| {
             if let Some(detail) = failure.failure.as_mut() {
                 detail.message = Some(format!("boom {poison}"));
             }
-        })];
+        }))];
     }));
     assert!(text.len() < 1200, "the digest is {} bytes", text.len());
 }
@@ -655,4 +837,226 @@ fn a_discovery_failure_names_the_method_filter() {
             "wrapper code {wrapper_code}:\n{digest}"
         );
     }
+}
+
+#[test]
+fn a_run_with_mixed_shard_plans_names_the_target_and_the_rerun() {
+    let text = render(&digest_result(|result| {
+        result.status = RunStatus::Infra;
+        result.targets = vec![digest_target(|_| {})];
+        result.mixed_shard_plans = vec!["//p:t".to_owned()];
+    }));
+    assert!(
+        text.contains("the shards of //p:t read different shard plans") && text.contains("--no-cache"),
+        "{text}"
+    );
+}
+
+/// `//pkg:all --filter a.b.FooTest` is a label, so bt takes the filter. The target without the class exits 42 and
+/// makes the run NO TESTS, but the filter matched in the other target. The hint must not blame the filter.
+#[test]
+fn a_no_tests_run_where_a_target_ran_tests_gives_no_filter_hint() {
+    let hinted = RenderOptions {
+        no_tests_hint: Some("H".to_owned()),
+        ..RenderOptions::default()
+    };
+    let result = digest_result(|result| {
+        result.status = RunStatus::NoTests;
+        result.exit_code = exit::NO_TESTS;
+        result.targets = vec![
+            digest_target(|_| {}),
+            digest_target(|target| {
+                target.label = "//a:other_test".to_owned();
+                target.tests = 0;
+                target.wrapper_exit_code = Some(42);
+            }),
+        ];
+    });
+    let digest = render_digest(&result, &hinted);
+    assert!(!digest.contains("hint      H"), "{digest}");
+}
+
+/// The `time` line names each part of a narrow run that bt knows. A part without a time, such as the build of a binary
+/// that no wrapper started, is left out. A slow part gets a `note` with its cause and its fix.
+#[test]
+fn the_time_line_names_the_parts_of_the_run_and_a_note_for_each_slow_one() {
+    let quick = RunTime {
+        self_build_ms: Some(2_100),
+        check_record_ms: 1_500,
+        bazel_ms: 4_000,
+        analysis_ms: 1_100,
+    };
+    assert_eq!(
+        render_time(&quick),
+        ["time   bt build 2.1s · check record 1.5s · bazel 4.0s (analysis 1.1s)"]
+    );
+    let bare = RunTime {
+        bazel_ms: 4_000,
+        ..RunTime::default()
+    };
+    assert_eq!(render_time(&bare), ["time   bazel 4.0s"]);
+
+    let slow = render_time(&RunTime {
+        self_build_ms: Some(34_800),
+        check_record_ms: 48_300,
+        bazel_ms: 30_000,
+        analysis_ms: 20_000,
+    });
+    assert_eq!(slow[0], "time   bt build 34.8s · check record 48.3s · bazel 30.0s (analysis 20.0s)");
+    assert!(slow[1].starts_with("note   bt built itself for 34.8s: "), "{slow:?}");
+    assert!(
+        slow[2].starts_with("note   the check record read the status of the checkout for 48.3s. ")
+            && slow[2].contains("With `core.untrackedCache=true`, one `git status` in the checkout writes that cache"),
+        "{slow:?}"
+    );
+    assert!(slow[3].starts_with("note   bazel spent 20.0s of 30.0s in analysis: "), "{slow:?}");
+    assert_eq!(slow.len(), 4);
+}
+
+/// The digest of a run ends with its `time` line when the run measured one.
+#[test]
+fn the_digest_ends_with_the_time_line() {
+    let text = render_digest(
+        &digest_result(|_| {}),
+        &RenderOptions {
+            time: Some(RunTime {
+                bazel_ms: 3_300,
+                ..RunTime::default()
+            }),
+            ..RenderOptions::default()
+        },
+    );
+    assert_eq!(text.lines().last(), Some("time   bazel 3.3s"), "{text}");
+}
+
+/// A lane whose build failed for some targets still ran the tests of the others. The digest counts them, names each
+/// target that did not build, the build error, and the file that keeps the output of bazel.
+#[test]
+fn a_build_failure_of_a_lane_names_the_targets_that_did_not_build_and_the_bazel_log() {
+    let error = "plugins/air/tests/integration/bridge/BUILD.bazel:74:12: compile //plugins/air/tests/integration/bridge:bridge_test_lib \
+                 (kt: 463, java: 0) failed: (Exit -1): [Internal Error] java.lang.RuntimeException: Method too large";
+    let result = digest_result(|result| {
+        result.status = RunStatus::BuildFailed;
+        result.exit_code = exit::BUILD_FAILED;
+        result.build_errors = vec![error.to_owned()];
+        result.targets = vec![
+            digest_target(|target| {
+                target.label = "//p:ran".to_owned();
+                target.tests = 313;
+            }),
+            TargetResult {
+                label: "//plugins/air/tests/integration/bridge:bridge_test".to_owned(),
+                ..TargetResult::default()
+            },
+            TargetResult {
+                label: "//plugins/air/tests/integration/contract:contract_test".to_owned(),
+                ..TargetResult::default()
+            },
+        ];
+    });
+    let text = render_digest(
+        &result,
+        &RenderOptions {
+            bazel_log: Some("out/bt-runs/0000000001000/bazel-output.log".to_owned()),
+            ..RenderOptions::default()
+        },
+    );
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "BUILD FAILED  313 tests ran, 2 targets did not build", "{text}");
+    assert_eq!(lines[2], error, "{text}");
+    assert_eq!(
+        lines[3], "did not build  //plugins/air/tests/integration/bridge:bridge_test",
+        "{text}"
+    );
+    assert_eq!(
+        lines[4], "did not build  //plugins/air/tests/integration/contract:contract_test",
+        "{text}"
+    );
+    assert!(
+        text.contains("bazel  out/bt-runs/0000000001000/bazel-output.log  (the output of bazel, where the build failed)"),
+        "{text}"
+    );
+    assert!(!text.contains("cause"), "a known build error needs no cause line: {text}");
+
+    let unknown = render_digest(
+        &digest_result(|result| {
+            result.status = RunStatus::BuildFailed;
+            result.exit_code = exit::BUILD_FAILED;
+        }),
+        &RenderOptions {
+            bazel_log: Some("out/bt-runs/0000000001000/bazel-output.log".to_owned()),
+            ..RenderOptions::default()
+        },
+    );
+    assert!(
+        unknown.contains("cause  bt recognised no build error; the output of bazel is in out/bt-runs/0000000001000/bazel-output.log"),
+        "{unknown}"
+    );
+}
+
+/// A runner that threw before its first test: the digest names the exception of its log and the frame that threw it.
+#[test]
+fn a_runner_crash_shows_the_exception_of_its_log() {
+    let suites = bt_junit::parse(concat!(
+        r#"<testsuites><testsuite name="community+/plugins/markdown/test/tests_test" tests="1" errors="1">"#,
+        r#"<testcase name="community+/plugins/markdown/test/tests_test" classname=""><error message="exited with error code 2"></error></testcase>"#,
+        "<system-out><![CDATA[Test filter: a.FooTest.testBar\n",
+        "java.lang.IllegalArgumentException: Class name should start with uppercase letter: testBar\n",
+        "\tat com.intellij.tests.JUnit5BazelRunner.getClassNameFilter(JUnit5BazelRunner.java:649)\n",
+        "\tat com.intellij.tests.JUnit5BazelRunner.main(JUnit5BazelRunner.java:265)]]></system-out>",
+        "</testsuite></testsuites>",
+    ));
+    assert_eq!(
+        render_failure(1, &suites[0].cases[0]),
+        [
+            "1) community+/plugins/markdown/test/tests_test",
+            "   exited with error code 2; the runner threw java.lang.IllegalArgumentException: Class name should start with \
+             uppercase letter: testBar",
+            "   at com.intellij.tests.JUnit5BazelRunner.getClassNameFilter(JUnit5BazelRunner.java:649)",
+            "   ... 1 frames omitted",
+        ]
+    );
+}
+
+/// The note names the three targets with the most fixed seconds above 30 s, and skips a target without test seconds.
+#[test]
+fn the_fixed_cost_note_names_the_targets_with_the_most_time_outside_the_test_classes() {
+    let timed = |label: &str, duration_ms: u64, fixed_ms: u64, test_ms: u64| TargetResult {
+        fixed_ms: Some(fixed_ms),
+        test_ms: Some(test_ms),
+        ..target(label, 1, false, duration_ms)
+    };
+    let targets = [
+        timed("//p:a_test", 138_000, 89_000, 49_000),
+        timed("//p:b_test", 101_000, 76_400, 25_000),
+        timed("//p:c_test", 60_000, 31_000, 29_000),
+        timed("//p:d_test", 90_000, 40_000, 50_000),
+        timed("//p:short_test", 40_000, 30_000, 10_000),
+        timed("//p:rust_test", 200_000, 200_000, 0),
+    ];
+    assert_eq!(
+        render_fixed_cost(&targets).as_deref(),
+        Some("note   fixed cost: a_test 89 s of 138 s, b_test 76 s of 101 s, d_test 40 s of 90 s; this time is outside the test classes")
+    );
+    assert_eq!(render_fixed_cost(&targets[4..]), None);
+
+    let digest = render_digest(
+        &digest_result(|result| result.targets = targets.to_vec()),
+        &RenderOptions::default(),
+    );
+    assert!(digest.contains("note   fixed cost: a_test 89 s"), "{digest}");
+}
+
+/// The payload names the fixed and the test milliseconds of a target, and leaves them out when they are unknown.
+#[test]
+fn the_payload_of_a_target_has_its_fixed_and_test_milliseconds() {
+    let timed = TargetResult {
+        fixed_ms: Some(8_000),
+        test_ms: Some(40_000),
+        ..target("//p:t", 2, false, 30_000)
+    };
+    let wire = serde_json::to_value(&timed).expect("encodes");
+    assert_eq!((wire["fixedMs"].as_u64(), wire["testMs"].as_u64()), (Some(8_000), Some(40_000)));
+    let wire = serde_json::to_value(target("//p:t", 2, true, 30_000)).expect("encodes");
+    assert!(wire.get("fixedMs").is_none() && wire.get("testMs").is_none(), "{wire}");
 }

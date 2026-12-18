@@ -17,6 +17,7 @@ import com.jetbrains.python.PyPsiBundle;
 import com.jetbrains.python.ast.PyAstSingleStarParameter;
 import com.jetbrains.python.ast.PyAstSlashParameter;
 import com.jetbrains.python.ast.PyAstTypeParameter;
+import com.jetbrains.python.codeInsight.typing.PyProtocolsKt;
 import com.jetbrains.python.codeInsight.typing.PyTypingTypeProvider;
 import com.jetbrains.python.highlighting.PyHighlighter;
 import com.jetbrains.python.psi.LanguageLevel;
@@ -33,6 +34,7 @@ import com.jetbrains.python.psi.types.PyCallableType;
 import com.jetbrains.python.psi.types.PyClassLikeType;
 import com.jetbrains.python.psi.types.PyClassType;
 import com.jetbrains.python.psi.types.PyConcatenateType;
+import com.jetbrains.python.psi.types.PyFunctionType;
 import com.jetbrains.python.psi.types.PyInferredVarianceJudgment;
 import com.jetbrains.python.psi.types.PyIntersectionType;
 import com.jetbrains.python.psi.types.PyLiteralType;
@@ -60,12 +62,12 @@ import com.jetbrains.python.psi.types.PyUnsafeUnionType;
 import com.jetbrains.python.psi.types.PyVariance;
 import com.jetbrains.python.psi.types.TypeEvalContext;
 import kotlin.jvm.functions.Function4;
-import one.util.streamex.StreamEx;
 import org.jetbrains.annotations.Nls;
 import org.jetbrains.annotations.NonNls;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
@@ -95,6 +97,10 @@ public abstract class PyTypeRenderer extends PyTypeVisitorExt<@NotNull HtmlChunk
 
   protected final boolean isRenderingBareLiteral() {
     return myRenderingFeatures.contains(PyTypeRendererFeature.BARE_LITERAL);
+  }
+
+  protected final boolean isRenderingCallbackProtocolAsCallable() {
+    return myRenderingFeatures.contains(PyTypeRendererFeature.CALLBACK_PROTOCOL_AS_CALLABLE);
   }
 
 
@@ -174,6 +180,25 @@ public abstract class PyTypeRenderer extends PyTypeVisitorExt<@NotNull HtmlChunk
     }
   }
 
+  /**
+   * Renders types as HTML with the same highlighting as {@link TooltipDocumentation}, but without links.
+   */
+  static final class HighlightedDocumentation extends HtmlRenderer {
+    HighlightedDocumentation(@NotNull TypeEvalContext typeEvalContext, @NotNull PsiElement anchor) {
+      super(typeEvalContext, anchor, EnumSet.noneOf(PyTypeRendererFeature.class));
+    }
+
+    @Override
+    protected @NotNull HtmlChunk className(@Nls String name) {
+      return PyDocumentationLink.toPossibleClassText(name, getAnchor(), myTypeEvalContext);
+    }
+
+    @Override
+    protected @NotNull HtmlChunk classLink(@NotNull PyClassLikeType type, @Nls String name) {
+      return PyDocumentationLink.toPossibleClassText(type, name, getAnchor(), myTypeEvalContext);
+    }
+  }
+
   static final class Documentation extends PyTypeRenderer {
     Documentation(@NotNull TypeEvalContext typeEvalContext, @NotNull EnumSet<PyTypeRendererFeature> features) {
       super(typeEvalContext, features);
@@ -202,23 +227,18 @@ public abstract class PyTypeRenderer extends PyTypeVisitorExt<@NotNull HtmlChunk
     }
 
     @Override
+    public @NotNull HtmlChunk visitPyFunctionType(@NotNull PyFunctionType functionType) {
+      return visitPyCallableType(functionType);
+    }
+
+    @Override
     public HtmlChunk visitPyCallableType(@NotNull PyCallableType callableType) {
-      HtmlBuilder result = new HtmlBuilder();
-      result.append(HtmlChunk.raw(isRenderingFqn() ? "typing.Callable" : "Callable")); //NON-NLS
-      result.append(styled("[", PyHighlighter.PY_BRACKETS));
       List<PyCallableParameter> parameters = getParameters(callableType);
-      if (parameters != null) {
-        result.append(styled("[", PyHighlighter.PY_BRACKETS));
-        result.append(renderList(ContainerUtil.map(parameters, this::visitPyCallableParameter)));
-        result.append(styled("]", PyHighlighter.PY_BRACKETS));
-      }
-      else {
-        result.append(styled("...", PyHighlighter.PY_DOT));
-      }
-      result.append(HtmlChunk.raw(", "));
-      result.append(render(callableType.getReturnType(myTypeEvalContext)));
-      result.append(styled("]", PyHighlighter.PY_BRACKETS));
-      return result.toFragment();
+      HtmlChunk parameterList = parameters != null
+                                ? inSquareBrackets(ContainerUtil.map(parameters, this::visitPyCallableParameter))
+                                : styled("...", PyHighlighter.PY_DOT);
+      return PyTypeLayout.concat(HtmlChunk.raw(isRenderingFqn() ? "typing.Callable" : "Callable"), //NON-NLS
+                                 inSquareBrackets(List.of(parameterList, render(callableType.getReturnType(myTypeEvalContext)))));
     }
 
     // Returns `callableType`'s parameter list (excluding terminating '/') if it can be expressed using typing.Callable, `null` otherwise.
@@ -256,6 +276,11 @@ public abstract class PyTypeRenderer extends PyTypeVisitorExt<@NotNull HtmlChunk
     @Override
     protected @NotNull HtmlChunk visitPyCallableParameter(@NotNull PyCallableParameter param) {
       return render(param.getType(myTypeEvalContext));
+    }
+
+    @Override
+    protected boolean needsParenthesesInUnion(@Nullable PyType member) {
+      return false;
     }
 
     @Override
@@ -338,6 +363,24 @@ public abstract class PyTypeRenderer extends PyTypeVisitorExt<@NotNull HtmlChunk
     return HtmlChunk.raw(expression.getText());
   }
 
+  private @NotNull HtmlChunk commaSeparator() {
+    return PyTypeLayout.separator(styled(", ", PyHighlighter.PY_COMMA), styled(",", PyHighlighter.PY_COMMA), HtmlChunk.empty());
+  }
+
+  private @NotNull HtmlChunk bracketed(@NotNull HtmlChunk open, @NotNull List<HtmlChunk> items, @NotNull HtmlChunk close) {
+    return PyTypeLayout.bracketed(open, items, commaSeparator(), styled(",", PyHighlighter.PY_COMMA), close);
+  }
+
+  protected final @NotNull HtmlChunk inSquareBrackets(@NotNull List<HtmlChunk> items) {
+    return bracketed(styled("[", PyHighlighter.PY_BRACKETS), items, styled("]", PyHighlighter.PY_BRACKETS));
+  }
+
+  private @NotNull HtmlChunk joinWithOperator(@NotNull List<HtmlChunk> operands, @NotNull @NlsSafe String operator) {
+    return PyTypeLayout.fill(operands, PyTypeLayout.separator(styled(" " + operator + " ", PyHighlighter.PY_OPERATION_SIGN),
+                                                              HtmlChunk.empty(),
+                                                              styled(operator + " ", PyHighlighter.PY_OPERATION_SIGN)));
+  }
+
   protected final boolean isBitwiseOrUnionAvailable() {
     return PyTypingTypeProvider.isBitwiseOrUnionAvailable(myTypeEvalContext);
   }
@@ -349,6 +392,9 @@ public abstract class PyTypeRenderer extends PyTypeVisitorExt<@NotNull HtmlChunk
 
   @Override
   public HtmlChunk visitPyClassType(@NotNull PyClassType classType) {
+    if (isRenderingCallbackProtocolAsCallable() && PyProtocolsKt.isCallbackProtocolInstance(classType, myTypeEvalContext)) {
+      return visitPyCallableType(classType);
+    }
     if (!classType.isParameterized()) {
       return visitPyClassLikeType(classType);
     }
@@ -358,25 +404,27 @@ public abstract class PyTypeRenderer extends PyTypeVisitorExt<@NotNull HtmlChunk
 
   @Override
   public HtmlChunk visitPyTypedDictType(@NotNull PyTypedDictType typedDictType) {
-    List<PyType> typeArguments = typedDictType.getTypeArguments();
-    if (typeArguments.isEmpty()) {
-      return visitPyClassLikeType(typedDictType);
-    }
-
-    HtmlChunk parameterizedRender = new HtmlBuilder()
-      .append(classLink(typedDictType, getTypeName(typedDictType)))
-      .append(styled("[", PyHighlighter.PY_BRACKETS))
-      .append(renderList(ContainerUtil.map(typeArguments, this::render)))
-      .append(styled("]", PyHighlighter.PY_BRACKETS))
-      .toFragment();
-    return typedDictType.isDefinition() ? wrapInTypingType(parameterizedRender) : parameterizedRender;
+    return renderNamedType(typedDictType);
   }
 
   @Override
   public HtmlChunk visitPyNamedTupleType(@NotNull PyNamedTupleType namedTupleType) {
-    // A named tuple is rendered by its class name, not by its field types (which are exposed as type arguments
-    // since it is a subtype of tuple[...]). Before PY-79063 it reached the non-parameterized visitPyClassType branch.
-    return visitPyClassLikeType(namedTupleType);
+    // A named tuple is rendered by its name and the type arguments of its class, not by its field types.
+    return renderNamedType(namedTupleType);
+  }
+
+  /**
+   * Renders a type that has a name of its own, rather than the name of its class, together with its type arguments.
+   */
+  private @NotNull HtmlChunk renderNamedType(@NotNull PyClassType type) {
+    List<PyType> typeArguments = type.getTypeArguments();
+    if (typeArguments.isEmpty()) {
+      return visitPyClassLikeType(type);
+    }
+
+    HtmlChunk parameterizedRender = PyTypeLayout.concat(classLink(type, getTypeName(type)),
+                                                        inSquareBrackets(ContainerUtil.map(typeArguments, this::render)));
+    return type.isDefinition() ? wrapInTypingType(parameterizedRender) : parameterizedRender;
   }
 
   @Override
@@ -387,7 +435,7 @@ public abstract class PyTypeRenderer extends PyTypeVisitorExt<@NotNull HtmlChunk
   }
 
   private @NotNull HtmlChunk renderGenericType(@NotNull PyClassType genericType) {
-    HtmlBuilder result = new HtmlBuilder();
+    List<HtmlChunk> result = new ArrayList<>();
     boolean renderTypeArgumentList = genericType.isParameterized();
     String className = genericType.getName();
     if (renderTypeArgumentList &&
@@ -397,27 +445,23 @@ public abstract class PyTypeRenderer extends PyTypeVisitorExt<@NotNull HtmlChunk
       if (isRenderingFqn()) {
         className = PyTypingTypeProvider.TYPING + "." + className;
       }
-      result.append(className(className));
+      result.add(className(className));
     }
     else {
-      result.append(classLink(genericType, isRenderingFqn() ? genericType.getClassQName() : className));
+      result.add(classLink(genericType, isRenderingFqn() ? genericType.getClassQName() : className));
     }
     if (renderTypeArgumentList) {
-      result.append(styled("[", PyHighlighter.PY_BRACKETS));
-      result.append(renderList(ContainerUtil.map(genericType.getTypeArguments(), this::render)));
-      result.append(styled("]", PyHighlighter.PY_BRACKETS));
+      result.add(inSquareBrackets(ContainerUtil.map(genericType.getTypeArguments(), this::render)));
     }
-    return result.toFragment();
+    return PyTypeLayout.concat(result);
   }
 
   protected @NotNull HtmlChunk wrapInTypingType(@NotNull HtmlChunk instanceTypeRender) {
-    return new HtmlBuilder()
-      .append(isGenericBuiltinsAvailable() ? styled(isRenderingFqn() ? PyNames.FQN.TYPE : PyNames.TYPE, PyHighlighter.PY_BUILTIN_NAME) : //NON-NLS
-              escaped(isRenderingFqn() ? "typing.Type" : "Type")) //NON-NLS
-      .append(styled("[", PyHighlighter.PY_BRACKETS))
-      .append(instanceTypeRender)
-      .append(styled("]", PyHighlighter.PY_BRACKETS))
-      .toFragment();
+    return PyTypeLayout.concat(
+      isGenericBuiltinsAvailable() ? styled(isRenderingFqn() ? PyNames.FQN.TYPE : PyNames.TYPE, PyHighlighter.PY_BUILTIN_NAME) : //NON-NLS
+      escaped(isRenderingFqn() ? "typing.Type" : "Type"), //NON-NLS
+      inSquareBrackets(List.of(instanceTypeRender))
+    );
   }
 
   @Override
@@ -428,32 +472,35 @@ public abstract class PyTypeRenderer extends PyTypeVisitorExt<@NotNull HtmlChunk
 
   @Override
   public HtmlChunk visitPyNarrowedType(@NotNull PyNarrowedType narrowedType) {
-    HtmlBuilder result = new HtmlBuilder();
-    if (narrowedType.getTypeIs()) {
-      result.append(styled(isRenderingFqn() ? "typing.TypeIs" : "TypeIs", PyHighlighter.PY_CLASS_DEFINITION));
+    if (narrowedType.getNegated()) {
+      return visitPyClassLikeType(narrowedType);
     }
-    else {
-      result.append(styled(isRenderingFqn() ? "typing.TypeGuard" : "TypeGuard", PyHighlighter.PY_CLASS_DEFINITION));
-    }
-    result.append(styled("[", PyHighlighter.PY_BRACKETS));
-    result.append(render(narrowedType.getNarrowedType()));
-    result.append(styled("]", PyHighlighter.PY_BRACKETS));
-    return result.toFragment();
+    HtmlChunk name = narrowedType.getTypeIs()
+                     ? styled(isRenderingFqn() ? "typing.TypeIs" : "TypeIs", PyHighlighter.PY_CLASS_DEFINITION)
+                     : styled(isRenderingFqn() ? "typing.TypeGuard" : "TypeGuard", PyHighlighter.PY_CLASS_DEFINITION);
+    return PyTypeLayout.concat(name, inSquareBrackets(List.of(render(narrowedType.getNarrowedType()))));
   }
 
   @Override
   public HtmlChunk visitPyTypeFormType(@NotNull PyTypeFormType typeFormType) {
-    HtmlBuilder result = new HtmlBuilder();
-    result.append(styled(isRenderingFqn() ? "typing.TypeForm" : "TypeForm", PyHighlighter.PY_CLASS_DEFINITION));
-    result.append(styled("[", PyHighlighter.PY_BRACKETS));
-    result.append(render(typeFormType.getRepresentedType()));
-    result.append(styled("]", PyHighlighter.PY_BRACKETS));
-    return result.toFragment();
+    return PyTypeLayout.concat(styled(isRenderingFqn() ? "typing.TypeForm" : "TypeForm", PyHighlighter.PY_CLASS_DEFINITION),
+                               inSquareBrackets(List.of(render(typeFormType.getRepresentedType()))));
   }
 
   @Override
   public @NotNull HtmlChunk visitPyNeverType(@NotNull PyNeverType neverType) {
-    return className(neverType.getName());
+    String qualifiedName = getNeverQualifiedName(neverType);
+    return qualifiedNameLink(isRenderingFqn() ? qualifiedName : neverType.getName(), qualifiedName);
+  }
+
+  private @NotNull String getNeverQualifiedName(@NotNull PyNeverType neverType) {
+    if (neverType == PyNeverType.NO_RETURN) {
+      return PyTypingTypeProvider.NO_RETURN;
+    }
+    // `typing` declares `Never` since Python 3.11, and `typing_extensions` declares it for the older versions
+    PsiFile origin = myTypeEvalContext.getOrigin();
+    boolean inTyping = origin == null || PyLanguageFacadeKt.getEffectiveLanguageLevel(origin).isAtLeast(LanguageLevel.PYTHON311);
+    return inTyping ? PyTypingTypeProvider.NEVER : PyTypingTypeProvider.NEVER_EXT;
   }
 
   @Override
@@ -483,7 +530,8 @@ public abstract class PyTypeRenderer extends PyTypeVisitorExt<@NotNull HtmlChunk
     }
     if (unionType.getMembers().stream().anyMatch(it -> isUnknown(it))) {
       // Always put Unknown at the end of the union
-      return renderUnion(List.of(render(PyUnionType.unionOrUnknown(ContainerUtil.filter(unionType.getMembers(), it -> !isUnknown(it)))), visitUnknownType()));
+      var knownType = PyUnionType.unionOrUnknown(ContainerUtil.filter(unionType.getMembers(), it -> !isUnknown(it)));
+      return renderUnion(List.of(renderUnionMember(knownType), visitUnknownType()));
     }
     return renderUnion(ContainerUtil.map(unionType.getMembers(), this::renderUnionMember));
   }
@@ -492,94 +540,82 @@ public abstract class PyTypeRenderer extends PyTypeVisitorExt<@NotNull HtmlChunk
     HtmlChunk rendered = render(member);
     // Add parentheses around intersections in unions when using | & syntax for clarity: (A & B) | C instead of A & B | C
     // Not needed for Union[...] syntax
-    if (member instanceof PyIntersectionType && isBitwiseOrUnionAvailable()) {
-      return new HtmlBuilder()
-        .append(styled("(", PyHighlighter.PY_PARENTHS))
-        .append(rendered)
-        .append(styled(")", PyHighlighter.PY_PARENTHS))
-        .toFragment();
+    if (isBitwiseOrUnionAvailable() && needsParenthesesInUnion(member)) {
+      return wrapInParentheses(rendered);
     }
     return rendered;
   }
 
+  protected boolean needsParenthesesInUnion(@Nullable PyType member) {
+    return member instanceof PyIntersectionType || isRenderedAsCallableSignature(member);
+  }
+
+  private static boolean isRenderedAsCallableSignature(@Nullable PyType type) {
+    return type instanceof PyCallableType && !(type instanceof PyClassLikeType);
+  }
+
+  private @NotNull HtmlChunk wrapInParentheses(@NotNull HtmlChunk chunk) {
+    return PyTypeLayout.concat(styled("(", PyHighlighter.PY_PARENTHS), chunk, styled(")", PyHighlighter.PY_PARENTHS));
+  }
+
   @Override
   public @NotNull HtmlChunk visitPyUnsafeUnionType(@NotNull PyUnsafeUnionType unsafeUnionType) {
-    HtmlBuilder result = new HtmlBuilder();
-    result.append(escaped("UnsafeUnion")); //NON-NLS
-    result.append(styled("[", PyHighlighter.PY_BRACKETS));
-    result.append(renderList(ContainerUtil.map(unsafeUnionType.getMembers(), this::render)));
-    result.append(styled("]", PyHighlighter.PY_BRACKETS));
-    return result.toFragment();
+    return PyTypeLayout.concat(escaped("UnsafeUnion"), //NON-NLS
+                               inSquareBrackets(ContainerUtil.map(unsafeUnionType.getMembers(), this::render)));
   }
 
   private @NotNull HtmlChunk renderUnionOfLiterals(@NotNull List<PyLiteralType> literals) {
-    return new HtmlBuilder()
-      .append(qualifiedNameLink(isRenderingFqn() ? PyTypingTypeProvider.LITERAL : "Literal", PyTypingTypeProvider.LITERAL)) //NON-NLS
-      .append(styled("[", PyHighlighter.PY_BRACKETS))
-      .append(StreamEx
-                .of(literals)
-                .map(PyLiteralType::getExpressionText)
-                .map(HtmlChunk::raw)
-                .collect(HtmlChunk.toFragment(styled(", ", PyHighlighter.PY_COMMA))))
-      .append(styled("]", PyHighlighter.PY_BRACKETS))
-      .toFragment();
+    return PyTypeLayout.concat(
+      qualifiedNameLink(isRenderingFqn() ? PyTypingTypeProvider.LITERAL : "Literal", PyTypingTypeProvider.LITERAL), //NON-NLS
+      PyTypeLayout.bracketed(styled("[", PyHighlighter.PY_BRACKETS),
+                             ContainerUtil.map(ContainerUtil.map(literals, PyLiteralType::getExpressionText), HtmlChunk::raw),
+                             commaSeparator(),
+                             styled(",", PyHighlighter.PY_COMMA),
+                             styled("]", PyHighlighter.PY_BRACKETS),
+                             true)
+    );
   }
 
   private @NotNull HtmlChunk renderUnion(@NotNull List<HtmlChunk> renderedUnionMembers) {
-    HtmlBuilder result = new HtmlBuilder();
     if (isBitwiseOrUnionAvailable()) {
-      result.append(renderList(renderedUnionMembers, " | "));
+      return joinWithOperator(renderedUnionMembers, "|");
     }
-    else {
-      result.append(escaped(isRenderingFqn() ? "typing.Union" : "Union")); //NON-NLS
-      result.append(styled("[", PyHighlighter.PY_BRACKETS));
-      result.append(renderList(renderedUnionMembers));
-      result.append(styled("]", PyHighlighter.PY_BRACKETS));
-    }
-    return result.toFragment();
+    return PyTypeLayout.concat(escaped(isRenderingFqn() ? "typing.Union" : "Union"), //NON-NLS
+                               inSquareBrackets(renderedUnionMembers));
   }
 
   // TODO get rid of dedicated rendering for Optional
   private @NotNull HtmlChunk renderOptional(@NotNull PyUnionType type) {
-    HtmlBuilder result = new HtmlBuilder();
+    PyType notNoneMember = ContainerUtil.find(type.getMembers(), t -> !isNoneType(t));
     if (isBitwiseOrUnionAvailable()) {
-      result.append(render(ContainerUtil.find(type.getMembers(), t -> !isNoneType(t))));
-      result.append(styled(" | ", PyHighlighter.PY_OPERATION_SIGN));
-      result.append(render(ContainerUtil.find(type.getMembers(), t -> isNoneType(t)))); //NON-NLS
+      return joinWithOperator(List.of(renderUnionMember(notNoneMember),
+                                      render(ContainerUtil.find(type.getMembers(), t -> isNoneType(t)))), "|");
     }
-    else {
-      result.append(escaped(isRenderingFqn() ? "typing.Optional" : "Optional")); //NON-NLS
-      result.append(styled("[", PyHighlighter.PY_BRACKETS));
-      result.append(render(ContainerUtil.find(type.getMembers(), t -> !isNoneType(t))));
-      result.append(styled("]", PyHighlighter.PY_BRACKETS));
-    }
-    return result.toFragment();
+    return PyTypeLayout.concat(escaped(isRenderingFqn() ? "typing.Optional" : "Optional"), //NON-NLS
+                               inSquareBrackets(List.of(render(notNoneMember))));
   }
 
   @Override
   public @NotNull HtmlChunk visitPyIntersectionType(@NotNull PyIntersectionType intersectionType) {
-    return renderList(ContainerUtil.map(intersectionType.getMembers(), member -> {
+    return joinWithOperator(ContainerUtil.map(intersectionType.getMembers(), member -> {
       HtmlChunk rendered = render(member);
       // Add parentheses around unions in intersections when using | & syntax for clarity: (A | B) & C instead of A | B & C
-
-      if (member instanceof PyUnionType && isBitwiseOrUnionAvailable()) {
-        return new HtmlBuilder()
-          .append(styled("(", PyHighlighter.PY_PARENTHS))
-          .append(rendered)
-          .append(styled(")", PyHighlighter.PY_PARENTHS))
-          .toFragment();
+      if ((member instanceof PyUnionType && isBitwiseOrUnionAvailable()) || isRenderedAsCallableSignature(member)) {
+        return wrapInParentheses(rendered);
       }
       return rendered;
-    }), " & ");
+    }), "&");
   }
 
   private static @Nullable Pair<@NotNull List<PyLiteralType>, @NotNull List<PyType>> extractLiterals(@NotNull PyUnionType type) {
     final Collection<PyType> members = type.getMembers();
 
-    final List<PyLiteralType> literalTypes = ContainerUtil.filterIsInstance(members, PyLiteralType.class);
+    // The class form of a literal type renders on its own, as `type[Literal[...]]`
+    final List<PyLiteralType> literalTypes =
+      ContainerUtil.filter(ContainerUtil.filterIsInstance(members, PyLiteralType.class), literal -> !literal.isDefinition());
     if (literalTypes.size() < 2) return null;
 
-    final List<PyType> otherTypes = ContainerUtil.filter(members, m -> !(m instanceof PyLiteralType));
+    final List<PyType> otherTypes = ContainerUtil.filter(members, m -> !(m instanceof PyLiteralType literal && !literal.isDefinition()));
 
     return Pair.create(literalTypes, otherTypes);
   }
@@ -590,26 +626,17 @@ public abstract class PyTypeRenderer extends PyTypeVisitorExt<@NotNull HtmlChunk
 
   @Override
   public HtmlChunk visitPyTupleType(@NotNull PyTupleType tupleType) {
-    HtmlBuilder result = new HtmlBuilder();
-    if (isGenericBuiltinsAvailable()) {
-      result.append(styled(isRenderingFqn() ? PyNames.FQN.TUPLE : PyNames.TUPLE, PyHighlighter.PY_BUILTIN_NAME)); //NON-NLS
+    HtmlChunk name = isGenericBuiltinsAvailable()
+                     ? styled(isRenderingFqn() ? PyNames.FQN.TUPLE : PyNames.TUPLE, PyHighlighter.PY_BUILTIN_NAME) //NON-NLS
+                     : escaped(isRenderingFqn() ? "typing.Tuple" : "Tuple"); //NON-NLS
+    if (tupleType.getElementTypes().isEmpty()) {
+      return PyTypeLayout.concat(name, inSquareBrackets(List.of(styled("()", PyHighlighter.PY_PARENTHS))));
     }
-    else {
-      result.append(escaped(isRenderingFqn() ? "typing.Tuple" : "Tuple")); //NON-NLS
+    List<HtmlChunk> elements = new ArrayList<>(ContainerUtil.map(tupleType.getElementTypes(), this::render));
+    if (tupleType.isHomogeneous()) {
+      elements.add(styled("...", PyHighlighter.PY_DOT));
     }
-    result.append(styled("[", PyHighlighter.PY_BRACKETS));
-    if (!tupleType.getElementTypes().isEmpty()) {
-      result.append(renderList(ContainerUtil.map(tupleType.getElementTypes(), this::render)));
-      if (tupleType.isHomogeneous()) {
-        result.append(styled(", ", PyHighlighter.PY_COMMA));
-        result.append(styled("...", PyHighlighter.PY_DOT));
-      }
-    }
-    else {
-      result.append(styled("()", PyHighlighter.PY_PARENTHS));
-    }
-    result.append(styled("]", PyHighlighter.PY_BRACKETS));
-    return result.toFragment();
+    return PyTypeLayout.concat(name, inSquareBrackets(elements));
   }
 
   @Override
@@ -792,47 +819,58 @@ public abstract class PyTypeRenderer extends PyTypeVisitorExt<@NotNull HtmlChunk
   }
 
   @Override
+  public @NotNull HtmlChunk visitPyFunctionType(@NotNull PyFunctionType functionType) {
+    var callable = functionType.getCallable();
+    var name = isRenderingFqn() ? callable.getQualifiedName() : null;
+    if (name == null) {
+      name = callable.getName();
+    }
+    if (name == null) {
+      return visitPyCallableType(functionType);
+    }
+    return PyTypeLayout.concat(styled("def ", PyHighlighter.PY_KEYWORD), //NON-NLS
+                               styled(name, PyHighlighter.PY_FUNC_DEFINITION),
+                               visitPyCallableType(functionType));
+  }
+
+  @Override
   public HtmlChunk visitPyCallableType(@NotNull PyCallableType callableType) {
-    HtmlBuilder result = new HtmlBuilder();
+    List<HtmlChunk> result = new ArrayList<>();
     var typeParameters = callableType.getTypeParameters(myTypeEvalContext);
     if (typeParameters != null) {
-      result.append(describeTypeParameterList(typeParameters));
+      result.add(describeTypeParameterList(typeParameters));
     }
-    result.append(styled("(", PyHighlighter.PY_PARENTHS));
     List<PyCallableParameter> parameters = callableType.getParameters(myTypeEvalContext);
-    if (parameters != null) {
-      result.append(renderList(ContainerUtil.map(parameters, this::visitPyCallableParameter)));
-    }
-    else {
-      result.append(styled("...", PyHighlighter.PY_DOT));
-    }
-    result.append(styled(")", PyHighlighter.PY_PARENTHS));
-    result.append(escaped(" -> "));
-    result.append(render(callableType.getReturnType(myTypeEvalContext)));
-    return result.toFragment();
+    List<HtmlChunk> renderedParameters = parameters != null
+                                         ? ContainerUtil.map(parameters, this::visitPyCallableParameter)
+                                         : List.of(styled("...", PyHighlighter.PY_DOT));
+    result.add(bracketed(styled("(", PyHighlighter.PY_PARENTHS), renderedParameters, styled(")", PyHighlighter.PY_PARENTHS)));
+    result.add(escaped(" -> "));
+    result.add(render(callableType.getReturnType(myTypeEvalContext)));
+    return PyTypeLayout.concat(result);
   }
 
   @NotNull
   protected HtmlChunk visitPyCallableParameter(@NotNull PyCallableParameter param) {
-    HtmlBuilder result = new HtmlBuilder();
+    List<HtmlChunk> result = new ArrayList<>();
     if (param.isPositionOnlySeparator()) {
-      result.append(escaped(PyAstSlashParameter.TEXT));
+      result.add(escaped(PyAstSlashParameter.TEXT));
     }
     else if (param.isKeywordOnlySeparator()) {
-      result.append(escaped(PyAstSingleStarParameter.TEXT));
+      result.add(escaped(PyAstSingleStarParameter.TEXT));
     }
     else if (param.isPositionalContainer() || param.isKeywordContainer()) {
       PyType type = param.getArgumentType(myTypeEvalContext);
       if (param.getName() != null) {
-        result.append(escaped(param.isPositionalContainer() ? "*" : "**"));
-        result.append(styled(param.getName(), PyHighlighter.PY_PARAMETER));
+        result.add(escaped(param.isPositionalContainer() ? "*" : "**"));
+        result.add(styled(param.getName(), PyHighlighter.PY_PARAMETER));
         if (!isAnyOrUnknown(type)) {
-          result.append(styled(": ", PyHighlighter.PY_OPERATION_SIGN));
-          result.append(render(type));
+          result.add(styled(": ", PyHighlighter.PY_OPERATION_SIGN));
+          result.add(render(type));
         }
       }
       else {
-        result.append(render(type));
+        result.add(render(type));
       }
     }
     else {
@@ -840,85 +878,72 @@ public abstract class PyTypeRenderer extends PyTypeVisitorExt<@NotNull HtmlChunk
       // TODO remove that
       if (!(type instanceof PyParamSpecType) && !(type instanceof PyConcatenateType)) {
         if (param.getName() != null) {
-          result.append(styled(param.getName(), PyHighlighter.PY_PARAMETER));
-          result.append(styled(": ", PyHighlighter.PY_OPERATION_SIGN));
+          result.add(styled(param.getName(), PyHighlighter.PY_PARAMETER));
+          result.add(styled(": ", PyHighlighter.PY_OPERATION_SIGN));
         }
       }
-      result.append(render(type));
+      result.add(render(type));
     }
-    return result.toFragment();
-  }
-
-  protected @NotNull HtmlChunk renderList(@NotNull Collection<HtmlChunk> list) {
-    return renderList(list, ", ");
-  }
-
-  protected @NotNull HtmlChunk renderList(@NotNull Collection<HtmlChunk> list, @NotNull @Nls String separator) {
-    return StreamEx.of(list).collect(HtmlChunk.toFragment(switch (separator) {
-      case ", " -> {
-        yield styled(separator, PyHighlighter.PY_COMMA);
-      }
-      case " | ", " & " -> {
-        yield styled(separator, PyHighlighter.PY_OPERATION_SIGN);
-      }
-      default -> {
-        yield escaped(separator);
-      }
-    }));
+    if (param.hasDefaultValue()) {
+      result.add(styled(" = ", PyHighlighter.PY_OPERATION_SIGN));
+      result.add(styled("...", PyHighlighter.PY_DOT));
+    }
+    return PyTypeLayout.concat(result);
   }
 
   @Override
   public @NotNull HtmlChunk visitPyTypeParameterType(@NotNull PyTypeParameterType typeParameterType) {
-    HtmlBuilder result = new HtmlBuilder();
-    result.append(escaped(getTypeName(typeParameterType)));
+    List<HtmlChunk> result = new ArrayList<>();
+    result.add(escaped(getTypeName(typeParameterType)));
     if (isRenderingTypeVarBounds()) {
       var effectiveBound = typeParameterType.getEffectiveBound();
       if (!isUnknown(effectiveBound)) {
-        result.append(escaped(" ≤: "));
-        result.append(render(effectiveBound));
+        result.add(escaped(" ≤: "));
+        result.add(render(effectiveBound));
       }
     }
     if (typeParameterType instanceof PyTypeVarType typeVarType && typeVarType.isDefinition()) {
-      return wrapInTypingType(result.toFragment());
+      return wrapInTypingType(PyTypeLayout.concat(result));
     }
-    return result.toFragment();
+    return PyTypeLayout.concat(result);
   }
 
   @Override
   public HtmlChunk visitPyUnpackedTupleType(@NotNull PyUnpackedTupleType unpackedTupleType) {
-    HtmlBuilder result = new HtmlBuilder();
-    result.append("*");
-    result.append(styled(isRenderingFqn() ? "builtins.tuple" : "tuple", PyHighlighter.PY_BUILTIN_NAME)); //NON-NLS
-    result.append(styled("[", PyHighlighter.PY_BRACKETS));
-    if (unpackedTupleType.isUnbound()) {
-      result.append(render(unpackedTupleType.getElementTypes().getFirst()));
-      result.append(styled(", ", PyHighlighter.PY_COMMA));
-      result.append(styled("...", PyHighlighter.PY_DOT));
-    }
-    else {
-      result.append(renderList(ContainerUtil.map(unpackedTupleType.getElementTypes(), this::render)));
-    }
-    result.append(styled("]", PyHighlighter.PY_BRACKETS));
-    return result.toFragment();
+    List<HtmlChunk> elements = unpackedTupleType.isUnbound()
+                               ? List.of(render(unpackedTupleType.getElementTypes().getFirst()), styled("...", PyHighlighter.PY_DOT))
+                               : ContainerUtil.map(unpackedTupleType.getElementTypes(), this::render);
+    return PyTypeLayout.concat(HtmlChunk.text("*"),
+                               styled(isRenderingFqn() ? "builtins.tuple" : "tuple", PyHighlighter.PY_BUILTIN_NAME), //NON-NLS
+                               inSquareBrackets(elements));
   }
 
   @Override
   public @NotNull HtmlChunk visitPySelfType(@NotNull PySelfType selfType) {
     // Don't render Self as a type parameter
-    HtmlBuilder builder = new HtmlBuilder();
-    builder.append(className(isRenderingFqn() ? "typing.Self" : "Self")); //NON-NLS
-    builder.append("@");
-    builder.append(render(selfType.getScopeClassType().toInstance()));
-    return selfType.isDefinition() ? wrapInTypingType(builder.toFragment()) : builder.toFragment();
+    HtmlChunk selfTypeRender = PyTypeLayout.concat(className(isRenderingFqn() ? "typing.Self" : "Self"), //NON-NLS
+                                                   HtmlChunk.text("@"),
+                                                   render(selfType.getScopeClassType().toInstance()));
+    return selfType.isDefinition() ? wrapInTypingType(selfTypeRender) : selfTypeRender;
   }
 
   @Override
   public @NotNull HtmlChunk visitPyCallableParameterListType(@NotNull PyCallableParameterListType callableParameterListType) {
-    HtmlBuilder result = new HtmlBuilder();
-    result.append("[");
-    result.append(renderList(ContainerUtil.map(callableParameterListType.getParameters(), this::visitPyCallableParameter)));
-    result.append("]");
-    return result.toFragment();
+    return bracketed(HtmlChunk.text("["),
+                     ContainerUtil.map(callableParameterListType.getParameters(), this::visitPyCallableParameter),
+                     HtmlChunk.text("]"));
+  }
+
+  /**
+   * The first line of a multi-line literal {@code text}, then a {@code …} and the closing quote: {@code "the start…"}. A bare
+   * literal stays on one line, so that the type diff keeps its rows aligned.
+   */
+  private static @NotNull @NlsSafe String firstLine(@NotNull @NlsSafe String text) {
+    int lineBreak = StringUtil.indexOfAny(text, "\r\n");
+    if (lineBreak < 0) return text;
+    char last = text.charAt(text.length() - 1);
+    String closingQuote = last == '"' || last == '\'' ? String.valueOf(last) : "";
+    return text.substring(0, lineBreak) + "…" + closingQuote;
   }
 
   @Override
@@ -937,7 +962,8 @@ public abstract class PyTypeRenderer extends PyTypeVisitorExt<@NotNull HtmlChunk
       result.append(literalType.getEnumMemberName());
     }
     else {
-      result.appendRaw(literalType.getExpressionText()); // append raw since the literal can include quotes: Literal["foo"]
+      @NlsSafe String text = literalType.getExpressionText();
+      result.appendRaw(bare ? firstLine(text) : text); // append raw since the literal can include quotes: Literal["foo"]
     }
     if (!bare) {
       result.append("]");
@@ -947,12 +973,8 @@ public abstract class PyTypeRenderer extends PyTypeVisitorExt<@NotNull HtmlChunk
 
   @Override
   public @NotNull HtmlChunk visitPyOverloadType(@NotNull PyOverloadType overloadType) {
-    var result = new HtmlBuilder();
-    result.append(overloadType.getName());
-    result.append("[");
-    result.append(renderList(ContainerUtil.map(overloadType.getItems(), this::render)));
-    result.append("]");
-    return result.toFragment();
+    return PyTypeLayout.concat(HtmlChunk.text(overloadType.getName()),
+                               bracketed(HtmlChunk.text("["), ContainerUtil.map(overloadType.getItems(), this::render), HtmlChunk.text("]")));
   }
 
   protected final @Nullable @NlsSafe String getTypeName(@NotNull PyType type) {

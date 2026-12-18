@@ -22,13 +22,16 @@ import com.jetbrains.python.psi.PyExpression
 import com.jetbrains.python.psi.PyFunction
 import com.jetbrains.python.psi.PyQualifiedNameOwner
 import com.jetbrains.python.psi.PyReferenceExpression
+import com.jetbrains.python.psi.PySubscriptionExpression
 import com.jetbrains.python.psi.resolve.PyResolveUtil
 import com.jetbrains.python.psi.types.PyClassLikeType
 import com.jetbrains.python.psi.types.PyClassType
 import com.jetbrains.python.psi.types.PyType
 import com.jetbrains.python.psi.types.PyTypeChecker
 import com.jetbrains.python.psi.types.PyTypeMember
+import com.jetbrains.python.psi.types.PyTypeUtil
 import com.jetbrains.python.psi.types.PyUnionType
+import com.jetbrains.python.psi.types.isObject
 import com.jetbrains.python.psi.types.TypeEvalContext
 
 class PyProtocolInspection : PyInspection() {
@@ -92,20 +95,38 @@ class PyProtocolInspection : PyInspection() {
     private fun checkProtocolBases(type: PyClassType, superClassTypes: List<PyClassLikeType?>) {
       if (!type.isProtocol(myTypeEvalContext)) return
 
-      val correctBase: (PyClassLikeType?) -> Boolean = {
-        if (it == null) true
-        else {
-          val classQName = it.classQName
-
-          classQName == PyTypingTypeProvider.PROTOCOL ||
-          classQName == PyTypingTypeProvider.PROTOCOL_EXT ||
-          it is PyClassType && it.isProtocol(myTypeEvalContext)
-        }
-      }
-
-      if (!superClassTypes.all(correctBase)) {
+      if (!superClassTypes.all(::isValidProtocolBase)) {
         registerProblem(type.pyClass.nameIdentifier, PyPsiBundle.message("INSP.protocol.all.bases.protocol.must.be.protocols"))
+        return
       }
+      checkShorthandWithGeneric(type.pyClass)
+    }
+
+    /** The typing spec forbids listing `Generic[...]` next to the `Protocol[...]` shorthand, which already declares the type parameters. */
+    private fun checkShorthandWithGeneric(cls: PyClass) {
+      val bases = cls.superClassExpressions
+      if (bases.none { subscribedClassQName(it).let { qName -> qName == PyTypingTypeProvider.PROTOCOL || qName == PyTypingTypeProvider.PROTOCOL_EXT } }) {
+        return
+      }
+      bases
+        .filter { subscribedClassQName(it) == PyTypingTypeProvider.GENERIC }
+        .forEach { registerProblem(it, PyPsiBundle.message("INSP.protocol.shorthand.cannot.be.combined.with.generic")) }
+    }
+
+    private fun subscribedClassQName(base: PyExpression): String? {
+      val operand = (base as? PySubscriptionExpression)?.operand ?: return null
+      return (myTypeEvalContext.getType(operand) as? PyClassLikeType)?.classQName
+    }
+
+    /** Whether a protocol may list [base]: a protocol, `typing.Generic` or `object`, the bases that `typing.Protocol` accepts at runtime. */
+    private fun isValidProtocolBase(base: PyClassLikeType?): Boolean {
+      if (base == null) return true
+      val classQName = base.classQName
+      return classQName == PyTypingTypeProvider.PROTOCOL ||
+             classQName == PyTypingTypeProvider.PROTOCOL_EXT ||
+             classQName == PyTypingTypeProvider.GENERIC ||
+             base.isObject ||
+             base is PyClassType && base.isProtocol(myTypeEvalContext)
     }
 
     /**
@@ -258,7 +279,7 @@ class PyProtocolInspection : PyInspection() {
               PyTypeCheckerInspectionProblemRegistrar.breakdownTooltip(enriched, expectedMember.type, actualType, myTypeEvalContext, place)
             }
           }
-          else if (expectedMember.isWritable && !it.isWritable || expectedMember.isDeletable && !it.isDeletable) {
+          else if (PyTypeUtil.isSettable(expectedMember, myTypeEvalContext) && !PyTypeUtil.isSettable(it, myTypeEvalContext) || expectedMember.isDeletable && !it.isDeletable) {
             registerProblem(place, PyPsiBundle.problemMessage("INSP.protocol.element.type.not.writable", elementName, CodifiedParam.ofReference(protocol.pyClass)))
           }
         }

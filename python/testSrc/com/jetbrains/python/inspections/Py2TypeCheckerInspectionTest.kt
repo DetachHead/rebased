@@ -321,7 +321,7 @@ class Py2TypeCheckerInspectionTest : PyCodeInsightTestCase() {
         pass
 
     for y in C2:
-    #        ^^ WARNING Expected type 'collections.Iterable', got 'Type[C2]' instead
+    #        ^^ WARNING Expected type 'Iterable', got 'Type[C2]' instead
         pass
 
     for z in B1:
@@ -382,7 +382,7 @@ class Py2TypeCheckerInspectionTest : PyCodeInsightTestCase() {
   @TestCaseOptions(languageLevel = LanguageLevel.PYTHON27)
   fun `map arguments in opposite order py2`() = test("""
     map('foo', lambda c: 42)
-    #  ^^^^^^^^^^^^^^^^^^^^^ WARNING No overload of 'map' matches the arguments. Argument types: (str, (c: Unknown) -> Literal[42]). Expected one of: (__func: None, __iter1: Iterable[_T1]), (__func: (_T1) -> _S, __iter1: Iterable[_T1])
+    #  ^^^^^^^^^^^^^^^^^^^^^ WARNING No overload of 'map' matches the arguments. Argument types: (str, (c: Unknown) -> Literal[42]). Expected one of: (__func: None, __iter1: Iterable[_T1]), (__func: None, __iter1: Iterable[_T1], __iter2: Iterable[_T2]), (__func: None, __iter1: Iterable[_T1], __iter2: Iterable[_T2], __iter3: Iterable[_T3]), (__func: None, __iter1: Iterable[_T1], __iter2: Iterable[_T2], __iter3: Iterable[_T3], __iter4: Iterable[_T4]), (__func: None, __iter1: Iterable[_T1], __iter2: Iterable[_T2], __iter3: Iterable[_T3], __iter4: Iterable[_T4], __iter5: Iterable[_T5]), (__func: (_T1) -> _S, __iter1: Iterable[_T1]). And 6 more overloads with a different number of parameters
     """.trimIndent())
 
   @Test
@@ -457,7 +457,7 @@ class Py2TypeCheckerInspectionTest : PyCodeInsightTestCase() {
     }
 
     for element in KWARGS["little_list"]:
-    #              ^^^^^^^^^^^^^^^^^^^^^ WARNING Expected type 'collections.Iterable', got 'Union[bool, List[str]]' instead
+    #              ^^^^^^^^^^^^^^^^^^^^^ WARNING Expected type 'Iterable', got 'Union[bool, List[str]]' instead
         print(element)
     """.trimIndent())
 

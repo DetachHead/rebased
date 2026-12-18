@@ -1,10 +1,9 @@
 //! The bench verbs as a caller sees them: one invocation of the controller over in-memory writers, with no Bazel and
 //! no IDE. `replay` of the fixture session is the whole path from the argv to the envelope.
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use avl_base::{Environment, Exit, Reporter};
+use avl_base::Exit;
 use avl_host_sys::Interrupts;
 use pretty_assertions::assert_eq;
 use serde_json::Value;
@@ -16,14 +15,7 @@ use crate::bench::options::{
 };
 use crate::bench::testing::fixture_session;
 use crate::cli::PROGRAM;
-use crate::controller::run;
-use crate::terminal::TerminalFacts;
-
-struct Answer {
-    exit: Exit,
-    stdout: String,
-    stderr: String,
-}
+use crate::cli::testing::{Answer, invoke_under};
 
 /// Runs the controller with every path of its environment under `root`.
 async fn invoke(root: &TempDir, argv: &[&str]) -> Answer {
@@ -32,34 +24,7 @@ async fn invoke(root: &TempDir, argv: &[&str]) -> Answer {
 
 /// Runs the controller as [`invoke`] does, with the variables `extra` added to its environment.
 async fn invoke_with(root: &TempDir, argv: &[&str], extra: &[(&str, &str)]) -> Answer {
-    avl_affected::bridge::install_fixture();
-    let path = |relative: &str| root.path().join(relative).to_string_lossy().into_owned();
-    let pairs: Vec<(String, String)> = [
-        ("HOME", path("")),
-        ("BUILD_WORKSPACE_DIRECTORY", path("")),
-        ("AIR_VM_RUNTIME_ROOT", path("runtime")),
-        ("AIR_VM_IMAGE_ROOT", path("image")),
-        ("AIR_VM_HOST_REPO", path("")),
-        ("AIR_VM_BAZEL_USER_ROOT", path("bazel-root")),
-    ]
-    .into_iter()
-    .chain(extra.iter().map(|(name, value)| (*name, (*value).to_owned())))
-    .map(|(name, value)| (name.to_owned(), value))
-    .collect();
-    let (reporter, stdout, stderr) = Reporter::in_memory("vm");
-    let exit = run(
-        argv.iter().map(OsString::from).collect(),
-        Environment::from_pairs(pairs),
-        reporter,
-        TerminalFacts::default(),
-        Interrupts::detached(),
-    )
-    .await;
-    Answer {
-        exit,
-        stdout: stdout.text(),
-        stderr: stderr.text(),
-    }
+    invoke_under(root.path(), argv, extra).await
 }
 
 fn envelope(text: &str) -> Value {
@@ -75,6 +40,26 @@ fn session_in_runs(root: &TempDir, name: &str) -> PathBuf {
     let session = root.path().join("runtime/bench/runs").join(name);
     avl_testkit::traces::copy_tree(&crate::bench::testing::testdata_dir().join("session"), &session);
     session
+}
+
+/// A copy of the fixture session in the runs root, as [`session_in_runs`] makes it. Before the replay, the report verb
+/// `verb` refuses it, because it has no summary. Answers the session after its replay.
+async fn replayed_after_no_summary(root: &TempDir, verb: &str) -> PathBuf {
+    let session = session_in_runs(root, "develar-bench-2104c3b2-bf21");
+    let answer = invoke(root, &["bench", verb, "2104c3b2", "--json"]).await;
+    assert_eq!(answer.exit, Exit::USAGE, "{verb}: a session before its replay has no summary");
+    assert_eq!(envelope(&answer.stderr)["error"]["code"], "no_summary", "{verb}");
+    let answer = invoke(root, &["bench", "replay", "2104c3b2", "--json"]).await;
+    assert_eq!(answer.exit, Exit::OK, "{}", answer.stderr);
+    session
+}
+
+/// Asserts that the envelope `data` of a report names `session` and its default run: the median non-modal run by the
+/// welcome event.
+fn assert_median_non_modal_run(data: &Value, session: &Path) {
+    assert_eq!(data["session"], text(session));
+    assert_eq!(data["run"], "non-modal-run-01");
+    assert_eq!(data["medianBy"], "welcomeBecameVisible");
 }
 
 /// The help that `--help --text` after `bench` and `words` prints.
@@ -112,6 +97,7 @@ async fn the_help_of_bench_names_the_verbs_and_the_exit_codes_and_each_verb_its_
             "trace",
             "activities",
             "classes",
+            "triggers",
             "compare",
             "ls",
         ],
@@ -121,9 +107,28 @@ async fn the_help_of_bench_names_the_verbs_and_the_exit_codes_and_each_verb_its_
         &[
             "bench_busy",
             "AIR_VM_BIN",
+            "memory.json",
             "Exit codes:",
             "6   an arm has no run that passed the gate",
             "75  the host is busy, or a session runs",
+        ],
+    );
+    // The guide: the order of a class attribution, the anchor, the measurement of a change and the host. A command
+    // line is asserted whole, with its line end, because an agent copies it and a wrapped line does not run.
+    assert_contains(
+        &bench,
+        &[
+            &format!("{PROGRAM} bench project markdown --arm empty-editor --runs 3 --hold 15s\n"),
+            &format!("{PROGRAM} bench classes latest --plugin com.intellij.air --at quit --kinds\n"),
+            &format!("{PROGRAM} bench triggers latest --plugin com.intellij.air --at quit\n"),
+            &format!("{PROGRAM} bench activities latest\n"),
+            &format!("{PROGRAM} bench classes latest --span air.emptyState.createContent --thread all\n"),
+            &format!("{PROGRAM} bench welcome --generation 5f1c0d9e2b7a\n"),
+            "emptyStateBuilt",
+            "startup-class-loading",
+            "A/B/A",
+            "--max-load",
+            "brd-host",
         ],
     );
     let welcome = help_of(&root, &["welcome"]).await;
@@ -144,6 +149,36 @@ async fn the_help_of_bench_names_the_verbs_and_the_exit_codes_and_each_verb_its_
         );
     }
     assert_contains(&welcome, &["--arm <ARM>", &format!("[default: {DEFAULT_WELCOME_RUNS}]")]);
+    for text in [&welcome, &project] {
+        assert_contains(
+            text,
+            &[
+                "--suppress-plugin <ID>",
+                "idea.suppressed.plugins.id",
+                "--with-property <NAME=VALUE>",
+                "-D<NAME>=<VALUE>",
+                "--profile-event <EVENT>",
+                "async-profiler",
+            ],
+        );
+    }
+    assert_contains(
+        &project,
+        &[
+            "air.emptyState.createComponent",
+            "Examples:",
+            &format!("{PROGRAM} bench project . --in-place --arm find-in-files \\\n"),
+        ],
+    );
+    assert_contains(&open_project, &["reports", "number", "exits"]);
+    for project_word in ["air.emptyState.createComponent", "restores"] {
+        assert!(
+            !welcome.contains(project_word),
+            "only the help of project names the arms of project: {project_word} in {welcome}"
+        );
+    }
+    assert!(!open_project.contains("--suppress-plugin"), "{open_project}");
+    assert!(!open_project.contains("--with-property"), "{open_project}");
     assert_contains(&open_project, &["<PROJECT>", &format!("[default: {DEFAULT_OPEN_PROJECT_RUNS}]")]);
     assert_contains(
         &project,
@@ -185,6 +220,21 @@ async fn the_help_of_bench_names_the_verbs_and_the_exit_codes_and_each_verb_its_
             "quit",
             "class-load.log",
             "JVM",
+            &format!("[default: {DEFAULT_TOP}]"),
+        ],
+    );
+    let triggers = help_of(&root, &["triggers"]).await;
+    assert_contains(
+        &triggers,
+        &[
+            "<SESSION>",
+            "--run <DIR>",
+            "--arm <ARM>",
+            "--plugin <ID>",
+            "--at <ANCHOR>",
+            "--top <N>",
+            "(no activation stack)",
+            "kotlinx.",
             &format!("[default: {DEFAULT_TOP}]"),
         ],
     );
@@ -299,6 +349,66 @@ fn checkout_with_a_license() -> (TempDir, PathBuf) {
     (root, session)
 }
 
+/// Runs `git` with `args`, with a fixed identity and without the signing and the hooks of the user.
+#[cfg(target_os = "macos")]
+fn git(args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .args(["-c", "user.name=bench", "-c", "user.email=bench@localhost"])
+        .args(["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
+        .args(args)
+        .status()
+        .expect("git");
+    assert!(status.success(), "git {args:?}: {status}");
+}
+
+/// A root that is a linked worktree without a license, and a main checkout `main` with a license, in the second
+/// directory.
+#[cfg(target_os = "macos")]
+fn linked_worktree_without_a_license() -> (TempDir, TempDir) {
+    let root = tempfile::tempdir().expect("a temporary root");
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let main = text(&directory.path().join("main"));
+    git(&["init", "--quiet", &main]);
+    git(&["-C", &main, "commit", "--quiet", "--allow-empty", "--message", "base"]);
+    git(&["-C", &main, "worktree", "add", "--quiet", "--detach", &text(root.path())]);
+    let license = directory.path().join("main").join(crate::bench::session::LICENSE_FILE);
+    std::fs::create_dir_all(license.parent().expect("a parent")).expect("the license directory");
+    std::fs::write(&license, "key").expect("a license");
+    (root, directory)
+}
+
+/// A linked worktree without a license takes the license of its main checkout, and the session names it.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_linked_worktree_without_a_license_takes_the_license_of_its_main_checkout() {
+    let (root, directory) = linked_worktree_without_a_license();
+    let license_file = crate::bench::session::LICENSE_FILE;
+    let path = std::env::var("PATH").unwrap_or_default();
+    let session = text(&root.path().join("session"));
+    let argv = ["bench", "welcome", "--max-load", "0.001", "--session", &session, "--text"];
+    let answer = invoke_with(&root, &argv, &[("PATH", &path)]).await;
+    assert_eq!(answer.exit, Exit::TEMP_FAIL, "the license check passes: {}", answer.stderr);
+    let note = answer
+        .stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("vm: license "))
+        .unwrap_or_else(|| panic!("no license note: {}", answer.stderr));
+    assert!(note.ends_with(&format!("/main/{license_file}")), "{note}");
+
+    // Without a license in the main checkout, the refusal names both paths that the session checked.
+    std::fs::remove_file(directory.path().join("main").join(license_file)).expect("a removal");
+    let answer = invoke_with(&root, &["bench", "welcome", "--json"], &[("PATH", &path)]).await;
+    assert_eq!(answer.exit, Exit::USAGE, "{}", answer.stderr);
+    let error = &envelope(&answer.stderr)["error"];
+    assert_eq!(error["code"], "license_missing");
+    let message = error["message"].as_str().unwrap_or_default();
+    let root_name = root.path().file_name().expect("a name").to_string_lossy();
+    assert!(message.starts_with("no license at "), "{message}");
+    assert!(message.contains(&format!("/{root_name}/{license_file} or at ")), "{message}");
+    assert!(message.contains(&format!("/main/{license_file}: an unlicensed IDE")), "{message}");
+    assert!(message.ends_with("start the dev IDE once and register it"), "{message}");
+}
+
 /// A session on a host above `--max-load` is the refusal `host_busy` before the lock and the build. Any live macOS
 /// host has a 1-minute load above 0.001.
 #[cfg(target_os = "macos")]
@@ -403,19 +513,12 @@ async fn replay_locates_a_session_by_a_part_of_its_name_and_as_the_latest() {
 #[tokio::test]
 async fn trace_answers_the_spans_of_the_median_run_in_prose_and_in_the_envelope() {
     let root = tempfile::tempdir().expect("a temporary root");
-    let session = session_in_runs(&root, "develar-bench-2104c3b2-bf21");
-    let answer = invoke(&root, &["bench", "trace", "2104c3b2", "--json"]).await;
-    assert_eq!(answer.exit, Exit::USAGE, "a session before its replay has no summary");
-    assert_eq!(envelope(&answer.stderr)["error"]["code"], "no_summary");
-    let answer = invoke(&root, &["bench", "replay", "2104c3b2", "--json"]).await;
-    assert_eq!(answer.exit, Exit::OK, "{}", answer.stderr);
+    let session = replayed_after_no_summary(&root, "trace").await;
 
     let answer = invoke(&root, &["bench", "trace", "latest", "--json"]).await;
     assert_eq!(answer.exit, Exit::OK, "{}", answer.stderr);
     let data = &envelope(&answer.stdout)["data"];
-    assert_eq!(data["session"], text(&session));
-    assert_eq!(data["run"], "non-modal-run-01");
-    assert_eq!(data["medianBy"], "welcomeBecameVisible");
+    assert_median_non_modal_run(data, &session);
     assert_eq!(data["window"], serde_json::json!({"fromMs": 1714.0, "toMs": 3224.7}));
     assert_eq!(data["minMs"], 10.0);
     assert_eq!(data["anchors"][0], serde_json::json!({"name": "frameBecameVisible", "ms": 1714.0}));
@@ -444,19 +547,12 @@ async fn trace_answers_the_spans_of_the_median_run_in_prose_and_in_the_envelope(
 #[tokio::test]
 async fn activities_answer_the_tables_of_the_median_run_in_prose_and_in_the_envelope() {
     let root = tempfile::tempdir().expect("a temporary root");
-    let session = session_in_runs(&root, "develar-bench-2104c3b2-bf21");
-    let answer = invoke(&root, &["bench", "activities", "2104c3b2", "--json"]).await;
-    assert_eq!(answer.exit, Exit::USAGE, "a session before its replay has no summary");
-    assert_eq!(envelope(&answer.stderr)["error"]["code"], "no_summary");
-    let answer = invoke(&root, &["bench", "replay", "2104c3b2", "--json"]).await;
-    assert_eq!(answer.exit, Exit::OK, "{}", answer.stderr);
+    let session = replayed_after_no_summary(&root, "activities").await;
 
     let answer = invoke(&root, &["bench", "activities", "latest", "--top", "2", "--json"]).await;
     assert_eq!(answer.exit, Exit::OK, "{}", answer.stderr);
     let data = &envelope(&answer.stdout)["data"];
-    assert_eq!(data["session"], text(&session));
-    assert_eq!(data["run"], "non-modal-run-01");
-    assert_eq!(data["medianBy"], "welcomeBecameVisible");
+    assert_median_non_modal_run(data, &session);
     assert_eq!(data["window"]["fromMs"], 0.0);
     assert_eq!((data["totalActivities"].clone(), data["waiters"].clone()), (5.into(), 1.into()));
     let first = &data["activities"][0];
@@ -489,12 +585,7 @@ async fn activities_answer_the_tables_of_the_median_run_in_prose_and_in_the_enve
 #[tokio::test]
 async fn classes_answer_the_tables_of_one_arm_in_prose_and_in_the_envelope() {
     let root = tempfile::tempdir().expect("a temporary root");
-    let session = session_in_runs(&root, "develar-bench-2104c3b2-bf21");
-    let answer = invoke(&root, &["bench", "classes", "2104c3b2", "--json"]).await;
-    assert_eq!(answer.exit, Exit::USAGE, "a session before its replay has no summary");
-    assert_eq!(envelope(&answer.stderr)["error"]["code"], "no_summary");
-    let answer = invoke(&root, &["bench", "replay", "2104c3b2", "--json"]).await;
-    assert_eq!(answer.exit, Exit::OK, "{}", answer.stderr);
+    let session = replayed_after_no_summary(&root, "classes").await;
 
     let argv = [
         "bench",
@@ -519,7 +610,15 @@ async fn classes_answer_the_tables_of_one_arm_in_prose_and_in_the_envelope() {
     assert_eq!(data["totals"]["classes.named@frameBecameVisible"]["median"], 26.0);
     assert_eq!(
         data["byPlugin"],
-        serde_json::json!([{"name": "com.intellij", "classes": 4.0}, {"name": "intellij.webp", "classes": 0.0}])
+        serde_json::json!([
+            {"name": "com.intellij", "classes": 4.0, "loaders": 2.0},
+            {"name": "intellij.webp", "classes": 0.0, "loaders": 0.0}
+        ]),
+        "a plugin log of the old shape has no times"
+    );
+    assert_eq!(
+        data["ranks"],
+        serde_json::json!([{"plugin": "com.intellij", "rank": 1, "of": 2, "percent": 66.7}])
     );
     assert_eq!(data["missing"], serde_json::json!(["intellij.webp"]));
 
@@ -639,11 +738,30 @@ fn project_takes_markdown_or_a_directory_with_a_file_to_open() {
     use crate::bench::command::project_source;
     use crate::bench::session::ProjectSource;
     let dir = tempfile::tempdir().expect("a temporary directory");
-    assert_eq!(project_source("markdown", dir.path()), Ok(ProjectSource::Markdown));
+    assert_eq!(project_source("markdown", dir.path(), false), Ok(ProjectSource::Markdown));
     std::fs::create_dir_all(dir.path().join("docs")).expect("a project");
     std::fs::write(dir.path().join("docs/README.md"), "# docs\n").expect("a file");
-    assert_eq!(project_source("docs", dir.path()), Ok(ProjectSource::Dir(dir.path().join("docs"))));
-    let refused = |arg: &str| project_source(arg, dir.path()).expect_err("a refusal");
+    assert_eq!(
+        project_source("docs", dir.path(), false),
+        Ok(ProjectSource::Dir(dir.path().join("docs")))
+    );
+    assert_eq!(
+        project_source("docs", dir.path(), true),
+        Ok(ProjectSource::InPlace(dir.path().join("docs")))
+    );
+    assert_eq!(
+        project_source("./docs/.", dir.path(), true),
+        Ok(ProjectSource::InPlace(dir.path().join("docs"))),
+        "a `.` stays out of the path"
+    );
+    let markdown_in_place = project_source("markdown", dir.path(), true).expect_err("a refusal");
+    assert_eq!(markdown_in_place.code, "usage");
+    assert!(
+        markdown_in_place.message.starts_with("--in-place needs a project directory"),
+        "{}",
+        markdown_in_place.message
+    );
+    let refused = |arg: &str| project_source(arg, dir.path(), false).expect_err("a refusal");
     let absent = refused("absent");
     assert_eq!((absent.code.as_ref(), absent.exit), ("usage", Exit::USAGE));
     assert!(

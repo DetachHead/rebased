@@ -14,6 +14,7 @@ import com.intellij.terminal.frontend.toolwindow.TerminalToolWindowTabsManager
 import com.intellij.terminal.frontend.toolwindow.getTerminalTab
 import com.intellij.terminal.frontend.toolwindow.impl.TerminalToolWindowTabsManagerImpl
 import com.intellij.terminal.frontend.view.TerminalView
+import com.intellij.terminal.tests.reworked.util.TerminalSessionTestUtil.allowPersistentSessions
 import com.intellij.testFramework.common.timeoutRunBlocking
 import com.intellij.testFramework.junit5.TestApplication
 import com.intellij.testFramework.junit5.fixture.disposableFixture
@@ -32,11 +33,10 @@ import org.junit.jupiter.api.Test
  * Tests the tool-window tab management behavior of [TerminalToolWindowTabsManager]:
  * tab creation, adding to the content manager, attach/detach, listeners and closing.
  *
- * The terminal session is never started here: with the
+ * No test starts a terminal session. The tests use the
  * [com.intellij.terminal.frontend.toolwindow.TerminalToolWindowTabBuilder.deferSessionStartUntilUiShown]
- * option the shell process is started only after the terminal component becomes showing, which never
- * happens in a headless test. So no real PTY process is spawned and mocking of the session manager
- * is not required for these scenarios.
+ * option: the shell process is started only after the terminal component becomes showing, which never
+ * happens in a headless test. So they spawn no real PTY process and need no mock of the session manager.
  */
 @TestApplication
 @Suppress("DEPRECATION")  // the deprecated Disposer.isDisposed is the simplest fit for these assertions
@@ -198,6 +198,16 @@ internal class TerminalToolWindowTabsManagerTest {
     }
   }
 
+  @Test
+  fun `each new tab gets its own id of a persistent session`() = timeoutRunBlocking(context = Dispatchers.EDT) {
+    allowPersistentSessions(disposable)
+    withTerminalToolWindow { _, manager, _ ->
+      val tabs = listOf(manager.createTestTab(name = "One"), manager.createTestTab(name = "Two"))
+
+      assertThat(tabs.map { it.processOptions.persistentSessionId }).doesNotContainNull().doesNotHaveDuplicates()
+    }
+  }
+
   private fun TerminalToolWindowTabsManager.createTestTab(
     name: String? = null,
     addToToolWindow: Boolean = true,
@@ -218,7 +228,7 @@ internal class TerminalToolWindowTabsManagerTest {
    * Registers a fresh Terminal tool window, subscribes a [RecordingListener] and runs [body].
    */
   private suspend fun withTerminalToolWindow(
-    body: (toolWindow: ToolWindow, manager: TerminalToolWindowTabsManager, listener: RecordingListener) -> Unit,
+    body: suspend (toolWindow: ToolWindow, manager: TerminalToolWindowTabsManager, listener: RecordingListener) -> Unit,
   ) {
     val toolWindow = ToolWindowManager.getInstance(project)
       .registerToolWindow(RegisterToolWindowTask(id = TerminalToolWindowFactory.TOOL_WINDOW_ID))

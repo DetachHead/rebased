@@ -1,5 +1,5 @@
 //! The verbs: a `welcome`, an `open-project` or a `project` session from the build to the summary, `replay`, `gc`,
-//! `trace`, `activities`, `classes`, `compare` and `ls`.
+//! `trace`, `activities`, `classes`, `triggers`, `causes`, `compare` and `ls`.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -11,30 +11,35 @@ use avl_host_sys::guest::ensure_host_paths;
 use avl_host_sys::lock::{LockGuard, LockManager};
 use avl_host_sys::{Ctx, Runner, SpawnOptions};
 use avl_wire::progress::Event;
+use avl_wire::worktree::linked_worktree_main_root;
 use jiff::tz::TimeZone;
 use serde_json::json;
 
 use super::activities;
-use super::arm::Arm;
+use super::arm::{Arm, ArmKind};
 use super::binary::{self, BinaryAge};
+use super::causes;
 use super::classes;
 use super::compare::{self, Compared};
 use super::digest;
 use super::files;
 use super::gc;
-use super::launch::{Launcher, RunPlan};
+use super::launch::{HOST_HOME_NOTE, Launcher, Profiler, RunPlan};
 use super::load;
 use super::ls;
 use super::options::{BenchVerb, LaunchArgs};
+use super::profile::ProfileEvent;
 use super::record::{self, RunId, RunKind, RunRecord};
 use super::resolve;
 use super::session::{
-    self, BENCH_DIR, GenerationRef, GitInfo, MARKDOWN_PROJECT, Project, ProjectSource, RESULT_FILE, SESSION_FILE, SUMMARY_FILE, Sandbox,
-    SessionInfo, TEMPLATE_DIR,
+    self, BENCH_DIR, GenerationRef, GitInfo, MARKDOWN_PROJECT, MeasureModel, Project, ProjectSource, RESULT_FILE, SESSION_FILE,
+    SUMMARY_FILE, Sandbox, SessionInfo, TEMPLATE_DIR,
 };
+use super::spanclasses;
 use super::spans;
 use super::stage::{self, Generation};
 use super::summary::Summary;
+use super::triggers;
 use crate::lane::Bazel;
 
 /// The directories below a run sandbox that a copy must not carry: the FUS logs of the run that wrote the source.
@@ -60,7 +65,20 @@ struct Plan {
     runs: u32,
     cold: bool,
     profile: bool,
+    profile_event: ProfileEvent,
+    /// Each run writes the Java stack of each class load, see `--class-causes`.
+    class_causes: bool,
     project: Option<PlannedProject>,
+    /// The plugin that the twin arms of `--suppress-plugin` suppress.
+    suppressed_plugin: Option<String>,
+    /// The property `<name>=<value>` that the twin arms of `--with-property` set.
+    with_property: Option<String>,
+    /// The queries of the find-in-files arm.
+    queries: Vec<String>,
+    /// The `context_plugin_dir` of `--context-plugins`.
+    context_plugins: Option<String>,
+    /// The directory of the second pass of the find-in-files arm, relative to the project.
+    directory: Option<PathBuf>,
 }
 
 /// The project of a session.
@@ -91,6 +109,30 @@ fn working_dir() -> Result<PathBuf, Refusal> {
     std::env::current_dir().map_err(|error| session_failed(format!("cannot read the working directory: {error}")))
 }
 
+/// The license of the checkout `repo`. When `repo` is a linked worktree without a license, the license at the same
+/// path in its main checkout.
+fn find_license(repo: &Path) -> Result<PathBuf, Refusal> {
+    let mut checked = vec![repo.join(session::LICENSE_FILE)];
+    if let Some(main) = std::fs::read_to_string(repo.join(".git"))
+        .ok()
+        .and_then(|dot_git| linked_worktree_main_root(repo, &dot_git))
+    {
+        checked.push(main.join(session::LICENSE_FILE));
+    }
+    if let Some(license) = checked.iter().find(|license| license.exists()) {
+        return Ok(license.clone());
+    }
+    let paths: Vec<String> = checked.iter().map(|license| license.display().to_string()).collect();
+    Err(Refusal::new(
+        "license_missing",
+        Exit::USAGE,
+        format!(
+            "no license at {}: an unlicensed IDE shows a dialog instead of the welcome screen; start the dev IDE once and register it",
+            paths.join(" or at ")
+        ),
+    ))
+}
+
 impl Bench<'_> {
     /// Runs one verb.
     pub(crate) async fn command(&self, ctx: &Ctx, verb: BenchVerb) -> Result<Outcome, Refusal> {
@@ -98,11 +140,18 @@ impl Bench<'_> {
             BenchVerb::Welcome(args) => {
                 let plan = Plan {
                     command: "welcome",
-                    arms: args.arm.arms(),
+                    arms: args.arms(),
                     runs: args.runs,
-                    cold: args.cold,
-                    profile: args.profile,
+                    cold: args.measure.cold,
+                    profile: args.measure.profile,
+                    profile_event: args.measure.profile_event,
+                    class_causes: args.measure.class_causes,
                     project: None,
+                    suppressed_plugin: args.measure.twins.plugin.clone(),
+                    with_property: args.measure.twins.property.as_ref().map(ToString::to_string),
+                    queries: Vec::new(),
+                    context_plugins: None,
+                    directory: None,
                 };
                 self.session(ctx, &plan, &args.launch).await
             }
@@ -113,11 +162,18 @@ impl Bench<'_> {
                 }
                 let plan = Plan {
                     command: "open-project",
-                    arms: vec![Arm::OpenProject],
+                    arms: vec![Arm::OPEN_PROJECT],
                     runs: args.runs,
                     cold: false,
                     profile: false,
+                    profile_event: ProfileEvent::Cpu,
+                    class_causes: false,
                     project: Some(PlannedProject::Open(project)),
+                    suppressed_plugin: None,
+                    with_property: None,
+                    queries: Vec::new(),
+                    context_plugins: None,
+                    directory: None,
                 };
                 self.session(ctx, &plan, &args.launch).await
             }
@@ -126,9 +182,20 @@ impl Bench<'_> {
                     command: "project",
                     arms: args.arms().map_err(Refusal::usage)?,
                     runs: args.runs,
-                    cold: args.cold,
-                    profile: false,
-                    project: Some(PlannedProject::Start(project_source(&args.project, &working_dir()?)?)),
+                    cold: args.cold(),
+                    profile: args.measure.profile,
+                    profile_event: args.measure.profile_event,
+                    class_causes: args.measure.class_causes,
+                    project: Some(PlannedProject::Start(project_source(
+                        &args.project,
+                        &working_dir()?,
+                        args.in_place,
+                    )?)),
+                    suppressed_plugin: args.measure.twins.plugin.clone(),
+                    with_property: args.measure.twins.property.as_ref().map(ToString::to_string),
+                    queries: args.queries.clone(),
+                    context_plugins: args.context_plugins.clone(),
+                    directory: args.directory.clone(),
                 };
                 self.session(ctx, &plan, &args.launch).await
             }
@@ -141,8 +208,21 @@ impl Bench<'_> {
                 let report = activities::report(&self.locate(&args.selection.session)?, &args)?;
                 Outcome::new(&report, report.text())
             }
+            BenchVerb::Classes(args) if args.span.is_some() => {
+                let report = spanclasses::report(&self.locate(&args.session)?, &args)?;
+                Outcome::new(&report, report.text())
+            }
             BenchVerb::Classes(args) => {
                 let report = classes::report(&self.locate(&args.session)?, &args)?;
+                Outcome::new(&report, report.text())
+            }
+            BenchVerb::Triggers(args) => {
+                let report = triggers::report(&self.locate(&args.selection.session)?, &args)?;
+                Outcome::new(&report, report.text())
+            }
+            BenchVerb::Causes(args) => {
+                let baseline = args.baseline.as_deref().map(|baseline| self.locate(baseline)).transpose()?;
+                let report = causes::report(&self.locate(&args.selection.session)?, baseline.as_deref(), &args)?;
                 Outcome::new(&report, report.text())
             }
             BenchVerb::Compare(args) => {
@@ -179,7 +259,7 @@ impl Bench<'_> {
                 ),
             ));
         }
-        let launcher_label = resolve::launcher_label(&args.target)?;
+        resolve::check_dist_label(&args.target)?;
         ensure_host_paths(ctx, self.runner, self.settings).await?;
         let repo = self.settings.host_repo()?.to_path_buf();
         let binary_age = binary::age(self.environment, &repo);
@@ -190,17 +270,8 @@ impl Bench<'_> {
         for warning in &warnings {
             self.reporter.note(format!("warning: {warning}"), None);
         }
-        let license = repo.join(session::LICENSE_FILE);
-        if !license.exists() {
-            return Err(Refusal::new(
-                "license_missing",
-                Exit::USAGE,
-                format!(
-                    "no license at {}: an unlicensed IDE shows a dialog instead of the welcome screen; start the dev IDE once and register it",
-                    license.display()
-                ),
-            ));
-        }
+        let license = find_license(&repo)?;
+        self.reporter.note(format!("license {}", license.display()), None);
         let host_load = load::read(ctx, self.runner).await;
         if host_load.is_none() {
             self.reporter
@@ -227,9 +298,7 @@ impl Bench<'_> {
         let _journal = journal::attach(&bench_root, self.reporter, &actor);
         std::fs::create_dir_all(&session).map_err(|error| session_failed(format!("cannot create {}: {error}", session.display())))?;
         self.reporter.note(format!("session {}", session.display()), None);
-        let result = self
-            .measure(ctx, plan, args, max_load, &repo, &license, &session, &launcher_label, warnings)
-            .await;
+        let result = self.measure(ctx, plan, args, max_load, &repo, &license, &session, warnings).await;
         self.reporter
             .publish(Event::RunFinished(journal::run_finished(result.as_ref().err())), None);
         result
@@ -244,19 +313,37 @@ impl Bench<'_> {
         repo: &Path,
         license: &Path,
         session: &Path,
-        launcher_label: &str,
         mut warnings: Vec<String>,
     ) -> Result<Outcome, Refusal> {
         let build_log = session.join("build.log");
-        let labels = [args.target.clone(), launcher_label.to_owned()];
-        self.bazel.build_labels(ctx, &build_log, &labels).await?;
-        let sources = resolve::sources(ctx, self.bazel, repo, &args.target, launcher_label).await?;
-        let generation = stage::stage(ctx, self.locks, &self.settings.runtime_root, &sources, self.reporter).await?;
+        let (generation, git, target) = if let Some(prefix) = &args.generation {
+            let staged = stage::open(&self.settings.runtime_root, prefix)?;
+            let (git, warning) = session::staged_commit(&staged.generation.digest, staged.git);
+            warnings.extend(warning);
+            if let Some(label) = &plan.context_plugins {
+                self.bazel.build_labels(ctx, &build_log, std::slice::from_ref(label)).await?;
+            }
+            (staged.generation, git, staged.target)
+        } else {
+            let labels: Vec<String> = [args.target.clone(), resolve::PREFERENCES_TARGET.to_owned()]
+                .into_iter()
+                .chain(plan.context_plugins.clone())
+                .collect();
+            self.bazel.build_labels(ctx, &build_log, &labels).await?;
+            let sources = resolve::sources(ctx, self.bazel, repo, &args.target).await?;
+            let git = self.git_info(ctx, repo).await;
+            let generation = stage::stage(ctx, self.locks, &self.settings.runtime_root, &sources, &git, self.reporter).await?;
+            (generation, git, args.target.clone())
+        };
+        let how = match (&args.generation, generation.reused) {
+            (Some(_), _) => "opened by --generation, without a build",
+            (None, true) => "reused",
+            (None, false) => "staged",
+        };
         self.reporter.note(
             format!(
-                "generation {} ({}): {}",
+                "generation {} ({how}): {}",
                 &generation.digest[..12.min(generation.digest.len())],
-                if generation.reused { "reused" } else { "staged" },
                 generation.root.display()
             ),
             None,
@@ -265,15 +352,30 @@ impl Bench<'_> {
         let profiler = if plan.profile {
             self.reporter.note("resolving the async-profiler library", None);
             warnings.push("the profile adds the async-profiler agent; its runs are slower than a run without it".to_owned());
-            Some(resolve::profiler(ctx, self.bazel, self.runner, session).await?)
+            Some(Profiler {
+                library: resolve::profiler(ctx, self.bazel, self.runner, session).await?,
+                event: plan.profile_event,
+            })
         } else {
             None
         };
-        let git = self.git_info(ctx, repo).await;
-        let launcher = Launcher::of(&generation, self.runner.clone(), repo, profiler, args.hold)?;
+        let mut launcher = Launcher::of(&generation, self.runner.clone(), repo, profiler, args.hold, &args.properties)?;
+        if plan.class_causes {
+            warnings.push(
+                "--class-causes logs the Java stack of each class load; its runs are slower, so compare only its class counts".to_owned(),
+            );
+            launcher.class_causes = true;
+        }
 
         let template = Sandbox::new(session.join(TEMPLATE_DIR));
-        session::write_template(&template, license).map_err(|error| session_failed(format!("{error:#}")))?;
+        session::write_template(&template, license, generation.config.platform_prefix.as_deref())
+            .map_err(|error| session_failed(format!("{error:#}")))?;
+        if let Some(label) = &plan.context_plugins {
+            let plugins = resolve::context_plugins(ctx, self.bazel, label).await?;
+            self.reporter
+                .note(format!("context plugins of {label}: {}", plugins.display()), None);
+            files::copy_dir_resolved(&plugins, &template.plugins()).map_err(|error| session_failed(format!("{error:#}")))?;
+        }
         let project = match &plan.project {
             Some(PlannedProject::Start(source)) => {
                 Some(session::write_project(&template, source).map_err(|error| session_failed(format!("{error:#}")))?)
@@ -288,17 +390,19 @@ impl Bench<'_> {
 
         let info = SessionInfo {
             command: plan.command.to_owned(),
-            target: args.target.clone(),
+            target,
             git,
             generation: GenerationRef {
                 path: generation.root.display().to_string(),
                 dist_digest: generation.digest.clone(),
             },
+            measure_model: Some(MeasureModel::current()),
             arms: plan.arms.clone(),
             runs: plan.runs,
             cold: plan.cold,
             hold_ms: u64::try_from(args.hold.as_millis()).unwrap_or(u64::MAX),
             profile: plan.profile,
+            profile_event: plan.profile_event,
             project: match (&plan.project, &project) {
                 (_, Some(project)) => Some(project.paths(&template).dir.display().to_string()),
                 (Some(PlannedProject::Open(dir)), None) => Some(dir.display().to_string()),
@@ -306,10 +410,16 @@ impl Bench<'_> {
             },
             project_file: project
                 .as_ref()
-                .filter(|_| plan.arms.contains(&Arm::Project))
+                .filter(|_| plan.arms.iter().any(|arm| arm.kind == ArmKind::Project))
                 .map(|project| project.file.display().to_string()),
             additional_modules: generation.config.additional_modules.clone(),
             max_load,
+            suppressed_plugin: plan.suppressed_plugin.clone(),
+            with_property: plan.with_property.clone(),
+            queries: plan.queries.clone(),
+            directory: plan.directory.as_ref().map(|directory| directory.display().to_string()),
+            context_plugins: plan.context_plugins.clone(),
+            properties: args.properties.iter().map(ToString::to_string).collect(),
             warnings,
         };
         files::write_json(&session.join(SESSION_FILE), &info).map_err(|error| session_failed(format!("{error:#}")))?;
@@ -326,7 +436,7 @@ impl Bench<'_> {
         if !plan.cold {
             for arm in &plan.arms {
                 let id = RunId {
-                    arm: *arm,
+                    arm: arm.clone(),
                     kind: RunKind::Prime,
                     index: 0,
                 };
@@ -336,7 +446,7 @@ impl Bench<'_> {
         for index in 1..=plan.runs {
             for arm in &plan.arms {
                 let id = RunId {
-                    arm: *arm,
+                    arm: arm.clone(),
                     kind: RunKind::Measured,
                     index,
                 };
@@ -344,7 +454,7 @@ impl Bench<'_> {
                     template.clone()
                 } else {
                     let prime = RunId {
-                        arm: *arm,
+                        arm: arm.clone(),
                         kind: RunKind::Prime,
                         index: 0,
                     };
@@ -365,7 +475,7 @@ impl Bench<'_> {
         // than the session is not appended.
         let digest = stage::read_digest(&running.generation.root)?;
         session::check_digest(running.info, Some(&digest)).map_err(|reason| digest_mismatch(&reason))?;
-        let sandbox = session::live_sandbox(session, id.arm);
+        let sandbox = session::live_sandbox(session, &id.arm);
         if sandbox.root.exists() {
             std::fs::remove_dir_all(&sandbox.root)
                 .map_err(|error| session_failed(format!("cannot remove {}: {error}", sandbox.root.display())))?;
@@ -375,7 +485,7 @@ impl Bench<'_> {
             let _ = std::fs::remove_dir_all(sandbox.root.join(stale));
         }
         session::own_welcome_project(&sandbox).map_err(failed)?;
-        if id.arm == Arm::EmptyEditor {
+        if matches!(id.arm.kind, ArmKind::EmptyEditor | ArmKind::CargoSync | ArmKind::FindInFiles) {
             session::open_no_readme(&sandbox).map_err(failed)?;
         }
         let name = match id.kind {
@@ -394,13 +504,15 @@ impl Bench<'_> {
             .unwrap_or_default();
         self.reporter.note(format!("{name}: starting{load_text}"), None);
         let plan = RunPlan {
-            arm: id.arm,
+            arm: id.arm.clone(),
             kind: id.kind,
             project: running.project.map(|project| project.paths(&sandbox)),
             open_project: match &running.plan.project {
                 Some(PlannedProject::Open(dir)) => Some(dir),
                 Some(PlannedProject::Start(_)) | None => None,
             },
+            queries: &running.plan.queries,
+            directory: running.plan.directory.as_deref(),
         };
         let mut facts = running.launcher.run(ctx, &run_dir, &sandbox, &plan).await;
         facts.dist_digest = Some(digest);
@@ -409,7 +521,10 @@ impl Bench<'_> {
         std::fs::create_dir_all(&run_dir).map_err(|error| session_failed(format!("cannot create {}: {error}", run_dir.display())))?;
         std::fs::rename(&sandbox.root, &kept)
             .map_err(|error| session_failed(format!("cannot move {} to {}: {error}", sandbox.root.display(), kept.display())))?;
-        let record = record::collect(&run_dir, id, facts);
+        let mut record = record::collect(&run_dir, id, facts);
+        if id.arm.kind == ArmKind::CargoSync {
+            record.notes.push(HOST_HOME_NOTE.to_owned());
+        }
         write_result(&run_dir, &record, self.reporter);
         self.publish_run(&name, &record);
         if ctx.is_cancelled() {
@@ -471,7 +586,7 @@ impl Bench<'_> {
     /// the reasons in prose too.
     fn answer(&self, summary: &Summary) -> Result<Outcome, Refusal> {
         let text = digest::render(summary);
-        let failed: Vec<&str> = summary.arms_without_valid_run().iter().map(|arm| arm.label()).collect();
+        let failed: Vec<String> = summary.arms_without_valid_run().iter().map(Arm::label).collect();
         if failed.is_empty() {
             return Outcome::new(summary, text);
         }
@@ -529,12 +644,23 @@ impl Bench<'_> {
 }
 
 /// The project of `bench project`: [`MARKDOWN_PROJECT`], else a directory relative to `working_dir` with a file to
-/// open. Any other argument is a usage refusal.
-pub(crate) fn project_source(arg: &str, working_dir: &Path) -> Result<ProjectSource, Refusal> {
+/// open, which `in_place` opens where it is. Any other argument is a usage refusal, and so is `in_place` with
+/// [`MARKDOWN_PROJECT`].
+pub(crate) fn project_source(arg: &str, working_dir: &Path, in_place: bool) -> Result<ProjectSource, Refusal> {
     if arg == MARKDOWN_PROJECT {
+        if in_place {
+            return Err(Refusal::usage(format!(
+                "--in-place needs a project directory: the session generates `{MARKDOWN_PROJECT}` in each sandbox"
+            )));
+        }
         return Ok(ProjectSource::Markdown);
     }
-    let dir = working_dir.join(arg);
+    // `.` stays out of the path, so the IDE and the directory pass of the find-in-files arm see the plain directory
+    let dir: PathBuf = working_dir
+        .join(arg)
+        .components()
+        .filter(|component| *component != std::path::Component::CurDir)
+        .collect();
     if !dir.is_dir() {
         return Err(Refusal::usage(format!(
             "the project {} is not a directory, and it is not `{MARKDOWN_PROJECT}`",
@@ -542,6 +668,7 @@ pub(crate) fn project_source(arg: &str, working_dir: &Path) -> Result<ProjectSou
         )));
     }
     match session::first_file(&dir) {
+        Ok(Some(_)) if in_place => Ok(ProjectSource::InPlace(dir)),
         Ok(Some(_)) => Ok(ProjectSource::Dir(dir)),
         Ok(None) => Err(Refusal::usage(format!(
             "the project {} has no file to open: it needs a file that is not hidden at its top level",

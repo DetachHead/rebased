@@ -1,21 +1,16 @@
-//! What the host Bazel built for a session: the `.dist` directory and its config, the JBR of the row launcher, and the
-//! async-profiler library.
+//! What the host Bazel built for a session: the `.dist` directory and its config, the jar of the in-memory Java
+//! preferences, and the async-profiler library.
 //!
-//! The JBR is the `java` of the row launcher, `<launcher>.launch.json` beside the built binary, because that is the
-//! JBR the row runs with. The JBR that `avl-wire`'s runtime descriptor names is the archive for a guest, not for this
-//! host.
+//! The distribution holds its JBR, as a production distribution does, so the stage takes the JBR from the `.dist`
+//! directory. The JBR that `avl-wire`'s runtime descriptor names is the archive for a guest, not for this host.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context, bail};
 use avl_base::{Exit, Refusal, RefusalExt};
-use avl_host_sys::fs::real_path;
 use avl_host_sys::guest::BazelHost;
 use avl_host_sys::{Ctx, Runner, SpawnOptions};
-use serde::Deserialize;
 
-use super::files;
 use super::stage::Sources;
 use crate::lane::Bazel;
 
@@ -29,6 +24,10 @@ const UNZIP_TIMEOUT: Duration = Duration::from_secs(60);
 /// The opened packages of the checkout, which the Starter reads too.
 pub(crate) const OPENED_PACKAGES: &str = "community/platform/platform-impl/resources/META-INF/OpenedPackages.txt";
 
+/// The target of the jar of the in-memory Java preferences, which a session builds with the distribution. See
+/// [`super::launch::PREFERENCES_FACTORY`].
+pub(crate) const PREFERENCES_TARGET: &str = "@community//tools/vm/bench-preferences";
+
 /// The suffix of the label of a self-contained distribution.
 const DIST_SUFFIX: &str = "_dist";
 
@@ -36,10 +35,10 @@ fn unsupported(message: impl Into<String>) -> Refusal {
     Refusal::new("bench_dist_unsupported", Exit::USAGE, message)
 }
 
-/// The row launcher of a distribution label: `//build:idea_dist` is the distribution of `//build:idea`.
-pub(crate) fn launcher_label(target: &str) -> Result<String, Refusal> {
+/// Refuses a label that does not name a self-contained distribution, such as `//build:idea_dist`, before the build.
+pub(crate) fn check_dist_label(target: &str) -> Result<(), Refusal> {
     match target.strip_suffix(DIST_SUFFIX) {
-        Some(launcher) if launcher.contains(':') && !launcher.ends_with(':') => Ok(launcher.to_owned()),
+        Some(row) if row.contains(':') && !row.ends_with(':') => Ok(()),
         _ => Err(Refusal::usage(format!(
             "--target {target} is not the label of a self-contained distribution, such as //build:idea_dist"
         ))),
@@ -55,35 +54,12 @@ pub(crate) fn dist_outputs(files: &str) -> (Option<&str>, Option<&str>) {
     )
 }
 
-/// The binary of a launcher label among the lines of `cquery --output=files`: the file with the name of the target.
-pub(crate) fn launcher_binary<'a>(files: &'a str, label: &str) -> Option<&'a str> {
-    let name = label.rsplit_once(':').map_or(label, |(_, name)| name);
-    files.lines().map(str::trim).find(|line| line.rsplit('/').next() == Some(name))
-}
-
-/// The `java` of the launch manifest beside the launcher binary, as a runfiles path of the binary.
-pub(crate) fn launcher_java(binary: &Path) -> anyhow::Result<PathBuf> {
-    #[derive(Deserialize)]
-    struct Manifest {
-        java: String,
-    }
-    let manifest_path = PathBuf::from(format!("{}.launch.json", binary.display()));
-    let text = files::read_text(&manifest_path)?;
-    let manifest: Manifest = serde_json::from_str(&text).with_context(|| format!("{} has no `java` field", manifest_path.display()))?;
-    Ok(PathBuf::from(format!("{}.runfiles", binary.display())).join(manifest.java))
-}
-
-/// The home of the JBR of a `java` runfile: the real path, two levels up from `bin/java`.
-pub(crate) fn jbr_home(java: &Path) -> anyhow::Result<PathBuf> {
-    let real = real_path(java).with_context(|| format!("cannot resolve {}", java.display()))?;
-    let home = real
-        .parent()
-        .filter(|bin| bin.file_name().is_some_and(|name| name == "bin"))
-        .and_then(Path::parent);
-    match home {
-        Some(home) => Ok(home.to_path_buf()),
-        None => bail!("{} is not a bin/java of a JBR home", real.display()),
-    }
+/// The class jar among the lines of `cquery --output=files` of [`PREFERENCES_TARGET`].
+pub(crate) fn preferences_jar(files: &str) -> Option<&str> {
+    files
+        .lines()
+        .map(str::trim)
+        .find(|line| Path::new(line).extension().is_some_and(|extension| extension == "jar") && !line.ends_with("-src.jar"))
 }
 
 /// An output path of `cquery`, which is relative to the execution root.
@@ -95,8 +71,8 @@ async fn output_path(ctx: &Ctx, bazel: &Bazel, line: &str) -> Result<PathBuf, Re
     Ok(bazel.execution_root(ctx).await?.join(path))
 }
 
-/// The sources of the generation of `target`, after the build of `target` and its launcher.
-pub(crate) async fn sources(ctx: &Ctx, bazel: &Bazel, repo_root: &Path, target: &str, launcher: &str) -> Result<Sources, Refusal> {
+/// The sources of the generation of `target`, after the build of `target` and of [`PREFERENCES_TARGET`].
+pub(crate) async fn sources(ctx: &Ctx, bazel: &Bazel, repo_root: &Path, target: &str) -> Result<Sources, Refusal> {
     let files = bazel
         .query(ctx, "cquery", &["--output=files".to_owned(), target.to_owned()])
         .await?;
@@ -110,29 +86,44 @@ pub(crate) async fn sources(ctx: &Ctx, bazel: &Bazel, repo_root: &Path, target: 
         Some(config) => output_path(ctx, bazel, config).await?,
         None => dist.with_extension("ide.config"),
     };
-    if !dist.join("core-classpath.txt").is_file() {
-        return Err(unsupported(format!(
-            "{} has no core-classpath.txt, so the Starter-shaped launch cannot start it",
-            dist.display()
-        )));
-    }
-    let launcher_files = bazel
-        .query(ctx, "cquery", &["--output=files".to_owned(), launcher.to_owned()])
+    let files = bazel
+        .query(ctx, "cquery", &["--output=files".to_owned(), PREFERENCES_TARGET.to_owned()])
         .await?;
-    let Some(binary) = launcher_binary(&launcher_files, launcher) else {
-        return Err(unsupported(format!("bazel cquery did not report the binary of {launcher}")));
+    let Some(preferences) = preferences_jar(&files) else {
+        return Err(unsupported(format!("{PREFERENCES_TARGET} has no jar output")));
     };
-    let binary = output_path(ctx, bazel, binary).await?;
-    let jbr = launcher_java(&binary)
-        .and_then(|java| jbr_home(&java))
-        .map_err(|error| unsupported(format!("the JBR of {launcher}: {error:#}")))?;
     Ok(Sources {
         target: target.to_owned(),
         dist,
         config,
-        jbr,
         opened_packages: repo_root.join(OPENED_PACKAGES),
+        preferences: output_path(ctx, bazel, preferences).await?,
     })
+}
+
+/// The plugins directory of the `context_plugin_dir` `label` among the lines of `cquery --output=files`: the
+/// directory `<name>` beside the manifest, which holds a link for each file and each directory tree of its plugins at
+/// its path below `plugins/`. A label without a name, and a target with no output below that directory, have none.
+pub(crate) fn context_plugins_dir<'a>(label: &str, files: &'a str) -> Option<&'a str> {
+    let name = label
+        .rsplit_once(':')
+        .map_or_else(|| label.rsplit('/').next().unwrap_or(label), |(_, name)| name);
+    let marker = format!("/{name}/");
+    files.lines().map(str::trim).find_map(|line| {
+        let index = line.find(&marker)?;
+        Some(&line[..index + marker.len() - 1])
+    })
+}
+
+/// The plugins directory of the `context_plugin_dir` `label`, after its build. See [`context_plugins_dir`].
+pub(crate) async fn context_plugins(ctx: &Ctx, bazel: &Bazel, label: &str) -> Result<PathBuf, Refusal> {
+    let files = bazel.query(ctx, "cquery", &["--output=files".to_owned(), label.to_owned()]).await?;
+    let Some(dir) = context_plugins_dir(label, &files) else {
+        return Err(Refusal::usage(format!(
+            "--context-plugins {label} has no output below its own name, so it is no context_plugin_dir"
+        )));
+    };
+    output_path(ctx, bazel, dir).await
 }
 
 /// The async-profiler jar among the lines of `cquery --output=files`.

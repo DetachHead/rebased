@@ -10,9 +10,13 @@ import com.jetbrains.python.PyNames
 import com.jetbrains.python.PyTokenTypes
 import com.jetbrains.python.codeInsight.stdlib.PyStdlibTypeProvider
 import com.jetbrains.python.codeInsight.typing.PyTypingTypeProvider.Companion.getType
+import com.jetbrains.python.codeInsight.typing.PyTypingTypeProvider.Companion.isFinalClass
+import com.jetbrains.python.psi.AccessDirection
+import com.jetbrains.python.psi.PyAsPattern
 import com.jetbrains.python.psi.PyAssertStatement
 import com.jetbrains.python.psi.PyAssignmentExpression
 import com.jetbrains.python.psi.PyBinaryExpression
+import com.jetbrains.python.psi.PyBoolLiteralExpression
 import com.jetbrains.python.psi.PyCallExpression
 import com.jetbrains.python.psi.PyCaseClause
 import com.jetbrains.python.psi.PyClass
@@ -20,12 +24,16 @@ import com.jetbrains.python.psi.PyConditionalExpression
 import com.jetbrains.python.psi.PyConditionalStatementPart
 import com.jetbrains.python.psi.PyDisjointBaseUtil.areDisjoint
 import com.jetbrains.python.psi.PyExpression
+import com.jetbrains.python.psi.PyFunction
 import com.jetbrains.python.psi.PyGeneratorExpression
-import com.jetbrains.python.psi.PyKnownDecorator
-import com.jetbrains.python.psi.PyKnownDecoratorUtil
+import com.jetbrains.python.psi.PyGroupPattern
 import com.jetbrains.python.psi.PyListLiteralExpression
+import com.jetbrains.python.psi.PyLiteralPattern
 import com.jetbrains.python.psi.PyMatchStatement
+import com.jetbrains.python.psi.PyNoneLiteralExpression
+import com.jetbrains.python.psi.PyOrPattern
 import com.jetbrains.python.psi.PyParenthesizedExpression
+import com.jetbrains.python.psi.PyPattern
 import com.jetbrains.python.psi.PyPrefixExpression
 import com.jetbrains.python.psi.PyQualifiedExpression
 import com.jetbrains.python.psi.PyRecursiveElementVisitor
@@ -35,6 +43,7 @@ import com.jetbrains.python.psi.PySetLiteralExpression
 import com.jetbrains.python.psi.PyTargetExpression
 import com.jetbrains.python.psi.PyTupleExpression
 import com.jetbrains.python.psi.PyUtil
+import com.jetbrains.python.psi.PyValuePattern
 import com.jetbrains.python.psi.impl.PyBuiltinCache
 import com.jetbrains.python.psi.impl.PyEvaluator
 import com.jetbrains.python.psi.impl.PyPsiUtils
@@ -49,9 +58,12 @@ import com.jetbrains.python.psi.types.PyStructuralType
 import com.jetbrains.python.psi.types.PyTupleType
 import com.jetbrains.python.psi.types.PyType
 import com.jetbrains.python.psi.types.PyTypeChecker
+import com.jetbrains.python.psi.types.PyTypeChecker.containsAny
 import com.jetbrains.python.psi.types.PyTypeChecker.isUnknown
+import com.jetbrains.python.psi.types.PyTypeUtil.asUnionSequence
 import com.jetbrains.python.psi.types.PyTypeUtil.inheritsAny
 import com.jetbrains.python.psi.types.PyTypeUtil.toStream
+import com.jetbrains.python.psi.types.PyTypeVarType
 import com.jetbrains.python.psi.types.PyUnionType
 import com.jetbrains.python.psi.types.TypeEvalContext
 import com.jetbrains.python.psi.types.isNoneType
@@ -127,9 +139,19 @@ class PyTypeAssertionEvaluator(private var myPositive: Boolean) : PyRecursiveEle
     if (lhs == null || rhs == null) return
 
     val operator = node.operator
-    val isOrEqualsOperator = node.isOperator(PyNames.IS) || PyTokenTypes.EQEQ == operator
-    if (isOrEqualsOperator || node.isOperator("isnot") || PyTokenTypes.NE == operator || PyTokenTypes.NE_OLD == operator) {
-      setPositive(isOrEqualsOperator) { processIsOrEquals(lhs, rhs) }
+    val isIdentity = node.isOperator(PyNames.IS) || node.isOperator("isnot")
+    val isEquality = PyTokenTypes.EQEQ == operator || PyTokenTypes.NE == operator || PyTokenTypes.NE_OLD == operator
+    if (isIdentity || isEquality) {
+      val isPositiveOperator = node.isOperator(PyNames.IS) || PyTokenTypes.EQEQ == operator
+      val chainAwareLhs = node.chainAwareLeftExpression()
+      // In `a == b == c`, the right comparison is `b == c`. Only a true chain of `==` or `is` proves that each comparison is true.
+      val isChain = chainAwareLhs !== node.leftExpression
+      val comparedLhs = when {
+        !isChain -> lhs
+        isPositiveOperator -> PyPsiUtils.flattenParens(chainAwareLhs)
+        else -> null
+      }
+      setPositive(isPositiveOperator) { processIsOrEquals(lhs, rhs, isIdentity, isChain, comparedLhs) }
     }
 
     if (PyTokenTypes.IN_KEYWORD == operator || node.isOperator("notin")) {
@@ -137,17 +159,25 @@ class PyTypeAssertionEvaluator(private var myPositive: Boolean) : PyRecursiveEle
     }
   }
 
-  private fun processIsOrEquals(lhs: PyExpression, rhs: PyExpression) {
-    val leftBoolean = PyEvaluator.evaluateNoResolve(lhs, Boolean::class.java)
-    if (leftBoolean != null) {
-      setPositive(leftBoolean) { rhs.accept(this) }
-      return
-    }
+  /**
+   * @param isChain whether [lhs] is the comparison before [rhs] in a chain such as `a == b == c`
+   * @param comparedLhs the left operand of the comparison of [rhs], or `null` when a true edge does not prove that this
+   * comparison is true, as in a negated chain `a != b != c`
+   */
+  private fun processIsOrEquals(lhs: PyExpression, rhs: PyExpression, isIdentity: Boolean, isChain: Boolean, comparedLhs: PyExpression?) {
+    // `a == b == False` means `a == b and b == False`, not `(a == b) == False`
+    if (!isChain) {
+      val leftBoolean = PyEvaluator.evaluateNoResolve(lhs, Boolean::class.java)
+      if (leftBoolean != null) {
+        setPositive(leftBoolean) { rhs.accept(this) }
+        return
+      }
 
-    val rightBoolean = PyEvaluator.evaluateNoResolve(rhs, Boolean::class.java)
-    if (rightBoolean != null) {
-      setPositive(rightBoolean) { lhs.accept(this) }
-      return
+      val rightBoolean = PyEvaluator.evaluateNoResolve(rhs, Boolean::class.java)
+      if (rightBoolean != null) {
+        setPositive(rightBoolean) { lhs.accept(this) }
+        return
+      }
     }
 
     if (isNone(lhs)) {
@@ -173,10 +203,63 @@ class PyTypeAssertionEvaluator(private var myPositive: Boolean) : PyRecursiveEle
     }
 
     val positive = myPositive
-    pushAssertion(lhs, myPositive) { context ->
+    val suggestedType: (TypeEvalContext) -> PyType? = { context ->
       val type: PyType? = getLiteralType(rhs, context)
       if (positive || type is PyLiteralType) type else null
     }
+    if (isIdentity || !positive) {
+      pushAssertion(lhs, positive, suggestedType)
+    }
+    else {
+      pushAssertion(lhs, false, suggestedType, ::createEqualityAssertionType)
+    }
+    if (positive && comparedLhs != null) {
+      // A comparison that is never true makes its true edge unreachable, also when no operand can be narrowed.
+      // The assertion has no target, so the operand types after the condition do not change.
+      myStack.push(Assertion(null) { context ->
+        if (canNeverCompareTrue(context.getType(comparedLhs), context.getType(rhs), isIdentity, context)) Ref(PyNeverType.NEVER) else null
+      })
+    }
+  }
+
+  /**
+   * Narrows [initial] on the positive edge of an equality check (`==`, `!=`) against the [suggested] types.
+   *
+   * Unlike identity, equality can hold between unrelated types, e.g. `Decimal(0) == 0`. Members of [initial] that are
+   * unrelated to every suggested type are therefore kept as is when a comparison method of either operand can still
+   * return `True`. All other members go through the regular [createAssertionType] intersection.
+   */
+  private fun createEqualityAssertionType(
+    initial: PyType?,
+    suggested: PyType?,
+    context: TypeEvalContext,
+  ): Ref<PyType?>? {
+    if (suggested == null) return null
+    val candidates = suggested.asUnionSequence().toList()
+    fun isRelated(type: PyType?) = candidates.any { match(type, it, context) || match(it, type, context) }
+
+    val (preservedTypes, remainingTypes) = initial.asUnionSequence().partition { type ->
+      if (type is PyTypeVarType) {
+        // Keep the type parameter itself, not its bound, when any type it stands for can compare equal.
+        type.effectiveBound.asUnionSequence().any { bound ->
+          isRelated(bound) || canEqualUnrelated(bound, candidates, context)
+        }
+      }
+      else {
+        // Two builtin literals are equal only when they are the same literal. An enum member of a builtin mixin, as in
+        // `class Number(IntEnum)`, can be equal to a builtin literal.
+        val comparable = if (type.isBuiltinLiteral) candidates.filter { !it.isBuiltinLiteral } else candidates
+        !type.isNoneType && !type.containsAny(context = context) &&
+        !isRelated(type) && canEqualUnrelated(type, comparable, context)
+      }
+    }
+    val narrowed = if (remainingTypes.isEmpty()) {
+      PyNeverType.NEVER
+    }
+    else {
+      createAssertionType(PyUnionType.unionOrUnknown(remainingTypes), suggested, true, isStrictNarrowingAllowed, context)?.get()
+    }
+    return Ref(PyUnionType.unionOrUnknown(preservedTypes + narrowed))
   }
 
   /**
@@ -206,17 +289,25 @@ class PyTypeAssertionEvaluator(private var myPositive: Boolean) : PyRecursiveEle
   private fun processIn(lhs: PyExpression, rhs: PyExpression) {
     if (rhs is PyTupleExpression || rhs is PyListLiteralExpression || rhs is PySetLiteralExpression) {
       val positive = myPositive
-      pushAssertion(lhs, myPositive) { context ->
+      val suggestedType: (TypeEvalContext) -> PyType? = suggestedType@{ context ->
         val elements = rhs.elements
         val types: MutableList<PyType?> = ArrayList(elements.size)
         val noneType = PyBuiltinCache.getInstance(rhs).noneType
         for (element in elements) {
           val type: PyType? = if (isNone(element)) noneType else getLiteralType(element, context)
+          // An element that is not a literal can be equal to any value
+          if (type == null && positive) return@suggestedType null
           if (type != null && (positive || type === noneType || type is PyLiteralType)) {
             types.add(type)
           }
         }
         if (types.isEmpty()) null else PyUnionType.unionOrUnknown(types)
+      }
+      if (positive) {
+        pushAssertion(lhs, allowAnyExpr = false, suggestedType, ::createEqualityAssertionType)
+      }
+      else {
+        pushAssertion(lhs, positive, suggestedType)
       }
     }
   }
@@ -239,8 +330,35 @@ class PyTypeAssertionEvaluator(private var myPositive: Boolean) : PyRecursiveEle
     if (pattern == null) return
     val matchStatement = node.parent
     if (matchStatement is PyMatchStatement) {
-      pushAssertion(matchStatement.subject, myPositive) { context -> context.getType(pattern) }
+      val suggestedType: (TypeEvalContext) -> PyType? = { context -> context.getType(pattern) }
+      if (myPositive && isEqualityPattern(pattern)) {
+        pushAssertion(matchStatement.subject, allowAnyExpr = false, suggestedType, ::createEqualityAssertionType)
+      }
+      else {
+        pushAssertion(matchStatement.subject, myPositive, suggestedType)
+      }
     }
+  }
+
+  /**
+   * A literal pattern and a value pattern compare the subject with `==`. The literals `None`, `True` and `False` compare it with `is`.
+   * The equality narrowing keeps each member that the identity narrowing keeps, so one `==` alternative is sufficient.
+   */
+  private fun isEqualityPattern(pattern: PyPattern): Boolean {
+    return getLiteralAlternatives(pattern)?.any { alternative ->
+      alternative !is PyLiteralPattern || alternative.expression.let { it !is PyNoneLiteralExpression && it !is PyBoolLiteralExpression }
+    } == true
+  }
+
+  /**
+   * The literal patterns and value patterns that [pattern] consists of, or `null` if it has another kind of pattern.
+   */
+  private fun getLiteralAlternatives(pattern: PyPattern): List<PyPattern>? = when (pattern) {
+    is PyValuePattern, is PyLiteralPattern -> listOf(pattern)
+    is PyAsPattern -> getLiteralAlternatives(pattern.getPattern())
+    is PyGroupPattern -> getLiteralAlternatives(pattern.pattern)
+    is PyOrPattern -> pattern.alternatives.flatMap { getLiteralAlternatives(it) ?: return null }
+    else -> null
   }
 
   /**
@@ -273,25 +391,34 @@ class PyTypeAssertionEvaluator(private var myPositive: Boolean) : PyRecursiveEle
     forceStrictNarrow: Boolean,
     suggestedType: (TypeEvalContext) -> PyType?,
   ) {
+    pushAssertion(expr, allowAnyExpr, suggestedType) { initial, suggested, context ->
+      createAssertionType(initial, suggested, positive, forceStrictNarrow, context)
+    }
+  }
+
+  private fun pushAssertion(
+    expr: PyExpression?,
+    allowAnyExpr: Boolean,
+    suggestedType: (TypeEvalContext) -> PyType?,
+    narrowType: (PyType?, PyType?, TypeEvalContext) -> Ref<PyType?>?,
+  ) {
     var expr = expr
     expr = PyPsiUtils.flattenParens(expr)
     if (expr is PySequenceExpression) {
       val elements = expr.elements
       for (i in elements.indices) {
-        pushAssertion(elements[i], positive, allowAnyExpr, forceStrictNarrow, getIteratedType(suggestedType, i))
+        pushAssertion(elements[i], allowAnyExpr, getIteratedType(suggestedType, i), narrowType)
       }
     }
     else if (expr is PyAssignmentExpression) {
-      pushAssertion(expr.target, positive, allowAnyExpr, forceStrictNarrow, suggestedType)
+      pushAssertion(expr.target, allowAnyExpr, suggestedType, narrowType)
     }
     else if (expr != null) {
       val target: PyExpression = expr
       val typeCallback = InstructionTypeCallback { context ->
-        createAssertionType(
+        narrowType(
           context.getType(target),
           suggestedType(context),
-          positive,
-          forceStrictNarrow,
           context
         )
       }
@@ -307,6 +434,102 @@ class PyTypeAssertionEvaluator(private var myPositive: Boolean) : PyRecursiveEle
 
   class Assertion(@JvmField val element: PyQualifiedExpression?, val typeEvalFunction: InstructionTypeCallback)
   companion object {
+    private const val NE = "__ne__"
+
+    /**
+     * Instances of these builtin classes are equal only to values of the same group.
+     * Their subclasses overriding comparison are deliberately ignored, so that `int | str` is still narrowed by `== "a"`.
+     */
+    private val BUILTIN_EQUALITY_GROUPS = mapOf(
+      PyNames.TYPE_INT to 0, "bool" to 0, PyNames.TYPE_FLOAT to 0, PyNames.TYPE_COMPLEX to 0,
+      PyNames.TYPE_STR to 1,
+      PyNames.TYPE_BYTES to 2,
+    )
+
+    private val PyType?.isBuiltinLiteral: Boolean
+      get() = this is PyLiteralType && isBuiltin
+
+    /**
+     * Returns `true` when no value of [left] can be identical to ([isIdentity]) or equal to a value of [right].
+     */
+    fun canNeverCompareTrue(left: PyType?, right: PyType?, isIdentity: Boolean, context: TypeEvalContext): Boolean {
+      val rightMembers = right.asUnionSequence().toList()
+      return left.asUnionSequence().all { leftMember ->
+        rightMembers.all { rightMember -> canNeverCompareTrueMembers(leftMember, rightMember, isIdentity, context) }
+      }
+    }
+
+    private fun canNeverCompareTrueMembers(left: PyType?, right: PyType?, isIdentity: Boolean, context: TypeEvalContext): Boolean {
+      if (left !is PyClassType || right !is PyClassType || left.isDefinition || right.isDefinition) return false
+      if (listOf(left, right).any { isUnknown(it, context) || it.inheritsAny(context) }) return false
+      // Two builtin literals of one class are equal only when they are the same literal
+      if (left.isBuiltinLiteral && right.isBuiltinLiteral && left.pyClass == right.pyClass) {
+        return !PyTypeChecker.match(left, right, context)
+      }
+      // A value of a class can be equal or identical to a value of its subclass
+      if (left.pyClass.isSubclass(right.pyClass, context) || right.pyClass.isSubclass(left.pyClass, context)) return false
+      if (isIdentity) {
+        // A variable of `float` or `complex` can hold an `int`
+        val group = equalityGroup(left, context)
+        return (group == null || group != equalityGroup(right, context)) && intersect(left, right, context) is PyNeverType
+      }
+      return !canEqualUnrelated(left, listOf(right), context) && !canEqualUnrelated(right, listOf(left), context)
+    }
+
+    /**
+     * `None` compares by identity. A builtin [type] is equal only to a value of its own equality group, or to a value whose
+     * class defines its own comparison. A value of an equality group cannot define its own comparison.
+     */
+    private fun canEqualUnrelated(type: PyType?, candidates: List<PyType?>, context: TypeEvalContext): Boolean {
+      val comparable = candidates.filter { !it.isNoneType }
+      val group = equalityGroup(type, context)
+                  ?: return comparable.isNotEmpty() &&
+                            (canHaveCustomEquality(type, context) ||
+                             comparable.any { equalityGroup(it, context) == null && canHaveCustomEquality(it, context) })
+      return comparable.any { candidate ->
+        val candidateGroup = equalityGroup(candidate, context)
+        candidateGroup == group || candidateGroup == null && canHaveCustomEquality(candidate, context)
+      }
+    }
+
+    /**
+     * Returns the equality group of a builtin [type]. An enum with members and a builtin mixin, as in `class Number(IntEnum)`,
+     * cannot have a subclass. So it is in the group of the builtin class that defines its `__eq__` and `__ne__`.
+     */
+    private fun equalityGroup(type: PyType?, context: TypeEvalContext): Int? {
+      if (type !is PyClassType || type.isDefinition) return null
+      if (type.isBuiltin) return BUILTIN_EQUALITY_GROUPS[type.pyClass.name]
+      if (!PyStdlibTypeProvider.isFinalEnum(type.pyClass, context)) return null
+      val groups = listOf(PyNames.EQ, NE).flatMap { name ->
+        val members = type.resolveMember(name, null, AccessDirection.READ, PyResolveContext.defaultContext(context))
+        if (members.isNullOrEmpty()) return null
+        members.map { member ->
+          val definingClass = (member.element as? PyFunction)?.containingClass ?: return null
+          if (!PyBuiltinCache.getInstance(definingClass).isBuiltin(definingClass)) return null
+          BUILTIN_EQUALITY_GROUPS[definingClass.name] ?: return null
+        }
+      }
+      return groups.distinct().singleOrNull()
+    }
+
+    /**
+     * Returns `false` only when [type] is known to compare with the default `object` implementation:
+     * a builtin literal, or a final class, an enum with members or an enum member that resolves both `__eq__` and `__ne__`
+     * to `object`.
+     * Open classes can get a custom comparison in a subclass.
+     */
+    private fun canHaveCustomEquality(type: PyType?, context: TypeEvalContext): Boolean {
+      if (type !is PyClassType || type.isDefinition) return true
+      if (type is PyLiteralType && type.isBuiltin) return false
+      if (type !is PyLiteralType && !isFinalClass(type.pyClass, context)) return true
+      val objectClass = PyBuiltinCache.getInstance(type.pyClass).objectType?.pyClass ?: return true
+      return listOf(PyNames.EQ, NE).any { name ->
+        val members = type.resolveMember(name, null, AccessDirection.READ, PyResolveContext.defaultContext(context))
+        members.isNullOrEmpty() || members.any { (it.element as? PyFunction)?.containingClass != objectClass }
+      }
+    }
+
+
     private fun isSafeForNegativeAssertion(expression: PyExpression, context: TypeEvalContext): Boolean {
       val elements: MutableList<PyExpression> = expandClassInfoExpressions(expression)
       return elements.isNotEmpty() && elements.all { isSafeClassInfoReference(it, context) }
@@ -468,13 +691,12 @@ class PyTypeAssertionEvaluator(private var myPositive: Boolean) : PyRecursiveEle
     }
 
 
-    private fun isFinal(classType: PyClassType, context: TypeEvalContext): Boolean {
-      val deco = PyKnownDecoratorUtil.getKnownDecorators(classType.pyClass, context)
-      return deco.contains(PyKnownDecorator.TYPING_FINAL) || deco.contains(PyKnownDecorator.TYPING_FINAL_EXT)
-    }
-
     private fun isLiteralOrNoneType(type: PyType?): Boolean {
       return type is PyLiteralType || type.isNoneType
+    }
+
+    private fun isBuiltinLiteralOrNoneType(type: PyType?): Boolean {
+      return type is PyLiteralType && type.isBuiltin || type.isNoneType
     }
 
     private fun intersect(
@@ -490,10 +712,14 @@ class PyTypeAssertionEvaluator(private var myPositive: Boolean) : PyRecursiveEle
       }
 
       if (initial is PyClassType && suggested is PyClassType) {
+        // A builtin literal and `None` each have one value, and the checks above found that the two values differ
+        if (isBuiltinLiteralOrNoneType(initial) && isBuiltinLiteralOrNoneType(suggested)) {
+          return PyNeverType.NEVER
+        }
         if (areDisjoint(initial, suggested, context)) {
           return PyNeverType.NEVER
         }
-        if (isFinal(initial, context) || isFinal(suggested, context)) {
+        if (isFinalClass(initial.pyClass, context) || isFinalClass(suggested.pyClass, context)) {
           if (!PyTypeChecker.match(initial, suggested, context) && !PyTypeChecker.match(suggested, initial, context)) {
             return PyNeverType.NEVER
           }
@@ -609,4 +835,18 @@ class PyTypeAssertionEvaluator(private var myPositive: Boolean) : PyRecursiveEle
       return false
     }
   }
+}
+
+/**
+ * Returns the left operand that the comparison compares. In the chain `a < b < c`, the right comparison `b < c` compares `b`.
+ */
+internal fun PyBinaryExpression.chainAwareLeftExpression(): PyExpression? {
+  val left = leftExpression
+  if (PyTokenTypes.COMPARISON_OPERATIONS.contains(operator)) {
+    val leftComparison = left as? PyBinaryExpression
+    if (leftComparison != null && PyTokenTypes.COMPARISON_OPERATIONS.contains(leftComparison.operator)) {
+      return leftComparison.rightExpression
+    }
+  }
+  return left
 }

@@ -1,4 +1,4 @@
-// Copyright 2000-2025 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
+// Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.intellij.python.lsp.core
 
 import com.intellij.python.pyproject.model.evolution.evoPyProjects
@@ -18,17 +18,21 @@ import com.intellij.lang.LangBundle
 import com.intellij.modcommand.ModCommandAction
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.readAction
 import com.intellij.openapi.application.runReadActionBlocking
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
+import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.markup.EffectType
 import com.intellij.openapi.editor.markup.TextAttributes
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.module.Module
 import com.intellij.openapi.module.ModuleUtilCore
 import com.intellij.openapi.options.SearchableConfigurable
@@ -70,6 +74,7 @@ import com.intellij.platform.lsp.api.customization.LspInlayHintSupport
 import com.intellij.platform.lsp.api.customization.LspOptimizeImportsCustomizer
 import com.intellij.platform.lsp.api.customization.LspOptimizeImportsDisabled
 import com.intellij.platform.lsp.api.lsWidget.LspClientWidgetItem
+import com.intellij.platform.lsp.api.lsWidget.LspWidgetInternalService
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
@@ -92,11 +97,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.eclipse.lsp4j.ClientCapabilities
 import org.eclipse.lsp4j.ConfigurationItem
 import org.eclipse.lsp4j.Diagnostic
 import org.eclipse.lsp4j.DiagnosticSeverity
 import org.eclipse.lsp4j.ExecuteCommandParams
 import org.eclipse.lsp4j.InitializeResult
+import org.eclipse.lsp4j.VersionedTextDocumentIdentifier
+import org.eclipse.lsp4j.jsonrpc.ResponseErrorException
 import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.annotations.Nls
 import java.util.Collections
@@ -181,8 +189,12 @@ abstract class PyLspToolIntegrationProvider : LspIntegrationProvider {
       override fun createWidgetMainAction(): AnAction =
         OpenPyExternalToolsSettingsAction(widgetActionText, getIcon(lspClient))
 
+      // The platform links the server log only from the notifications of the server, and its error output only after a
+      // crash, so the item offers the log of a server that runs too.
       override fun createWidgetInlineActions(): List<AnAction> =
-        super.createWidgetInlineActions() + OpenPyExternalToolsSettingsAction()
+        super.createWidgetInlineActions() +
+        service<LspWidgetInternalService>().createShowServerLogAction(lspClient) +
+        OpenPyExternalToolsSettingsAction()
     }
 
   abstract fun getDescriptor(module: Module): PyLspToolDescriptor
@@ -484,6 +496,12 @@ private const val NO_VERSION: String = ""
 private val GLOB_CHARACTERS: CharArray = charArrayOf('*', '?', '[', ']', '{', '}')
 
 /**
+ * Guards the application-wide IDs of the command actions. Two servers of one tool can initialize at the same time, and
+ * each one replaces the actions of the other one under the same IDs.
+ */
+private val commandActionIdsLock = Any()
+
+/**
  * Base class for a Python LSP tool descriptor.
  *
  * The server answers for the content roots of [servedModules], which holds [module] alone by
@@ -755,40 +773,62 @@ abstract class PyLspToolDescriptor(
       // The owner gets its parent only after the loop, so no other thread disposes it while the list grows.
       val registration = Disposer.newDisposable("$presentableName command actions")
       Disposer.register(registration) {
-        for ((actionId, action) in registered) {
-          // Another server of this tool can have taken the ID since, see PY-86023.
-          if (actionManager.getAction(actionId) === action) actionManager.unregisterAction(actionId)
+        synchronized(commandActionIdsLock) {
+          for ((actionId, action) in registered) {
+            // Another server of this tool can have taken the ID since, see PY-86023.
+            if (actionManager.getAction(actionId) === action) actionManager.unregisterAction(actionId)
+          }
+          registered.clear()
         }
-        registered.clear()
       }
       var complete = false
       try {
         for (command in commandProvider.commands) {
           val actionId = "LSP.Command.$presentableName.$command"
-          if (actionManager.getAction(actionId) != null) {
-            // workaround for PY-86023
-            actionManager.unregisterAction(actionId)
-          }
-          if (command in commandDescriptions && commandDescriptions[command] == null) continue
+          val hidden = command in commandDescriptions && commandDescriptions[command] == null
           val text = "${params.serverInfo?.name ?: presentableName}: " + (commandDescriptions[command] ?: command)
-          val action = object : AnAction(text) {
-            override fun actionPerformed(e: AnActionEvent) {
-              val lspServerManager = LspClientManager.getInstance(project)
+          val takesDocument = command in documentCommands
+          val action = if (hidden) null else object : AnAction(text) {
+            private val providerClass: Class<out LspIntegrationProvider>?
+              get() = if (this@PyLspToolDescriptor::supportProvider.isInitialized) supportProvider::class.java else null
 
-              lspServerManager
-                .getClients(supportProvider::class.java)
-                .firstOrNull()
-                ?.let { server ->
-                  project.service<PyLspService>().cs.launch {
-                    server.sendRequest {
-                      it.workspaceService.executeCommand(ExecuteCommandParams(command, null))
-                    }
+            override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
+
+            override fun update(e: AnActionEvent) {
+              if (takesDocument) e.presentation.isEnabled = providerClass?.let { documentTarget(e, it) } != null
+            }
+
+            // The action ID is shared by all projects, so the action serves the project of the event.
+            override fun actionPerformed(e: AnActionEvent) {
+              val eventProject = e.project ?: return
+              val providerClass = providerClass ?: return
+              val (server, arguments) = if (takesDocument) {
+                val (server, document) = runReadActionBlocking { documentTarget(e, providerClass) } ?: return
+                server to listOf(document)
+              }
+              else {
+                (LspClientManager.getInstance(eventProject).getClients(providerClass).firstOrNull() ?: return) to null
+              }
+              eventProject.service<PyLspService>().cs.launch {
+                try {
+                  server.sendRequest {
+                    it.workspaceService.executeCommand(ExecuteCommandParams(command, arguments))
                   }
                 }
+                catch (error: ResponseErrorException) {
+                  logger<PyLspToolDescriptor>().warn("${pyTool.lspServerName} failed to run '$command'", error)
+                }
+              }
             }
           }
-          actionManager.registerAction(actionId, action)
-          registered.add(actionId to action)
+          synchronized(commandActionIdsLock) {
+            // workaround for PY-86023
+            if (actionManager.getAction(actionId) != null) actionManager.unregisterAction(actionId)
+            if (action != null) {
+              actionManager.registerAction(actionId, action)
+              registered.add(actionId to action)
+            }
+          }
         }
         // `tryRegister` fails for a project that closes meanwhile, and then the actions go at once.
         complete = Disposer.tryRegister(parentDisposable, registration) && !project.isDisposed
@@ -820,6 +860,17 @@ abstract class PyLspToolDescriptor(
 
   // workaround for IJPL-196574
   open val commandDescriptions: Map<String, String?> = emptyMap()
+
+  /**
+   * The commands of [commandDescriptions] that act on one document. Their action passes the document of the editor
+   * as a [VersionedTextDocumentIdentifier], and it is disabled when there is no editor.
+   */
+  open val documentCommands: Set<String> = emptySet()
+
+  override val clientCapabilities: ClientCapabilities
+    get() = super.clientCapabilities.apply {
+      workspace?.fileOperations?.willRename = false
+    }
 
   override val lspCustomization: PyLspToolCustomization = PyLspToolCustomization(toolConfig, pyTool, project)
 }
@@ -1057,4 +1108,17 @@ class PyLspService(val cs: CoroutineScope) {
   /** Lets one restart of the servers of this project run at a time. */
   @ApiStatus.Internal
   val restartMutex: Mutex = Mutex()
+}
+
+/**
+ * The client of [providerClass] that serves the file of the editor of [e], and the identifier of the document
+ * of that editor for the client. Returns null when no client serves the file.
+ */
+@RequiresReadLock
+private fun documentTarget(e: AnActionEvent, providerClass: Class<out LspIntegrationProvider>): Pair<LspClient, VersionedTextDocumentIdentifier>? {
+  val project = e.project ?: return null
+  val document = e.getData(CommonDataKeys.EDITOR)?.document ?: return null
+  val file = FileDocumentManager.getInstance().getFile(document) ?: return null
+  val client = LspClientManager.getInstance(project).getClients(providerClass).firstOrNull { it.descriptor.isSupportedFile(file) } ?: return null
+  return client to VersionedTextDocumentIdentifier(client.getDocumentIdentifier(file).uri, client.getDocumentVersion(document))
 }

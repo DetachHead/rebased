@@ -7,8 +7,10 @@ planner. Each spec follows the shared format of [`SPEC_GUIDE.md`](../../../.ai/s
   server and the planner.
 - [The UI-lane Controller](lane-controller.spec.md): the suites a change reaches, the run output and the verdict, the
   daemon start, the guest agent and the worker lease.
+- [The Lane Services](lane-services.spec.md): the fake ACP registry, the JetBrains Cloud emulator, the feedback capture,
+  the Codex mock model, and the control route of each one.
 
-The Kotlin side of a UI lane has its own specs under `plugins/air/spec/docs`. Each spec here links its Air partner.
+The IDE side of a UI lane has its own specs under `plugins/air/spec/docs`. Each spec here links its Air partner.
 
 ## Path conventions
 
@@ -21,8 +23,8 @@ the paths are these:
 | a wrapper | `../../trace.cmd` or `../../vm.cmd` |
 | a BT crate | `../../bt/crates/<crate>/...` |
 | an Air file | `../../../../plugins/air/...` |
-| a controller ADR | `../docs/decisions/NNNN-<title>.md` |
-| an Air ADR | `../../../../plugins/air/docs/decisions/NNNN-<title>.md` |
+| an archived controller decision | `../openspec/changes/archive/<YYYY-MM-DD>-<id>/design.md` |
+| an archived Air decision | `../../../../plugins/air/openspec/changes/archive/<YYYY-MM-DD>-<id>/design.md` |
 
 ## Writing rules
 
@@ -31,7 +33,7 @@ the paths are these:
 
 ## The gate
 
-Run `./community/tools/bt.cmd AirSpecReferencesTest` from the ultimate root after a change of a spec. The test scans
+Run `./community/tools/bt.cmd //plugins/air:air-plugin-tests_test --filter com.intellij.air.plugin.AirSpecReferencesTest` from the ultimate root after a change of a spec. The test scans
 this directory and `plugins/air/spec`. It checks the targets, the test links, the Markdown links, the style tag, the
 sentence budget and the section names.
 

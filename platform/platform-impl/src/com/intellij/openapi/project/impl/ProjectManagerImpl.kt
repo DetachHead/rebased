@@ -18,6 +18,9 @@ import com.intellij.diagnostic.MessagePool
 import com.intellij.diagnostic.PluginException
 import com.intellij.diagnostic.StartUpMeasurer
 import com.intellij.featureStatistics.fusCollectors.LifecycleUsageTriggerCollector
+import com.intellij.internal.statistic.collectors.fus.ProjectlessData
+import com.intellij.internal.statistic.eventLog.events.EventPair
+import com.intellij.internal.statistic.collectors.fus.ProjectlessLifecycleCollector
 import com.intellij.ide.AppLifecycleListener
 import com.intellij.ide.GeneralSettings
 import com.intellij.ide.IdeBundle
@@ -26,6 +29,7 @@ import com.intellij.ide.RecentProjectsManagerBase
 import com.intellij.ide.SaveAndSyncHandler
 import com.intellij.ide.cancelAndJoinBlocking
 import com.intellij.ide.cancelAndTryJoin
+import com.intellij.ide.frameInfo
 import com.intellij.ide.impl.OpenProjectTask
 import com.intellij.ide.impl.ProjectUtil
 import com.intellij.ide.impl.runUnderModalProgressIfIsEdt
@@ -34,6 +38,7 @@ import com.intellij.ide.lightEdit.LightEditCompatible
 import com.intellij.ide.lightEdit.LightEditService
 import com.intellij.ide.lightEdit.LightEditUtil
 import com.intellij.ide.plugins.PluginManagerCore
+import com.intellij.ide.recentProjectMetaInfo
 import com.intellij.ide.startup.impl.StartupManagerImpl
 import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.ide.trustedProjects.TrustedProjectsDialog.confirmOpeningOrLinkingUntrustedProject
@@ -74,6 +79,7 @@ import com.intellij.openapi.progress.runBlockingCancellable
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.ProjectBundle
 import com.intellij.openapi.project.ProjectCloseHandler
+import com.intellij.openapi.project.ProjectCloseConfirmationChecker
 import com.intellij.openapi.project.ProjectCloseListener
 import com.intellij.openapi.project.ProjectCoreUtil
 import com.intellij.openapi.project.ProjectManager
@@ -522,6 +528,7 @@ open class ProjectManagerImpl : ProjectManagerEx(), Disposable {
     projectSaveSettingsDurationMs: Long,
   ) {
     val app = ApplicationManager.getApplication()
+    val projectless = ProjectlessData.forProject(project)
     // the caller's thread context can carry a job of this project's scope; the scope cancellation below must not cancel the close
     Cancellation.withNonCancelableSection().use {
       val projectClosingDurationMs = measureTimeMillis {
@@ -548,7 +555,7 @@ open class ProjectManagerImpl : ProjectManagerEx(), Disposable {
             project.startDispose()
           }
         }
-        fireProjectClosed(project)
+        fireProjectClosed(project, projectless)
         if (!ApplicationManagerEx.getApplicationEx().isExitInProgress) {
           runSuppressing(
             { TimedZipHandler.closeOpenZipReferences() },
@@ -565,7 +572,7 @@ open class ProjectManagerImpl : ProjectManagerEx(), Disposable {
           }
         }
         LifecycleUsageTriggerCollector.onProjectClosedAndDisposed(
-          project, projectCloseStartedMs, projectSaveSettingsDurationMs, projectClosingDurationMs, projectDisposeDurationMs
+          project, projectless, projectCloseStartedMs, projectSaveSettingsDurationMs, projectClosingDurationMs, projectDisposeDurationMs
         )
       }
     }
@@ -649,6 +656,23 @@ open class ProjectManagerImpl : ProjectManagerEx(), Disposable {
       }
     }
     return true
+  }
+
+  private suspend fun needsConfirmationToClose(project: Project): Boolean {
+    if (project.isDisposed) {
+      return false
+    }
+    for (listener in getAllListeners(project)) {
+      try {
+        if (listener is ProjectCloseConfirmationChecker && listener.needsConfirmationToClose(project)) {
+          return true
+        }
+      }
+      catch (e: Throwable) {
+        handleListenerError(e, listener)
+      }
+    }
+    return false
   }
 
   private fun getAllListeners(project: Project): List<ProjectManagerListener> {
@@ -1217,7 +1241,8 @@ open class ProjectManagerImpl : ProjectManagerEx(), Disposable {
   private suspend fun attachToExistingOrOpenInTheSameFrame(projectToClose: Project, options: OpenProjectTask, projectDir: Path): Boolean {
     if (options.forceReuseFrame || reusesWelcomeFrameWithoutConfirmation(projectToClose)) {
       confirmTrustedStateOrCancel(projectDir, options)
-      return !closeAndDisposeKeepingFrame(projectToClose, options.forceReuseFrame)
+      val enableReuse = options.forceReuseFrame || !hasStoredFrameInfo(projectDir, options)
+      return !closeAndDisposeKeepingFrame(projectToClose, enableReuse)
     }
 
     val processor = ProjectAttachProcessor.getProcessor(projectToClose, projectDir, options.project)
@@ -1272,18 +1297,34 @@ open class ProjectManagerImpl : ProjectManagerEx(), Disposable {
 
   /**
    * A welcome project without user data gives its frame to the new project without a confirmation.
+   * A [ProjectCloseConfirmationChecker] that needs a confirmation to close the project also counts as user data.
    * An IDE that always opens a project in a new window does not place the project itself, so its welcome project stays open.
    */
   private suspend fun reusesWelcomeFrameWithoutConfirmation(projectToClose: Project): Boolean {
     return !ProjectLifecycleUiCustomization.getInstance().alwaysOpenProjectInNewWindow &&
-           WelcomeUtils.noCheckOpenConfirmation(projectToClose)
+           WelcomeUtils.noCheckOpenConfirmation(projectToClose) &&
+           !needsConfirmationToClose(projectToClose)
+  }
+
+  /**
+   * Returns `true` when [options] or the recent projects hold a frame info for [projectDir].
+   * The frame allocator restores the frame of the project from this info.
+   * A project without the info, such as a new project, takes the frame of the project to close.
+   */
+  private suspend fun hasStoredFrameInfo(projectDir: Path, options: OpenProjectTask): Boolean {
+    return options.frameInfo != null ||
+           options.recentProjectMetaInfo?.frame != null ||
+           (serviceAsync<RecentProjectsManager>() as? RecentProjectsManagerBase)?.getProjectMetaInfo(projectDir)?.frame != null
   }
 
   private suspend fun closeAndDisposeKeepingFrame(project: Project, enableReuse: Boolean = true): Boolean {
     return withContext(Dispatchers.EDT) {
+      // The usage statistics read the mark while the project closes. A cancelled close removes it.
+      project.putUserData(ProjectlessLifecycleCollector.CLOSED_BY_ANOTHER_PROJECT, true)
+      var closed = false
       try {
         val windowManager = serviceAsync<WindowManager>() as WindowManagerEx
-        writeIntentReadAction {
+        closed = writeIntentReadAction {
           if (enableReuse) {
             windowManager.withFrameReuseEnabled().use {
               closeProject(project, checkCanClose = true)
@@ -1293,6 +1334,7 @@ open class ProjectManagerImpl : ProjectManagerEx(), Disposable {
             closeProject(project, checkCanClose = true)
           }
         }
+        closed
       }
       catch (@Suppress("IncorrectCancellationExceptionHandling") ce: CancellationException) {
         ensureActive()
@@ -1304,6 +1346,11 @@ open class ProjectManagerImpl : ProjectManagerEx(), Disposable {
       catch (e: Throwable) {
         LOG.error(e)
         true
+      }
+      finally {
+        if (!closed && !project.isDisposed) {
+          project.putUserData(ProjectlessLifecycleCollector.CLOSED_BY_ANOTHER_PROJECT, null)
+        }
       }
     }
   }
@@ -1354,12 +1401,12 @@ private fun fireProjectClosing(project: Project) {
   }
 }
 
-private fun fireProjectClosed(project: Project) {
+private fun fireProjectClosed(project: Project, projectless: EventPair<*>?) {
   if (LOG.isDebugEnabled) {
     LOG.debug("projectClosed $project", Throwable())
   }
 
-  LifecycleUsageTriggerCollector.onBeforeProjectClosed(project)
+  LifecycleUsageTriggerCollector.onBeforeProjectClosed(project, projectless)
   closePublisher.projectClosed(project)
   publisher.projectClosed(project)
   @Suppress("DEPRECATION")

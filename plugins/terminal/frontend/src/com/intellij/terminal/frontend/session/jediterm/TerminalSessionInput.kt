@@ -3,7 +3,6 @@ package com.intellij.terminal.frontend.session.jediterm
 import com.intellij.openapi.diagnostic.fileLogger
 import com.intellij.openapi.diagnostic.trace
 import com.intellij.terminal.frontend.session.TerminalActivityTracker
-import com.jediterm.core.util.TermSize
 import com.jediterm.terminal.RequestOrigin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -12,13 +11,12 @@ import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.launch
 import org.jetbrains.plugins.terminal.block.ui.withLock
 import org.jetbrains.plugins.terminal.session.impl.TerminalClearBufferEvent
-import org.jetbrains.plugins.terminal.session.impl.TerminalCloseEvent
 import org.jetbrains.plugins.terminal.session.impl.TerminalInputEvent
 import org.jetbrains.plugins.terminal.session.impl.TerminalResizeEvent
 import org.jetbrains.plugins.terminal.session.impl.TerminalSetColorSchemeEvent
 import org.jetbrains.plugins.terminal.session.impl.TerminalSetDefaultCursorShapeEvent
 import org.jetbrains.plugins.terminal.session.impl.TerminalWriteBytesEvent
-import org.jetbrains.plugins.terminal.util.closeConnectorAndStopEmulation
+import org.jetbrains.plugins.terminal.session.toTermSize
 import java.util.concurrent.CancellationException
 
 internal fun createTerminalInputChannel(
@@ -65,11 +63,7 @@ private suspend fun handleInputEvent(event: TerminalInputEvent, services: JediTe
       terminalStarter.sendBytes(event.bytes, false)
     }
     is TerminalResizeEvent -> {
-      val termSize = TermSize(event.newSize.columns, event.newSize.rows)
-      terminalStarter.postResize(termSize, RequestOrigin.User)
-    }
-    is TerminalCloseEvent -> {
-      terminalStarter.closeConnectorAndStopEmulation()
+      terminalStarter.postResize(event.newGeometry.gridSize.toTermSize(), RequestOrigin.User)
     }
     is TerminalSetColorSchemeEvent -> {
       // JediTerm reads the default colors on demand, see TerminalDisplayImpl.

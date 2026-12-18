@@ -24,6 +24,8 @@ import com.jetbrains.python.PyNames
 import com.jetbrains.python.PyPsiBundle
 import com.jetbrains.python.ast.PyAstFunction
 import com.jetbrains.python.codeInsight.dataflow.scope.ScopeUtil
+import com.jetbrains.python.codeInsight.isFrozenAttribute
+import com.jetbrains.python.codeInsight.stdlib.PyNamedTupleTypeProvider
 import com.jetbrains.python.codeInsight.typing.PyTypingTypeProvider
 import com.jetbrains.python.documentation.PythonDocumentationProvider
 import com.jetbrains.python.inspections.PyInspectionMessages.CodifiedParam
@@ -39,6 +41,7 @@ import com.jetbrains.python.psi.PyTypedElement
 import com.jetbrains.python.psi.PyUtil
 import com.jetbrains.python.psi.PyUtil.isObjectClass
 import com.jetbrains.python.psi.impl.PyBuiltinCache
+import com.jetbrains.python.psi.impl.PyTargetExpressionImpl
 import com.jetbrains.python.psi.impl.PyTypeProvider
 import com.jetbrains.python.psi.resolve.PyResolveContext
 import com.jetbrains.python.psi.resolve.RatedResolveResult
@@ -55,6 +58,7 @@ import one.util.streamex.StreamEx
 import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.annotations.Contract
 import org.jetbrains.annotations.UnmodifiableView
+import java.math.BigInteger
 import java.util.Collections
 import java.util.stream.Collector
 import java.util.stream.Collectors
@@ -96,6 +100,17 @@ object PyTypeUtil {
     }
     return match(this, type2, context)
            || match(type2, this, context)
+  }
+
+  /**
+   * Whether the metaclass of [cls] defines `__getitem__`, as `EnumMeta` does.
+   * At runtime, the metaclass `__getitem__` wins over `__class_getitem__`.
+   * So a subscription of the class object, such as `MyEnum["A"]`, is a call and not a parameterization.
+   */
+  @JvmStatic
+  fun hasMetaclassGetItem(cls: PyClass, context: TypeEvalContext): Boolean {
+    val metaClass = (cls.getMetaClassType(true, context) as? PyClassType)?.pyClass ?: return false
+    return metaClass.findMethodByName(PyNames.GETITEM, true, context) != null
   }
 
   /**
@@ -579,12 +594,7 @@ object PyTypeUtil {
     val last = elements.last()
     val lastType = getResolvedElementType(last, context, anchor)
     if (lastType !is PyFunctionType) {
-      val memberType = if (last is PyTargetExpression && last.isQualified && !PyTypingTypeProvider.isFinal(last, context)) {
-        PyLiteralType.upcastLiteralToClass(lastType)
-      }
-      else {
-        lastType
-      }
+      val memberType = if (last is PyTargetExpression && last.isQualified) upcastAttributeLiteral(last, lastType, context) else lastType
       if (elementsWithDeclaredType.isEmpty() && memberType.isNoneType) {
         /* we support a special case where we convert an unannotated attribute of `None` to `UnsafeUnion[None, Unknown]`
           this is because there are frequently cases in real code where inferring `None` would lead to undesirable false positives:
@@ -632,6 +642,51 @@ object PyTypeUtil {
 
     overloads.reverse()
     return PyOverloadType(overloads, impl)
+  }
+
+  /**
+   * Widens the literal [type] of the mutable attribute [target] to its class.
+   * A `Final` attribute keeps its literal type.
+   * An unannotated attribute that overrides an annotated attribute of an ancestor class also keeps its literal type.
+   * Such an attribute has the declared type of the ancestor attribute.
+   * So its literal type comes from that declaration, not from the assigned value.
+   * For example, `self.x = 5` in a subclass keeps the type `Literal[5]` of `x: Literal[5]` in the base class.
+   * The widened type `int` would contradict the declaration in the base class.
+   */
+  @ApiStatus.Internal
+  @JvmStatic
+  fun upcastAttributeLiteral(target: PyTargetExpression, type: PyType?, context: TypeEvalContext): PyType? {
+    if (PyTypingTypeProvider.isFinal(target, context)) return type
+    val widened = PyLiteralType.upcastLiteralToClass(type)
+    if (widened == type) return type
+    if (target is PyTargetExpressionImpl && target.getInheritedDeclaredAttributeType(context) != null) return type
+    return widened
+  }
+
+  /**
+   * Returns true if no assignment can change [attribute] after its initialization.
+   * A `Final` or `ReadOnly` attribute, an attribute of a frozen dataclass, and a field of a typing `NamedTuple` are read-only.
+   */
+  @ApiStatus.Internal
+  @JvmStatic
+  fun isReadOnlyAttribute(attribute: PyTargetExpression, context: TypeEvalContext): Boolean =
+    PyTypingTypeProvider.isFinal(attribute, context) ||
+    PyTypingTypeProvider.isReadOnly(attribute, context) ||
+    isFrozenAttribute(attribute, context) ||
+    PyNamedTupleTypeProvider.Helper.isNamedTupleField(attribute, context)
+
+  /**
+   * Returns true if an assignment can change [member].
+   * The member must have a setter, and it must not be a read-only attribute.
+   *
+   * @see isReadOnlyAttribute
+   */
+  @ApiStatus.Internal
+  @JvmStatic
+  fun isSettable(member: PyTypeMember, context: TypeEvalContext): Boolean {
+    if (!member.isWritable) return false
+    val element = member.element
+    return element !is PyTargetExpression || !isReadOnlyAttribute(element, context)
   }
 
   private fun getResolvedElementType(element: PyTypedElement, context: TypeEvalContext, anchor: PsiElement?): PyType? {
@@ -848,12 +903,14 @@ object PyTypeUtil {
   /**
    * Keeps only the members of [type] (treated as a union of one or more types) whose truthiness
    * is compatible with [keepTruthy]. Members with undetermined truthiness are always kept.
+   * A member with one value of the kept truthiness becomes the literal type of that value, see [narrowToTruthinessLiteral].
+   * A member of a weak type, that is a union with Unknown, stays as it is. The result has the composite kind of [type].
    *
    * Returns:
    *  - `Ref(narrowedType)` with the kept members (the wrapped type may be `null`, meaning unknown);
    *  - `null` if no member is kept, i.e. the value can never be [keepTruthy].
    *
-   * Used to infer the type of `or`/`and` expressions: in `a or b` the value is `a` only when `a`
+   * Used to infer the type of `or`/`and` expressions and of chained comparisons: in `a or b` the value is `a` only when `a`
    * is truthy, and in `a and b` it is `a` only when `a` is falsy.
    */
   @JvmStatic
@@ -866,13 +923,62 @@ object PyTypeUtil {
   ): Ref<PyType?>? {
     if (type == null) return Ref<PyType?>(null)
     val toDrop = if (keepTruthy) ThreeState.NO else ThreeState.YES
-    val members = type.toStream().toList()
-    val kept = members.filter { getTypeTruthiness(it, location, context) != toDrop }
+    val members = type.compositeComponents
+    val isWeak = members.any { it.isUnknown }
+    val builtinCache = if (isWeak || location == null) null else PyBuiltinCache.getInstance(location)
+    // The numeric tower expands `float` to `float | int`, and that `int` keeps its type, as `float` does.
+    val narrowsInt = members.none { it != null && (it == builtinCache?.floatType || it == builtinCache?.complexType) }
+    val kept = members
+      .filter { getTypeTruthiness(it, location, context) != toDrop }
+      .map {
+        if (location == null || builtinCache == null) it
+        else narrowToTruthinessLiteral(it, keepTruthy, location, builtinCache, narrowsInt)
+      }
     return when {
       kept.isEmpty() -> null
-      kept.size == members.size -> Ref<PyType?>(type)
-      else -> Ref(PyUnionType.union(kept))
+      kept == members -> Ref<PyType?>(type)
+      else -> Ref(type.compositeTransform { kept })
     }
+  }
+
+  /**
+   * Returns the literal type of the only value of [type] with the kept truthiness, or [type] when there is no such value.
+   * `bool` becomes `Literal[True]` or `Literal[False]`. The falsy part of `int`, `str` and `bytes` is `Literal[0]`, `Literal[""]`
+   * and `Literal[b""]`. A subclass or a `NewType` of these three classes stays as it is. `int` stays as it is when [narrowsInt] is false.
+   */
+  private fun narrowToTruthinessLiteral(
+    type: PyType?,
+    keepTruthy: Boolean,
+    location: PsiElement,
+    builtinCache: PyBuiltinCache,
+    narrowsInt: Boolean,
+  ): PyType? {
+    if (type !is PyClassType || type is PyLiteralType || type.isDefinition) return type
+    if (type.pyClass == builtinCache.boolType?.pyClass) {
+      return PyLiteralType.boolLiteral(location, keepTruthy) ?: type
+    }
+    if (keepTruthy) return type
+    val falsyLiteral = when (type) {
+      builtinCache.intType -> if (narrowsInt) PyLiteralType.intLiteral(location, BigInteger.ZERO) else null
+      builtinCache.strType -> PyLiteralType.stringLiteral(location, "")
+      builtinCache.getObjectType(PyNames.TYPE_BYTES) -> PyLiteralType.bytesLiteral(location, "")
+      else -> null
+    }
+    return falsyLiteral ?: type
+  }
+
+  /**
+   * Removes each literal member of the union [type] whose class is also a member. For example, `Literal[0] | int` becomes `int`.
+   * Used for the result of `or` and `and`, which joins the narrowed left operand with the right operand.
+   */
+  @JvmStatic
+  @ApiStatus.Internal
+  fun dropLiteralsOfMemberClasses(type: PyType?): PyType? {
+    if (type !is PyUnionType && type !is PyUnsafeUnionType) return type
+    val members = type.compositeComponents
+    val classes = members.filter { it !is PyLiteralType }.toSet()
+    val kept = members.filter { it !is PyLiteralType || it.isDefinition || PyLiteralType.upcastLiteralToClass(it) !in classes }
+    return if (kept.size == members.size) type else type.compositeTransform { kept }
   }
 
   /**

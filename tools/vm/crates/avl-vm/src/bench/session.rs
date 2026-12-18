@@ -3,27 +3,32 @@
 //! The default session directory is `<runtime root>/bench/runs/<actor id>`, which also holds the run journal
 //! `events.ndjson`. The layout:
 //!
-//! - `session.json`: the inputs of the session, which `replay` reads. It names the generation and its digest.
+//! - `session.json`: the inputs of the session, which `replay` reads. It names the generation, its digest and the
+//!   measurement model.
 //! - `build.log`: the output of the host Bazel build.
 //! - `template/`: the sandbox template (`config`, `system`, `plugins`), with the FUS test scheme. A `project` session
 //!   also writes its project into `template/projects/<name>`.
-//! - `<arm>-prime/`, `<arm>-run-NN/`: one directory per run, each with `sandbox/`, `log/`, `launch.args` and
+//! - `<arm>-prime/`, `<arm>-run-NN/`: one directory per run, by the label of its arm, such as
+//!   `project-without-com.intellij.air-run-01` for a twin, each with `sandbox/`, `log/`, `launch.args` and
 //!   `result.json`.
 //! - `<arm>-sandbox/`: the sandbox of the run that is running now. See [`live_sandbox`].
 //! - `summary.json`: the summary.
 
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::Context;
 use avl_base::{Exit, Refusal, RefusalExt};
 use avl_trace_tools::discover::VM_RUNS_DIR;
+use avl_wire::ide::{ADVANCED_SETTINGS_FILE, NO_README_SETTINGS};
 use serde::{Deserialize, Serialize};
 
-use super::arm::Arm;
+use super::arm::{Arm, ArmKind};
 use super::files;
-use super::record::RunId;
-use super::summary::Summary;
+use super::profile::ProfileEvent;
+use super::record::{RunId, RunRecord};
+use super::summary::{ArmSummary, Summary};
 
 pub(crate) const SESSION_FILE: &str = "session.json";
 pub(crate) const SUMMARY_FILE: &str = "summary.json";
@@ -32,6 +37,8 @@ pub(crate) const RESULT_FILE: &str = "result.json";
 pub(crate) const TRACE_FILE: &str = "opentelemetry.json";
 /// The JVM class-load log of a run, which `-Xlog:class+load` writes. See [`super::classload`].
 pub(crate) const CLASS_LOAD_LOG: &str = "class-load.log";
+/// The JVM log of the Java stack of each class load of a run, which `--class-causes` turns on. See [`super::causes`].
+pub(crate) const CLASS_CAUSE_LOG: &str = "class-causes.log";
 pub(crate) const TEMPLATE_DIR: &str = "template";
 
 /// The directory below the runtime root that holds the bench state: `generations/` and `runs/`.
@@ -45,6 +52,15 @@ pub(crate) const GENERAL_SETTINGS: &str = r#"<application>
   <component name="GeneralSettings">
     <option name="confirmExit" value="false" />
     <option name="showTipsOnStartup" value="false" />
+  </component>
+</application>
+"#;
+
+/// The password settings of a sandbox template: the IDE keeps each password in its memory and reads no keychain of the
+/// host, as the IDE Starter does on Linux.
+pub(crate) const SECURITY_SETTINGS: &str = r#"<application>
+  <component name="PasswordSafe">
+    <option name="PROVIDER" value="MEMORY_ONLY" />
   </component>
 </application>
 "#;
@@ -78,22 +94,10 @@ fn xml_attribute(value: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// The advanced settings of a sandbox whose project opens no editor. On the first open of a project, the IDE opens its
-/// `README.md`, and the next start restores that editor. The generated Markdown project has one.
-pub(crate) const NO_README_SETTINGS: &str = r#"<application>
-  <component name="AdvancedSettings">
-    <option name="settings">
-      <map>
-        <entry key="ide.open.readme.md.on.startup" value="false" />
-      </map>
-    </option>
-  </component>
-</application>
-"#;
-
-/// Keeps the IDE from opening the README of a project in this sandbox. See [`NO_README_SETTINGS`].
+/// Keeps the IDE from opening the README of a project in this sandbox: the generated Markdown project has one. The
+/// bytes are those of a bare lane IDE. See [`NO_README_SETTINGS`].
 pub(crate) fn open_no_readme(sandbox: &Sandbox) -> anyhow::Result<()> {
-    files::write_text(&sandbox.config().join("options").join("advancedSettings.xml"), NO_README_SETTINGS)
+    files::write_text(&sandbox.config().join("options").join(ADVANCED_SETTINGS_FILE), NO_README_SETTINGS)
 }
 
 /// Points the welcome project of a sandbox at its own `projects` directory.
@@ -108,7 +112,7 @@ pub(crate) fn own_welcome_project(sandbox: &Sandbox) -> anyhow::Result<()> {
 ///
 /// The path is the same for each run of the arm, so the caches that the IDE keys by the path of the welcome project
 /// match in each copy of the primed sandbox. After the run, the sandbox moves into the run directory.
-pub(crate) fn live_sandbox(session: &Path, arm: Arm) -> Sandbox {
+pub(crate) fn live_sandbox(session: &Path, arm: &Arm) -> Sandbox {
     Sandbox::new(session.join(format!("{}-sandbox", arm.label())))
 }
 
@@ -122,11 +126,18 @@ pub(crate) struct SessionInfo {
     pub(crate) git: GitInfo,
     /// The staged distribution that every run of the session starts from.
     pub(crate) generation: GenerationRef,
+    /// The measurement model of every run. A session from before the model has none: its welcome arms ran without
+    /// `idea.is.integration.test`.
+    #[serde(default)]
+    pub(crate) measure_model: Option<MeasureModel>,
     pub(crate) arms: Vec<Arm>,
     pub(crate) runs: u32,
     pub(crate) cold: bool,
     pub(crate) hold_ms: u64,
     pub(crate) profile: bool,
+    /// The event that the profile samples. A session from before the option sampled the CPU.
+    #[serde(default)]
+    pub(crate) profile_event: ProfileEvent,
     /// The project of `open-project`, or the project of `project` inside the template.
     pub(crate) project: Option<String>,
     /// The file that the prime run of the `project` arm opens, relative to the project. A session without that arm
@@ -140,8 +151,82 @@ pub(crate) struct SessionInfo {
     /// session checked no load, and in a session from before the limit.
     #[serde(default)]
     pub(crate) max_load: Option<f64>,
+    /// The plugin that the twin arms of `--suppress-plugin` suppress. Each twin is in `arms` too. A session without a
+    /// twin, and a session from before the option, has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) suppressed_plugin: Option<String>,
+    /// The property `<name>=<value>` that the twin arms of `--with-property` set. Each twin is in `arms` too. A session
+    /// without such a twin, and a session from before the option, has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) with_property: Option<String>,
+    /// The queries of the find-in-files arm, in their order. A session without that arm has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) queries: Vec<String>,
+    /// The directory of the second pass of the find-in-files arm, relative to the project. A session without
+    /// `--directory` has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) directory: Option<String>,
+    /// The properties `<name>=<value>` of every run of the session, see `--property`. A session without the option has
+    /// none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) properties: Vec<String>,
+    /// The label of the `context_plugin_dir` whose plugin directories each sandbox of the session holds. A session
+    /// without `--context-plugins` has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) context_plugins: Option<String>,
     /// What the session changed or dropped, such as the agent of the profile.
     pub(crate) warnings: Vec<String>,
+}
+
+/// The name of the measurement model of this controller: every arm is an integration test, see
+/// [`super::launch::INTEGRATION_TEST_PROPERTY`].
+pub(crate) const MEASURE_MODEL_NAME: &str = "integration-test";
+
+/// The version of [`MEASURE_MODEL_NAME`]. A change of what every run passes to the IDE takes the next version. Version 2
+/// adds the thread lines to the class-load log and the thread dump after the gate. Version 3 gives the IDE no account,
+/// no Java preferences and no common data of the host: the home of its sandbox, the in-memory preferences of the
+/// generation and the passwords in its memory.
+pub(crate) const MEASURE_MODEL_VERSION: u32 = 3;
+
+/// What every measured run of a session passes that changes the IDE it measures, as a name and a version. `compare`
+/// notes two sessions of two models, because a delta between them mixes the change under test with the model.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MeasureModel {
+    pub(crate) name: String,
+    pub(crate) version: u32,
+}
+
+impl MeasureModel {
+    /// The model of this controller: [`MEASURE_MODEL_NAME`] at [`MEASURE_MODEL_VERSION`].
+    pub(crate) fn current() -> Self {
+        Self {
+            name: MEASURE_MODEL_NAME.to_owned(),
+            version: MEASURE_MODEL_VERSION,
+        }
+    }
+}
+
+impl fmt::Display for MeasureModel {
+    /// The name and the version, such as `integration-test v1`.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{} v{}", self.name, self.version)
+    }
+}
+
+/// The commit of the bytes that a session over the staged generation `digest` measures: the commit that its stage
+/// recorded, not the commit of the checkout of the controller. A generation from before that record names none, so the
+/// session names no commit, and the second half of the answer is the warning that says so.
+pub(crate) fn staged_commit(digest: &str, recorded: Option<GitInfo>) -> (GitInfo, Option<String>) {
+    match recorded {
+        Some(git) => (git, None),
+        None => (
+            GitInfo::default(),
+            Some(format!(
+                "the generation {} was staged before its record named a commit, so the session names none",
+                digest.chars().take(12).collect::<String>()
+            )),
+        ),
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -158,7 +243,7 @@ pub(crate) struct GenerationRef {
     pub(crate) dist_digest: String,
 }
 
-/// The three directories of an IDE sandbox.
+/// The directories of an IDE sandbox: the config, the system, the plugins and the home of the user.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Sandbox {
     pub(crate) root: PathBuf,
@@ -181,17 +266,33 @@ impl Sandbox {
         self.root.join("plugins")
     }
 
+    /// The `user.home` of the IDE, so the common data of the platform, such as the pins of the Air mobile control, is
+    /// below the sandbox and not below the home of the host.
+    pub(crate) fn home(&self) -> PathBuf {
+        self.root.join("home")
+    }
+
     /// The FUS test scheme that lets the validator keep the welcome event ids.
     pub(crate) fn test_scheme(&self) -> PathBuf {
         self.config().join("event-log-metadata").join("fus").join("test-events-scheme.json")
     }
 }
 
-/// Writes the sandbox template: the general settings and the license. The FUS test scheme comes from a headless run.
-pub(crate) fn write_template(template: &Sandbox, license: &Path) -> anyhow::Result<()> {
+/// The name of the license file of a product in its config directory: the short name of its product descriptor in
+/// lower case, then `.key`. The short name equals the platform prefix, such as `RustRover`, and a distribution without
+/// a prefix is IDEA, whose file is `idea.key`.
+pub(crate) fn license_file_name(platform_prefix: Option<&str>) -> String {
+    format!("{}.key", platform_prefix.unwrap_or("idea").to_lowercase())
+}
+
+/// Writes the sandbox template: the general settings, the password settings, the license, see [`license_file_name`],
+/// and an empty home. The FUS test scheme comes from a headless run.
+pub(crate) fn write_template(template: &Sandbox, license: &Path, platform_prefix: Option<&str>) -> anyhow::Result<()> {
     files::write_text(&template.config().join("options").join("ide.general.xml"), GENERAL_SETTINGS)?;
-    std::fs::copy(license, template.config().join("idea.key")).with_context(|| format!("cannot copy the license {}", license.display()))?;
-    for dir in [template.system(), template.plugins()] {
+    files::write_text(&template.config().join("options").join("security.xml"), SECURITY_SETTINGS)?;
+    let target = template.config().join(license_file_name(platform_prefix));
+    std::fs::copy(license, &target).with_context(|| format!("cannot copy the license {}", license.display()))?;
+    for dir in [template.system(), template.plugins(), template.home()] {
         std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
     }
     Ok(())
@@ -204,14 +305,20 @@ pub(crate) enum ProjectSource {
     Markdown,
     /// A copy of a directory.
     Dir(PathBuf),
+    /// A directory that every run opens where it is, with no copy: a tree too large to copy, such as a checkout. The
+    /// IDE writes its project files into the `.idea` of the tree.
+    InPlace(PathBuf),
 }
 
-/// The project of a `project` session: `<sandbox>/projects/<name>` in each sandbox, and its first file.
+/// The project of a `project` session: `<sandbox>/projects/<name>` in each sandbox, or the directory of an in-place
+/// project, and its first file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Project {
     pub(crate) name: String,
     /// The file that the prime run opens, relative to the project directory.
     pub(crate) file: PathBuf,
+    /// The directory of a [`ProjectSource::InPlace`] project. A project inside each sandbox has none.
+    pub(crate) place: Option<PathBuf>,
 }
 
 /// The paths of a [`Project`] inside one sandbox.
@@ -222,9 +329,12 @@ pub(crate) struct ProjectPaths {
 }
 
 impl Project {
-    /// The paths of the project inside `sandbox`.
+    /// The paths of the project inside `sandbox`, or the paths of an in-place project, which every sandbox shares.
     pub(crate) fn paths(&self, sandbox: &Sandbox) -> ProjectPaths {
-        let dir = sandbox.root.join(PROJECTS_DIR).join(&self.name);
+        let dir = match &self.place {
+            Some(place) => place.clone(),
+            None => sandbox.root.join(PROJECTS_DIR).join(&self.name),
+        };
         ProjectPaths {
             file: dir.join(&self.file),
             dir,
@@ -233,13 +343,15 @@ impl Project {
 }
 
 /// Writes the project into the template, so each sandbox copy carries it. The prime run then writes the editor
-/// state into it, and each measured run starts from a copy of that state.
+/// state into it, and each measured run starts from a copy of that state. An in-place project is not written: every run
+/// opens the directory itself.
 pub(crate) fn write_project(template: &Sandbox, source: &ProjectSource) -> anyhow::Result<Project> {
     match source {
         ProjectSource::Markdown => {
             let project = Project {
                 name: MARKDOWN_PROJECT.to_owned(),
                 file: PathBuf::from("README.md"),
+                place: None,
             };
             let dir = project.paths(template).dir;
             for (name, text) in markdown_files() {
@@ -248,15 +360,28 @@ pub(crate) fn write_project(template: &Sandbox, source: &ProjectSource) -> anyho
             Ok(project)
         }
         ProjectSource::Dir(source) => {
-            let file = first_file(source)?.with_context(|| format!("the project {} has no file to open", source.display()))?;
-            let name = source
-                .file_name()
-                .map_or_else(|| "project".to_owned(), |name| name.to_string_lossy().into_owned());
-            let project = Project { name, file };
+            let project = Project {
+                place: None,
+                ..project_of(source)?
+            };
             files::copy_dir(source, &project.paths(template).dir)?;
             Ok(project)
         }
+        ProjectSource::InPlace(source) => project_of(source),
     }
+}
+
+/// The project of the directory `source`: its name, its first file, and the directory as its place.
+fn project_of(source: &Path) -> anyhow::Result<Project> {
+    let file = first_file(source)?.with_context(|| format!("the project {} has no file to open", source.display()))?;
+    let name = source
+        .file_name()
+        .map_or_else(|| "project".to_owned(), |name| name.to_string_lossy().into_owned());
+    Ok(Project {
+        name,
+        file,
+        place: Some(source.to_path_buf()),
+    })
 }
 
 /// The file of `dir` that the prime run opens: the first `*.md` file in name order, else the first regular file. A
@@ -426,9 +551,10 @@ pub(crate) struct SelectedRun {
     pub(crate) median_by: Option<&'static str>,
 }
 
-/// The run that `--run` names, else the median run of the first arm that is not modal, else of the modal arm. A name
-/// that is not a run directory of the session is a usage refusal.
-pub(crate) fn select_run(session: &Path, summary: &Summary, run: Option<&str>) -> Result<SelectedRun, Refusal> {
+/// The run that `--run` names, else the median run of the arm that `--arm` names, else of the first arm that is not
+/// modal, else of the modal arm. A name that is not a run directory of the session is a usage refusal, and so is a run
+/// of another arm than `--arm`. An arm is selected as [`select_arm`] selects it.
+pub(crate) fn select_run(session: &Path, summary: &Summary, run: Option<&str>, arm: Option<&Arm>) -> Result<SelectedRun, Refusal> {
     if let Some(name) = run {
         let id = RunId::parse(name)
             .ok_or_else(|| Refusal::usage(format!("{name} is not a run directory name: use <arm>-run-NN or <arm>-prime")))?;
@@ -450,27 +576,77 @@ pub(crate) fn select_run(session: &Path, summary: &Summary, run: Option<&str>) -
                 id.dir_name()
             )));
         }
+        if let Some(arm) = arm
+            && *arm != id.arm
+        {
+            return Err(Refusal::usage(format!(
+                "{} is a run of the {} arm, and --arm names the {} arm; drop one of them",
+                id.dir_name(),
+                id.arm.label(),
+                arm.label()
+            )));
+        }
         return Ok(SelectedRun { id, dir, median_by: None });
     }
-    let mut arms: Vec<_> = summary.arms.values().collect();
-    arms.sort_by_key(|arm| arm.arm == Arm::Modal);
-    arms.iter()
-        .find_map(|arm| arm.median_run())
-        .map(|record| SelectedRun {
-            id: RunId {
-                arm: record.arm,
-                kind: record.kind,
-                index: record.index,
-            },
-            dir: session.join(&record.dir),
-            median_by: Some(record.arm.main_metric()),
-        })
-        .ok_or_else(|| {
+    let median = |record: &RunRecord| SelectedRun {
+        id: RunId {
+            arm: record.arm.clone(),
+            kind: record.kind,
+            index: record.index,
+        },
+        dir: session.join(&record.dir),
+        median_by: Some(record.arm.main_metric()),
+    };
+    if let Some(arm) = arm {
+        let selected = select_arm(session, summary, Some(arm))?;
+        return selected.median_run().map(median).ok_or_else(|| {
             Refusal::usage(format!(
-                "no arm of {} has a valid measured run, so it has no median run; name a run with --run",
-                session.display()
+                "no valid run of the {} arm of {} has {}, so the arm has no median run; name a run with --run",
+                arm.label(),
+                session.display(),
+                arm.main_metric()
             ))
-        })
+        });
+    }
+    let mut arms: Vec<_> = summary.arms.values().collect();
+    arms.sort_by_key(|arm| arm.arm.kind == ArmKind::Modal);
+    arms.iter().find_map(|arm| arm.median_run()).map(median).ok_or_else(|| {
+        Refusal::usage(format!(
+            "no arm of {} has a valid measured run, so it has no median run; name a run with --run",
+            session.display()
+        ))
+    })
+}
+
+/// The arm that `arm` names, else the first arm of [`Arm::ALL`] that is not modal and has a valid run, else the modal
+/// arm. The default is never a twin. An arm that the session does not have, or without a valid run, is a usage refusal.
+pub(crate) fn select_arm<'a>(session: &Path, summary: &'a Summary, arm: Option<&Arm>) -> Result<&'a ArmSummary, Refusal> {
+    let arms: Vec<String> = summary.arms.values().map(|arm| arm.arm.label()).collect();
+    let selected = match arm {
+        Some(arm) => summary.arms.get(&arm.key()).ok_or_else(|| {
+            Refusal::usage(format!(
+                "{} has no {} arm; its arms are {}",
+                session.display(),
+                arm.label(),
+                arms.join(", ")
+            ))
+        })?,
+        None => Arm::ALL
+            .into_iter()
+            .filter(|arm| *arm != Arm::MODAL)
+            .chain([Arm::MODAL])
+            .filter_map(|arm| summary.arms.get(&arm.key()))
+            .find(|arm| arm.valid_runs > 0)
+            .ok_or_else(|| Refusal::usage(format!("no arm of {} has a valid measured run", session.display())))?,
+    };
+    if selected.valid_runs == 0 {
+        return Err(Refusal::usage(format!(
+            "the {} arm of {} has no valid measured run",
+            selected.arm.label(),
+            session.display()
+        )));
+    }
+    Ok(selected)
 }
 
 fn not_a_session(message: String) -> Refusal {

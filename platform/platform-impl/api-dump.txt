@@ -1009,6 +1009,7 @@ f:com.intellij.ide.browsers.WebBrowserManager
 - findBrowserById(java.lang.String):com.intellij.ide.browsers.WebBrowser
 - getActiveBrowsers():java.util.List
 - getBrowsers():java.util.List
+- getChromiumBasedBrowser():com.intellij.ide.browsers.WebBrowser
 - getDefaultBrowserPolicy():com.intellij.ide.browsers.DefaultBrowserPolicy
 - getFirstActiveBrowser():com.intellij.ide.browsers.WebBrowser
 - getFirstBrowser(com.intellij.ide.browsers.BrowserFamily):com.intellij.ide.browsers.WebBrowser
@@ -1017,7 +1018,8 @@ f:com.intellij.ide.browsers.WebBrowserManager
 - getWebPreviewReloadMode():com.intellij.ide.browsers.ReloadMode
 - isActive(com.intellij.ide.browsers.WebBrowser):Z
 - loadState(org.jdom.Element):V
-f:com.intellij.ide.browsers.actions.BaseOpenInBrowserAction
+- noStateLoaded():V
+c:com.intellij.ide.browsers.actions.BaseOpenInBrowserAction
 - com.intellij.openapi.project.DumbAwareAction
 - <init>(com.intellij.ide.browsers.WebBrowser):V
 - actionPerformed(com.intellij.openapi.actionSystem.AnActionEvent):V
@@ -3383,6 +3385,7 @@ a:com.intellij.openapi.keymap.impl.ActionShortcutRestrictions
 c:com.intellij.openapi.keymap.impl.DefaultKeymap
 - getDefaultKeymapName():java.lang.String
 - sf:getInstance():com.intellij.openapi.keymap.impl.DefaultKeymap
+- getKeymapDescription(com.intellij.openapi.keymap.impl.KeymapImpl):java.lang.String
 f:com.intellij.openapi.keymap.impl.DefaultKeymap$Companion
 - f:getInstance():com.intellij.openapi.keymap.impl.DefaultKeymap
 f:com.intellij.openapi.keymap.impl.IdeKeyEventDispatcher

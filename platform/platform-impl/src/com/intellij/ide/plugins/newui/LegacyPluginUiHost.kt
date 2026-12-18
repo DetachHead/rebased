@@ -52,6 +52,7 @@ class LegacyPluginUiHost @RequiresEdt(generateAssertion = false /* IJPL-115548 *
   unifiedDetailsPageLayout: Boolean = false,
   private val pluginIconScale: Float = 1.0f,
   private val compactRows: Boolean = false,
+  private val pluginsAutoUpdateEnabledProvider: (() -> Boolean)? = null,
 ) {
   private val detailsPageLayout = if (unifiedDetailsPageLayout) {
     PluginDetailsPageLayout.Unified
@@ -108,6 +109,10 @@ class LegacyPluginUiHost @RequiresEdt(generateAssertion = false /* IJPL-115548 *
 
   val sessionId: String
     get() = model.sessionId
+
+  internal fun filterPluginUpdates(updates: Flow<PluginUpdatesEvent>): Flow<PluginUpdatesEvent> {
+    return model.updateSourceFilter.filter(updates)
+  }
 
   val createShutdownCallback: Boolean
     get() = model.createShutdownCallback
@@ -362,6 +367,7 @@ class LegacyPluginUiHost @RequiresEdt(generateAssertion = false /* IJPL-115548 *
       secondaryButtons = true,
       badgeTags = true,
       layout = detailsPageLayout,
+      pluginsAutoUpdateEnabledProvider = pluginsAutoUpdateEnabledProvider,
     )
     model.addDetailPanel(component)
     details.add(component)

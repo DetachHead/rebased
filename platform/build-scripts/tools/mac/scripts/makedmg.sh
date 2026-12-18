@@ -20,26 +20,7 @@ function log() {
   echo "$(date '+[%H:%M:%S]') [$RESULT_DMG] $*"
 }
 
-function retry() {
-  local operation=$1
-  local limit=$2
-  shift
-  shift
-  local attempt=1
-  while true; do
-    # shellcheck disable=SC2015
-    "$@" && { log "$operation done"; return 0; } || {
-      ec=$?
-      if [[ $attempt -ge limit ]]; then
-        log "$operation failed with exit code $ec. Attempt $attempt/$limit."
-        return $ec
-      fi
-      log "$operation failed with exit code $ec. Attempt $attempt/$limit, will wait 30 seconds before next attempt."
-      sleep 30;
-      ((attempt++))
-    }
-  done
-}
+source ./retry.sh
 
 
 BUILD_NAME=$(ls "$EXPLODED")
@@ -63,8 +44,9 @@ function generate_DS_Store() {
   fi
   log "ds_store library is required for DMG/DS_Store generation, installing in a Python virtual environment"
   python3 -m venv .
-  ./bin/pip3 install "setuptools<72"
-  ./bin/pip3 install --no-build-isolation mac-alias==2.2.0 ds-store==1.3.0
+  # PyPI sometimes answers with no versions at all, "No matching distribution found"
+  retry "Installing setuptools" 3 ./bin/pip3 install "setuptools<72"
+  retry "Installing ds_store" 3 ./bin/pip3 install --no-build-isolation mac-alias==2.2.0 ds-store==1.3.0
   ./bin/python3 makedmg.py "$VOLNAME" "$BG_PIC" "$1"
   log "DMG/DS_Store is generated"
   rm -rf "$MOUNT_POINT/.fseventsd"
@@ -92,7 +74,15 @@ retry "Waiting for $MOUNT_POINT unmounted" 10 [ ! -d "$MOUNT_POINT" ]
 
 # mount this image
 log "Mounting unpacked r/w disk image..."
-device=$(hdiutil attach -readwrite -noverify -noautoopen -mountpoint "$MOUNT_POINT" "$TEMP_DMG" | grep '^/dev/' | awk 'NR==1{print $1}')
+attach_output=$(hdiutil attach -readwrite -noverify -noautoopen -mountpoint "$MOUNT_POINT" "$TEMP_DMG")
+device=$(printf '%s\n' "$attach_output" | grep '^/dev/' | awk 'NR==1{print $1}')
+slice_device=$(printf '%s\n' "$attach_output" | awk '$2 == "Apple_HFS" { print $1; exit }')
+if [ -z "$slice_device" ]; then
+  log "No Apple_HFS slice found in hdiutil attach output"
+  exit 1
+fi
+# fsck_hfs operates on the raw node of the HFS+ slice, not the partition map.
+raw_slice_device="${slice_device/#\/dev\/disk/\/dev\/rdisk}"
 log "Mounted as $device"
 sleep 10
 find "$MOUNT_POINT" -maxdepth 1
@@ -137,8 +127,19 @@ if [ "$CHECK_LAUNCHER_INTEGRITY" = "true" ]; then
   fi
 fi
 
+sync --file-system "$MOUNT_POINT"
+retry "Unmounting disk" 3 diskutil unmount "$MOUNT_POINT"
+
+if ! fsck_hfs -n "$raw_slice_device"; then
+  log "Repairing HFS+ volume on $raw_slice_device"
+  fsck_hfs -fy "$raw_slice_device"
+  if ! fsck_hfs -n "$raw_slice_device"; then
+    log "HFS+ volume on $raw_slice_device is still corrupt after repair"
+    exit 1
+  fi
+fi
+
 function detach_disk() {
-  sync --file-system "$MOUNT_POINT"
   hdiutil detach "$device"
 }
 

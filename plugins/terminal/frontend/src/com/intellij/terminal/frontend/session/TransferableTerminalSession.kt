@@ -12,8 +12,11 @@ import com.intellij.platform.util.coroutines.childScope
 import com.intellij.terminal.frontend.view.TerminalView
 import com.intellij.terminal.frontend.view.TerminalViewSessionState
 import com.intellij.terminal.frontend.view.impl.TerminalViewImpl
-import com.intellij.terminal.frontend.view.impl.awaitLaidOutTermSize
+import com.intellij.terminal.frontend.view.impl.awaitLaidOutGridGeometry
+import com.intellij.terminal.frontend.view.impl.initialGridGeometry
 import com.intellij.terminal.frontend.view.portForwarding.installPortForwarding
+import com.intellij.util.AwaitCancellationAndInvoke
+import com.intellij.util.awaitCancellationAndInvoke
 import com.intellij.util.concurrency.ThreadingAssertions
 import com.intellij.util.ui.initOnShow
 import kotlinx.coroutines.CancellationException
@@ -374,7 +377,7 @@ private class TransferableTerminalSessionImpl(
       // Launched on the runtime scope so the start survives the component being hidden again.
       coroutineScope.launch(CoroutineName(SESSION_START_NAME)) {
         try {
-          startSession(project, options.builder().initialTermSize(view.awaitLaidOutTermSize()).build())
+          startSession(project, options.builder().initialGridGeometry(view.awaitLaidOutGridGeometry()).build())
           transitionToRunning()
         }
         catch (e: CancellationException) {
@@ -495,6 +498,7 @@ private class TransferableTerminalSessionImpl(
     private val nextRuntimeId = AtomicLong(1)
     private const val SESSION_START_NAME = "Transferable terminal session start"
 
+    @OptIn(AwaitCancellationAndInvoke::class)
     suspend fun create(
       parentScope: CoroutineScope,
       initialProject: Project,
@@ -503,12 +507,15 @@ private class TransferableTerminalSessionImpl(
       startupFusInfo: TerminalStartupFusInfo?,
       deferSessionStartUntilUiShown: Boolean = false,
       sessionStarter: (Project, ShellStartupOptions, CoroutineScope) -> TerminalSession = { project, options, scope ->
-        startStandardTerminalSession(
+        val started = startStandardTerminalSession(
           project = project,
           options = options,
           scope = scope,
           statisticsProject = null,
-        ).session
+        )
+        // The runtime owns the process: the end of the runtime scope ends it.
+        scope.awaitCancellationAndInvoke { started.processConnector.close() }
+        started.session
       },
       stateTransitionObserver: (TerminalViewSessionState) -> Unit = {},
     ): TransferableTerminalSession {

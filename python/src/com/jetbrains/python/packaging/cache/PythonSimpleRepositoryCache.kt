@@ -5,9 +5,10 @@ import com.intellij.openapi.application.ApplicationInfo
 import com.intellij.openapi.application.ApplicationNamesInfo
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
-import com.intellij.openapi.diagnostic.thisLogger
+import com.intellij.openapi.diagnostic.logger
 import com.intellij.util.io.HttpRequests
 import com.jetbrains.python.Result
+import com.jetbrains.python.packaging.CancelableParserDelegator
 import com.jetbrains.python.packaging.cache.PythonPackageCacheIOError.FailedToFetchPackages
 import com.jetbrains.python.packaging.cache.impl.InMemorySearchPage
 import com.jetbrains.python.packaging.management.PythonRepositoryManager.PythonRepositoryIOError
@@ -15,6 +16,7 @@ import com.jetbrains.python.packaging.repository.PyPackageRepositories
 import com.jetbrains.python.packaging.repository.PyPackageRepository
 import com.jetbrains.python.packaging.repository.withBasicAuthorization
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -25,6 +27,8 @@ import javax.swing.text.html.HTML
 import javax.swing.text.html.HTMLEditorKit
 import javax.swing.text.html.parser.ParserDelegator
 import kotlin.text.lowercase
+
+private val LOG = logger<PythonSimpleRepositoryCacheService>()
 
 @Service
 internal class PythonSimpleRepositoryCacheService {
@@ -49,10 +53,12 @@ internal class PythonSimpleRepositoryCacheService {
         for (repository in service.repositories.toList()) {
           val cache = PythonSimpleRepositoryCache(repository)
 
-          cache.reload().getOr {
-            thisLogger().error("Failed to refresh repository ${repository.repositoryUrl}")
-            service.markInvalid(repository.repositoryUrl)
-            return@withContext Result.Failure(PythonRepositoryIOError(it.error.message))
+          if (repository.enabled) {
+            cache.reload().getOr {
+              LOG.warn("Failed to refresh repository ${repository.repositoryUrl}: ${it.error.message}")
+              service.markInvalid(repository.repositoryUrl)
+              return@withContext Result.Failure(PythonRepositoryIOError(it.error.message))
+            }
           }
 
           newCache[repository] = cache
@@ -87,13 +93,14 @@ internal class PythonSimpleRepositoryCache(private val repository: PyPackageRepo
   @CheckReturnValue
   override suspend fun reload(): Result<Unit, PythonPackageCacheIOError> = withContext(Dispatchers.IO) {
     val packages = mutableSetOf<String>()
+    val coroutineContext = currentCoroutineContext()
 
     try {
       HttpRequests.request(repository.repositoryUrl)
         .userAgent(userAgent)
         .withBasicAuthorization(repository)
         .connect { request ->
-          ParserDelegator()
+          CancelableParserDelegator(coroutineContext)
             .parse(
               request.reader,
               SimpleRepositoryCacheParser(packages),

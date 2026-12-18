@@ -16,6 +16,7 @@ import com.jetbrains.python.PyNames;
 import com.jetbrains.python.PyPsiBundle;
 import com.jetbrains.python.PythonTemplateRunner;
 import com.jetbrains.python.PythonUiService;
+import com.jetbrains.python.codeInsight.stdlib.PyStdlibTypeProvider;
 import com.jetbrains.python.psi.LanguageLevel;
 import com.jetbrains.python.psi.PyAssignmentStatement;
 import com.jetbrains.python.psi.PyClass;
@@ -161,11 +162,14 @@ public final class AddFieldQuickFix implements LocalQuickFix {
         PyFunction newInit = createInitMethod(project, cls, init);
         appendToMethod(newInit, callback);
 
-        PsiElement addAnchor = null;
         PyFunction[] meths = cls.getMethods();
-        if (meths.length > 0) addAnchor = meths[0].getPrevSibling();
         PyStatementList clsContent = cls.getStatementList();
-        newInit = (PyFunction)clsContent.addAfter(newInit, addAnchor);
+        if (meths.length > 0) {
+          newInit = (PyFunction)clsContent.addAfter(newInit, meths[0].getPrevSibling());
+        }
+        else {
+          newInit = (PyFunction)PyPsiRefactoringUtil.addElementToStatementList(newInit, clsContent, true);
+        }
 
         PythonUiService.getInstance()
           .showBalloonInfo(project, PyPsiBundle.message("QFIX.add.field.to.class.popup.content.added.init", cls.getName(), itemName));
@@ -179,6 +183,14 @@ public final class AddFieldQuickFix implements LocalQuickFix {
   }
 
   private static @NotNull PyFunction createInitMethod(Project project, PyClass cls, @Nullable PyFunction ancestorInit) {
+    final PyClass ancestorInitClass = ancestorInit != null ? ancestorInit.getContainingClass() : null;
+    if ((ancestorInitClass == null || PyUtil.isObjectClass(ancestorInitClass)) &&
+        PyStdlibTypeProvider.isCustomEnum(cls, TypeEvalContext.userInitiated(project, cls.getContainingFile()))) {
+      // The enum machinery passes the value of each member to __init__
+      return PyElementGenerator.getInstance(project).createFromText(
+        LanguageLevel.getDefault(), PyFunction.class, "def " + PyNames.INIT + "(self, *args):\n    pass", new int[]{0}
+      );
+    }
     // found it; copy its param list and make a call to it.
     @NonNls String paramList = ancestorInit != null ? ancestorInit.getParameterList().getText() : "(self)";
 

@@ -311,6 +311,8 @@ The refresh itself is toggled by (Preferences | Appearance &amp; Behavior | Syst
                   Set to 0 to show immediately; the value is capped at the system multi-click interval."/>
     <registryKey key="platform.enable.plugin.update.source.feature" defaultValue="true"
                  description="Enables plugin update sources feature (IJPL-171317)"/>
+    <registryKey key="platform.enable.plugin.update.mode.feature" defaultValue="true"
+                 description="Enables plugin update mode feature (IJPL-239473)"/>
     <registryKey key="platform.limit.plugin.update.source.by.configured.one" defaultValue="true"
                  description="Restricts updating plugins to the configured source (IJPL-171317)"/>
     <registryKey key="platform.make.plugin.update.source.visible.in.ui" defaultValue="true"
@@ -479,6 +481,8 @@ The refresh itself is toggled by (Preferences | Appearance &amp; Behavior | Syst
     <registryKey key="unknown.sdk.show.editor.actions" defaultValue="true" description="Show editor suggestions to fix missing SKDs"/>
     <registryKey key="psi.vfs.listener.over.wsm" defaultValue="true" restartRequired="true"
                  description="Use WSM listeners to invalidate PSI caches (new) in addition to legacy ModuleRootListener"/>
+    <registryKey key="psi.scope.file.pattern.outermost.content.root" defaultValue="true" restartRequired="false"
+                 description="Take the path of a file pattern scope from the outermost workspace content file set root, not from the nearest one"/>
     <registryKey
       key="auto.hide.all.tool.windows.on.focus.change"
       description="If enabled, hide all auto-hide tool windows on any focus change, otherwise hide only the one that lost focus"

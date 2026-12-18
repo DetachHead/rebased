@@ -4,13 +4,13 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::worker::lease::{receipt_for_path, required_receipt, with_lease_operation};
+use crate::worker::lease::{LeaseUse, receipt_for_path, required_receipt, with_lease, with_run_marker};
 use crate::worker::worker::Lease;
 use avl_base::clock::millis;
 use avl_base::format::{seconds, words};
 use avl_base::phase::{Timeline, Timing};
 use avl_base::plain::release_command;
-use avl_base::{Exit, Outcome, Refusal, Scope, Selection, history};
+use avl_base::{Exit, GuestOs, Outcome, Refusal, Scope, Selection, history};
 use avl_host_sys::Ctx;
 use avl_host_sys::guest::{SupervisorOptions, ensure_host_paths};
 use avl_wire::daemon::Status as DaemonStatus;
@@ -19,19 +19,51 @@ use avl_wire::report::{RunReport, Status};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::daemon::build::{BuildScope, PreparedBuild};
+use crate::daemon::build::{BuildScope, DaemonTarget, PreparedBuild};
 use crate::daemon::host::Host;
 use crate::daemon::iterate::RunAttempt;
 use crate::daemon::leased::Workers;
 use crate::daemon::run::{RunArgs, RunCommandArgs, RunPlan};
 use crate::daemon::state::HostState;
 use crate::daemon::verdict::{iteration_verdict, lanes_verdict};
-use crate::lane::secrets::{RunSecrets, clear_run_secrets};
+use crate::lane::ide::{IdeRetention, gc_guest_ides, gc_note};
+use crate::lane::secrets::{LIVE_INPUT_CODE, RunSecrets, clear_run_secrets};
 use avl_base::RefusalExt;
 
 /// The timeout of the supervisor verb that reads the tail of the daemon log for `daemon log`: a read of one file in
 /// the guest.
 const DAEMON_LOG_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The daemon target of the light lane, [`DaemonTarget::LightLane`], for a plan whose every iteration runs that lane, and
+/// the one of the lanes for a plan that does not hold it.
+///
+/// One build names one IDE distribution, and the light lane runs JetBrains Light while every other lane runs IDEA. So a
+/// plan that holds the light lane beside another lane is refused before the build, and the refusal names the two runs
+/// that take the same selection apart.
+fn light_lane_target(plan: &RunPlan, program: &str) -> Result<DaemonTarget, Refusal> {
+    let lanes: Vec<&str> = plan
+        .iterations
+        .iter()
+        .filter_map(|iteration| iteration.selection.lane.as_deref())
+        .collect();
+    let (light, other): (Vec<&str>, Vec<&str>) = lanes
+        .iter()
+        .partition(|lane| DaemonTarget::of_lane(Some(lane)) == DaemonTarget::LightLane);
+    match (light.first(), other.is_empty()) {
+        (None, _) => Ok(DaemonTarget::Lanes),
+        (Some(_), true) => Ok(DaemonTarget::LightLane),
+        (Some(light), false) => Err(Refusal::new(
+            "light_lane_beside_other_lanes",
+            Exit::USAGE,
+            format!(
+                "the selection reaches the lane {light}, which runs JetBrains Light, and the lanes {}, which run IDEA; one \
+                 run builds one IDE, so run the selection twice: `{program} run ... --lane {light}`, then the same run with \
+                 --lane and each other lane",
+                other.join(", ")
+            ),
+        )),
+    }
+}
 
 #[cfg(test)]
 #[cfg(unix)]
@@ -125,7 +157,6 @@ pub(crate) struct DaemonStartData {
     pub worker: String,
     pub run_id: String,
     pub port: u16,
-    pub runtime_digest: String,
     pub product_digest: String,
     pub phases: Vec<Timing>,
 }
@@ -148,7 +179,7 @@ pub(crate) struct DaemonName {
     pub endpoint: String,
 }
 
-/// `daemon warm`'s payload: no worker, the configuration that was warmed, and the four identities the build
+/// `daemon warm`'s payload: no worker, the configuration that was warmed, and the three identities the build
 /// stamped.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -161,7 +192,6 @@ pub(crate) struct DaemonWarmData {
     /// configuration. Both, because the caller retypes the first and reasons about the second.
     pub config: String,
     pub guest_os: String,
-    pub runtime_digest: String,
     /// What a start compares its own build against, and warming reaches no guest to change it.
     pub launch_digest: String,
     pub product_digest: String,
@@ -175,7 +205,7 @@ pub(crate) struct DaemonWarmData {
 /// The `daemon` verbs.
 #[derive(clap::Subcommand, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DaemonVerb {
-    /// Stages the runtime and boots the daemon, replacing any running one.
+    /// Boots the daemon, replacing any running one.
     Start,
     /// The same as start.
     Restart,
@@ -231,6 +261,38 @@ impl Host {
         .await
     }
 
+    /// [`Host::plan_run`], and the daemon descriptor that its build builds. A plan that holds the live lane builds the
+    /// descriptor of the live lane, which adds its CLIs. Such a plan is refused when its run lacks the run input of the
+    /// Central login, and on a macOS guest. The check reads the committed lane documents, so a refusal costs no build
+    /// and no lease. A plan of `--lane` alone reads no checkout, so the host paths resolve here first. A plan that holds
+    /// the light lane builds the descriptor of JetBrains Light; see [`light_lane_target`].
+    async fn plan_run_with(&self, ctx: &Ctx, args: &RunArgs, secrets: &RunSecrets) -> Result<(RunPlan, DaemonTarget), Refusal> {
+        let plan = self.plan_run(ctx, args).await?;
+        ensure_host_paths(ctx, &self.runner, &self.settings).await?;
+        let mut target = light_lane_target(&plan, &self.reporter.program())?;
+        if let Some(documents) = crate::lane::lane_document_root(&self.settings)? {
+            for lane in plan.iterations.iter().filter_map(|iteration| iteration.selection.lane.as_deref()) {
+                let Some(live) = crate::lane::lane_live_context(&documents, lane)? else {
+                    continue;
+                };
+                secrets.require_live_login(lane, &live)?;
+                if self.settings.guest_os != GuestOs::Linux {
+                    return Err(Refusal::new(
+                        LIVE_INPUT_CODE,
+                        Exit::USAGE,
+                        format!(
+                            "the lane {lane} runs only in a Linux guest, and the backend {} has macOS guests; run it with \
+                             --backend docker",
+                            self.settings.backend
+                        ),
+                    ));
+                }
+                target = DaemonTarget::LiveLane;
+            }
+        }
+        Ok((plan, target))
+    }
+
     /// Says what the run will execute, once its selection resolved, and how long that work took in the earlier
     /// runs whose journals are on this machine.
     fn publish_plan(&self, plan: &RunPlan, argv: &[String]) {
@@ -267,11 +329,14 @@ impl Host {
         secrets: &RunSecrets,
     ) -> Result<Outcome, Refusal> {
         let (_, receipt) = receipt_for_path(&self.settings, lease_file)?;
-        with_lease_operation(ctx, &self.manager, &receipt, "run", async |current: Lease| {
-            let plan = self.plan_run(ctx, args).await?;
+        let run_id = ctx
+            .run_id()
+            .ok_or_else(|| Refusal::internal("a run under a receipt has no run id"))?;
+        with_run_marker(ctx, &self.manager, &receipt, run_id, "run", async |current: Lease| {
+            let (plan, target) = self.plan_run_with(ctx, args, secrets).await?;
             self.publish_plan(&plan, argv);
             ensure_host_paths(ctx, &self.runner, &self.settings).await?;
-            let scope = BuildScope::worker(&self.settings, &current.worker)?;
+            let scope = BuildScope::worker(&self.settings, &current.worker)?.for_target(target);
             let built = self.prepare_build(ctx, &scope).await?;
             let attempts = self.run_plan(ctx, &current, &built, &plan, secrets).await;
             let (outcome, verdict) = plan_verdict(&self.reporter.program(), &plan, &attempts, None);
@@ -336,7 +401,7 @@ impl Host {
         run_id: &str,
         secrets: &RunSecrets,
     ) -> Result<Outcome, Refusal> {
-        let plan = self.plan_run(ctx, args).await?;
+        let (plan, target) = self.plan_run_with(ctx, args, secrets).await?;
         self.publish_plan(&plan, argv);
         let workers = Workers {
             borrowed: None,
@@ -350,6 +415,7 @@ impl Host {
                 run_id,
                 "run",
                 workers,
+                target,
                 |_| Ok(()),
                 async |(): &(), _, current: Lease, built: &Arc<PreparedBuild>| self.run_plan(ctx, &current, built, &plan, secrets).await,
             )
@@ -633,6 +699,9 @@ pub(crate) fn render_phase_table(phases: &[Timing]) -> String {
 impl Host {
     /// Drives the daemon lifecycle deliberately: start/restart, status, stop, log, warm.
     ///
+    /// Start, restart and stop change the daemon, so they refuse while a run of another live process is in flight.
+    /// Status and log only read it, so they answer during a run.
+    ///
     /// `warm` is answered before the receipt is resolved, and that placement is the verb's whole point: warming
     /// touches no worker, so requiring a lease would make the cheapest useful command in this controller cost a
     /// worker some other shard could be running tests on.
@@ -643,48 +712,101 @@ impl Host {
         let (_, receipt) = receipt_for_path(&self.settings, required_receipt(lease_file)?)?;
         match verb {
             DaemonVerb::Start | DaemonVerb::Restart => {
-                with_lease_operation(ctx, &self.manager, &receipt, "run", async |current: Lease| {
-                    self.daemon_start(ctx, verb, &current).await
-                })
+                with_lease(
+                    ctx,
+                    &self.manager,
+                    &receipt,
+                    "run",
+                    LeaseUse::LockedAction,
+                    async |current: Lease| self.daemon_start(ctx, verb, &current).await,
+                )
                 .await
             }
             DaemonVerb::Status => {
-                with_lease_operation(ctx, &self.manager, &receipt, "status", async |current: Lease| {
-                    self.daemon_status_outcome(ctx, &current.worker).await
-                })
+                with_lease(
+                    ctx,
+                    &self.manager,
+                    &receipt,
+                    "status",
+                    LeaseUse::LockedReread,
+                    async |current: Lease| self.daemon_status_outcome(ctx, &current.worker).await,
+                )
                 .await
             }
             DaemonVerb::Stop => {
-                with_lease_operation(ctx, &self.manager, &receipt, "cancel", async |current: Lease| {
-                    let state = HostState::read(&self.settings, &current.worker);
-                    self.stop_daemon(ctx, &current.worker, state.as_ref()).await?;
-                    // `stop_daemon` refuses and keeps the record while the recorded run still holds the slot, so
-                    // this runs only once no record names a daemon: a daemon run in the slot is retired here, and
-                    // any other holder refuses `run_active`. No gate first: the backend resolves its executable
-                    // when it builds a guest line, for this verb and `daemon log` alike.
-                    let retired = self.retire_unrecorded_daemon(ctx, &current.worker, "stop the daemon").await?;
-                    // A run that died before its own removal leaves its secret files; no daemon is left to read them.
-                    let channel = self.channel(&current.worker);
-                    clear_run_secrets(&self.guest(ctx, channel.as_ref())).await?;
-                    let stopped = retired.or(state.map(|state| state.run_id));
-                    Ok(Outcome {
-                        text: if stopped.is_some() { "stopped" } else { "no daemon to stop" }.to_owned(),
-                        data: json!({
-                            "worker": current.worker,
-                            "stopped": stopped,
-                        }),
-                    })
-                })
+                with_lease(
+                    ctx,
+                    &self.manager,
+                    &receipt,
+                    "cancel",
+                    LeaseUse::LockedAction,
+                    async |current: Lease| {
+                        let state = HostState::read(&self.settings, &current.worker);
+                        if self.manager.runs_nothing(ctx, &current.worker).await? {
+                            return self.forget_daemon_of_stopped_worker(&current.worker, state);
+                        }
+                        self.stop_daemon(ctx, &current.worker, state.as_ref()).await?;
+                        // `stop_daemon` refuses and keeps the record while the recorded run still holds the slot, so
+                        // this runs only once no record names a daemon: a daemon run in the slot is retired here, and
+                        // any other holder refuses `run_active`. No gate first: the backend resolves its executable
+                        // when it builds a guest line, for this verb and `daemon log` alike.
+                        let retired = self.retire_unrecorded_daemon(ctx, &current.worker, "stop the daemon").await?;
+                        let channel = self.channel(&current.worker);
+                        let guest = self.guest(ctx, channel.as_ref());
+                        // A lane IDE is a run of its own, so it outlives the daemon run, and no daemon is left to quit it.
+                        let ides = gc_guest_ides(&guest, IdeRetention::StopAll).await?;
+                        if let Some(note) = gc_note(&ides) {
+                            self.reporter.note(note, Some(&Scope::worker(&current.worker)));
+                        }
+                        // A run that died before its own removal leaves its secret files; no daemon is left to read them.
+                        clear_run_secrets(&guest).await?;
+                        let stopped = retired.or(state.map(|state| state.run_id));
+                        Ok(Outcome {
+                            text: if stopped.is_some() { "stopped" } else { "no daemon to stop" }.to_owned(),
+                            data: json!({
+                                "worker": current.worker,
+                                "stopped": stopped,
+                            }),
+                        })
+                    },
+                )
                 .await
             }
             DaemonVerb::Log => {
-                with_lease_operation(ctx, &self.manager, &receipt, "log", async |current: Lease| {
-                    self.daemon_log(ctx, &current.worker).await
-                })
+                with_lease(
+                    ctx,
+                    &self.manager,
+                    &receipt,
+                    "log",
+                    LeaseUse::LockedReread,
+                    async |current: Lease| self.daemon_log(ctx, &current.worker).await,
+                )
                 .await
             }
             DaemonVerb::Warm => unreachable!("warm is answered before the receipt is read"),
         }
+    }
+
+    /// The answer of `daemon stop` on a worker that runs nothing
+    /// ([`Manager::runs_nothing`](crate::worker::worker::Manager::runs_nothing)).
+    ///
+    /// No process of the guest runs there, so no daemon outlived the stop of the worker. The stop forgets the record and
+    /// sends no guest command, as a release of such a worker does. The guest keeps the run slot of the ended run, the
+    /// state file of its daemon and the run secrets. The next daemon start retires that run and removes the state file.
+    /// A later `daemon stop` of the running worker removes the run secrets.
+    fn forget_daemon_of_stopped_worker(&self, worker: &str, state: Option<HostState>) -> Result<Outcome, Refusal> {
+        let stopped = state.map(|state| state.run_id);
+        if let Some(run_id) = &stopped {
+            self.reporter.note(
+                format!("{worker} is not running, so daemon run {run_id} ended with it; forgetting its record"),
+                Some(&Scope::worker(worker)),
+            );
+        }
+        HostState::remove(&self.settings, worker)?;
+        Ok(Outcome {
+            text: if stopped.is_some() { "stopped" } else { "no daemon to stop" }.to_owned(),
+            data: json!({ "worker": worker, "stopped": stopped, "workerWasStopped": true }),
+        })
     }
 
     /// Builds and stamps the host half of the lane, for no worker.
@@ -696,7 +818,7 @@ impl Host {
     /// this pool reads.
     ///
     /// A real build and deliberately not `--nobuild`: `--nobuild` warms the analysis and leaves the outputs
-    /// unbuilt, so the next start still pays the actions - and ADR 0105 records what a canary built on `--nobuild`
+    /// unbuilt, so the next start still pays the actions - and decision 2026-09-26-the-ui-lane-tooling-is-rust records what a canary built on `--nobuild`
     /// cost when it launched an hour of VM work against a tree whose assembler had failed.
     ///
     /// One guest configuration per warm. The host Bazel argv adds this guest's `.bazelrc` config, whose build
@@ -717,7 +839,6 @@ impl Host {
             worker: None,
             config: label.to_owned(),
             guest_os: self.settings.guest_os.as_str().to_owned(),
-            runtime_digest: built.runtime_digest.clone(),
             launch_digest: built.launch_digest.clone(),
             product_digest: built.product_digest.clone(),
             mount_digest: built.mount_digest.clone(),
@@ -726,7 +847,7 @@ impl Host {
         };
         // The configuration is named in the prose form too, because the trap this command exists to remove is paid
         // for again by warming the wrong guest, and a bare digest does not say which one was warmed.
-        let short = built.runtime_digest.get(..12).unwrap_or(&built.runtime_digest);
+        let short = built.launch_digest.get(..12).unwrap_or(&built.launch_digest);
         Outcome::new(
             &data,
             format!("warmed {label} {short} in {}", seconds(millis(built.build + built.stamp) as f64)),
@@ -780,7 +901,6 @@ impl Host {
             worker: current.worker.clone(),
             run_id: state.run_id,
             port: state.port,
-            runtime_digest: prep.runtime_digest,
             product_digest: prep.product_digest,
             phases,
         };

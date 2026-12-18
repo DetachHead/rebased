@@ -896,7 +896,6 @@ e:com.intellij.ide.browsers.BrowserFamily
 - java.lang.Enum
 - com.intellij.openapi.util.Iconable
 - sf:CHROME:com.intellij.ide.browsers.BrowserFamily
-- sf:EXPLORER:com.intellij.ide.browsers.BrowserFamily
 - sf:FIREFOX:com.intellij.ide.browsers.BrowserFamily
 - sf:SAFARI:com.intellij.ide.browsers.BrowserFamily
 - createBrowserSpecificSettings():com.intellij.ide.browsers.BrowserSpecificSettings
@@ -1358,6 +1357,8 @@ f:com.intellij.ide.util.treeView.TreeState
 - sf:CALLBACK:com.intellij.openapi.util.Key
 - applyTo(javax.swing.JTree):V
 - applyTo(javax.swing.JTree,java.lang.Object):V
+- applyTo(javax.swing.JTree,java.lang.Object,Z):V
+- applyTo(javax.swing.JTree,Z):V
 - s:createFrom(org.jdom.Element):com.intellij.ide.util.treeView.TreeState
 - s:createOn(javax.swing.JTree):com.intellij.ide.util.treeView.TreeState
 - s:createOn(javax.swing.JTree,java.util.List,java.util.List):com.intellij.ide.util.treeView.TreeState
@@ -10289,6 +10290,7 @@ f:com.intellij.ui.tabs.TabInfo
 - f:getSideComponent():javax.swing.JComponent
 - f:getTabActionPlace():java.lang.String
 - f:getTabColor():java.awt.Color
+- f:getTabLabel():com.intellij.ui.tabs.impl.TabLabel
 - f:getTabLabelActions():com.intellij.openapi.actionSystem.ActionGroup
 - f:getTabPaneActions():com.intellij.openapi.actionSystem.ActionGroup
 - f:getText():java.lang.String
@@ -10832,6 +10834,7 @@ c:com.intellij.ui.treeStructure.Tree
 - isExpanded(javax.swing.tree.TreePath):Z
 - isFileColorsEnabled():Z
 - isHorizontalAutoScrollingEnabled():Z
+- p:isSamePathUnderMouse(javax.swing.tree.TreePath,javax.swing.tree.TreePath):Z
 - p:isWideSelection():Z
 - paint(java.awt.Graphics):V
 - p:paintComponent(java.awt.Graphics):V
@@ -11415,7 +11418,6 @@ com.intellij.util.net.ProxyCredentialStore
 - sf:Companion:com.intellij.util.net.ProxyCredentialStore$Companion
 - a:areCredentialsRemembered(java.lang.String,I):Z
 - a:clearAllCredentials():V
-- a:clearTransientCredentials():V
 - getCredentials(com.intellij.util.net.ProxyConfiguration):com.intellij.credentialStore.Credentials
 - a:getCredentials(java.lang.String,I):com.intellij.credentialStore.Credentials
 - s:getInstance():com.intellij.util.net.ProxyCredentialStore

@@ -2,12 +2,16 @@
 package com.jetbrains.python.types
 
 import com.intellij.idea.TestFor
+import com.intellij.testFramework.runInEdtAndGet
 import com.jetbrains.python.allure.Components
 import com.jetbrains.python.allure.Layers
 import com.jetbrains.python.allure.Subsystems
 import com.jetbrains.python.fixtures.PyCodeInsightTestCase
 import com.jetbrains.python.psi.LanguageLevel
 import com.jetbrains.python.psi.impl.PyCallExpressionHelper
+import com.jetbrains.python.psi.types.PyOverloadType
+import org.intellij.lang.annotations.Language
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 
@@ -320,7 +324,7 @@ class PyOverloadTypeTest : PyCodeInsightTestCase() {
 
       A[str]().foo()
       A[float]().foo()
-      #^^^^^^^^^^^^^ WARNING Invalid self argument 'A[float | int]' to method 'A.foo' with type '(self: A[int]) -> None'
+      #^^^^^^^^^^^^^ WARNING Invalid self argument 'A[float | int]' to method 'A.foo' with type 'def foo(self: A[int]) -> None'
       """.trimIndent())
 
     @Test
@@ -339,6 +343,107 @@ class PyOverloadTypeTest : PyCodeInsightTestCase() {
           res = conv(val)
       #    │         ^^^ WARNING No overload of 'conv' matches the arguments. Argument types: (int | str). Expected one of: (x: int), (x: str) FIXME
       #    └ TYPE UnsafeUnion[int, str] FIXME int | str
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-92229"])
+    fun `overloaded callable argument binds a type parameter with any matching overload`() = test("""
+      from typing import Callable, overload
+
+      @overload
+      def takes(x: int) -> None: ...
+      @overload
+      def takes(x: str) -> None: ...
+      def takes(x): ...
+
+      def upper_first[T](cb: Callable[[T], None], x: T) -> None: ...
+      def lower_first[T](x: T, cb: Callable[[T], None]) -> None: ...
+
+      upper_first(takes, "")
+      lower_first("", takes)
+      lower_first(b"", takes)
+      #                ^^^^^ WARNING Expected type '(bytes) -> None' (matched generic type '(T) -> None'), got 'Overload[def takes(x: int) -> None, def takes(x: str) -> None]' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-92229"])
+    fun `overloaded callable argument with one matching overload binds a type parameter from its side`() = test("""
+      from typing import Callable, overload
+
+      @overload
+      def takes(x: int) -> None: ...
+      @overload
+      def takes(x: bytes, y: int) -> None: ...
+      def takes(x, y=0): ...
+
+      def upper_first[T](cb: Callable[[T], None], x: T) -> None: ...
+
+      upper_first(takes, 1)
+      upper_first(takes, "") # WARNING Expected type 'int' (matched generic type 'T'), got 'Literal[""]' instead
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-89124"])
+    fun `overload with a TypeIs callable parameter matches only a TypeIs function`() = test("""
+      from typing import Callable, Self, TypeIs, overload
+
+      class Order: ...
+      class PaidOrder(Order): ...
+
+      def is_paid(order: Order) -> TypeIs[PaidOrder]: ...
+
+      class A[T]:
+          @overload
+          def __new__[S](cls, fn: Callable[[S], TypeIs[T]], t: list[S]) -> Self: ...
+          @overload
+          def __new__(cls, fn: Callable[[T], object], t: list[T]) -> Self: ...
+          def __new__(cls, fn, t): ...
+
+      expr = A(lambda x: None, [1])
+      # └ TYPE A[int]
+      expr = A(lambda x: True, [1])
+      # └ TYPE A[int]
+      expr = A(is_paid, [Order()])
+      # └ TYPE A[PaidOrder]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-89124"])
+    fun `filter with a predicate`() = test("""
+      from typing import TypeGuard, TypeIs
+
+      class Order: ...
+      class PaidOrder(Order): ...
+
+      def is_paid(order: Order) -> TypeIs[PaidOrder]: ...
+      def is_paid_guard(order: Order) -> TypeGuard[PaidOrder]: ...
+
+      expr = next(filter(lambda x: None, [Order()]))
+      # └ TYPE Order
+      expr = next(filter(lambda x: True, [Order()]))
+      # └ TYPE Order
+      expr = next(filter(lambda x: True, [Order()]), Order())
+      # └ TYPE Order
+      expr = next(filter(is_paid, [Order()]))
+      # └ TYPE PaidOrder
+      expr = next(filter(is_paid_guard, [Order()]))
+      # └ TYPE PaidOrder
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-89124"])
+    fun `filter with a negated TypeIs predicate keeps the element type`() = test("""
+      from typing import TypeIs
+
+      def is_int(x: object) -> TypeIs[int]: ...
+
+      def f(xs: list[int | str]):
+          expr = filter(lambda x: not is_int(x), xs)
+      #   └ TYPE filter[int | str]
+          expr = filter(lambda x: is_int(x), xs)
+      #   └ TYPE filter[int]
+      expr = next(filter(lambda x: not callable(x), [1, "a"]))
+      # └ TYPE int | str
       """.trimIndent())
   }
 
@@ -386,7 +491,8 @@ class PyOverloadTypeTest : PyCodeInsightTestCase() {
       @overload
       def f(x: int, y: int) -> str: ...
       def f(x, y=0): ...
-      f(1, "s") # WARNING Expected type 'int', got 'Literal["s"]' instead
+      f(1, "s")
+      #^^^^^^^^ WARNING No overload of 'f' matches the arguments. Argument types: (Literal[1], Literal["s"]). Expected one of: (x: int), (x: int, y: int)
       """,
     )
 
@@ -423,22 +529,22 @@ class PyOverloadTypeTest : PyCodeInsightTestCase() {
       @overload
       def foo1() -> Literal[2]:
       #   │     └ ERROR Return type annotations are unsupported in Python 2
-      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 1 are the same or broaderConflicting signature: '() -> Literal[2]'
+      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 1 are the same or broaderConflicting signature: 'def foo1() -> Literal[2]'
           pass
 
       @overload
       def foo1() -> bool:
       #   │     └ ERROR Return type annotations are unsupported in Python 2
-      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 1 are the same or broaderConflicting signature: '() -> bool'
-      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 2 are the same or broaderConflicting signature: '() -> bool'
+      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 1 are the same or broaderConflicting signature: 'def foo1() -> bool'
+      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 2 are the same or broaderConflicting signature: 'def foo1() -> bool'
           pass
 
       @overload
       def foo1() -> None:
       #   │     └ ERROR Return type annotations are unsupported in Python 2
-      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 1 are the same or broaderConflicting signature: '() -> None'
-      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 2 are the same or broaderConflicting signature: '() -> None'
-      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 3 are the same or broaderConflicting signature: '() -> None'
+      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 1 are the same or broaderConflicting signature: 'def foo1() -> None'
+      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 2 are the same or broaderConflicting signature: 'def foo1() -> None'
+      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 3 are the same or broaderConflicting signature: 'def foo1() -> None'
           pass
 
       def foo1()
@@ -469,6 +575,99 @@ class PyOverloadTypeTest : PyCodeInsightTestCase() {
                 @classmethod
                 def now(cls: Type[T], tz: int = ...) -> T: ...
         """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94223"])
+    fun `overloaded call in a collection literal selects the matching overload`() = test("""
+      from typing import overload
+
+      @overload
+      def conv(x: int) -> int: ...
+      @overload
+      def conv(x: str) -> str: ...
+      def conv(x: int | str) -> int | str:
+          return x
+
+      in_list = [conv(1)]
+      #└ TYPE list[int]
+      in_set = {conv("a")}
+      #└ TYPE set[str]
+      in_tuple = (conv(1), conv("a"))
+      #└ TYPE tuple[int, str]
+
+      def ident[T](x: T) -> T: ...
+
+      generic_argument = [conv(ident("a"))]
+      #└ TYPE list[str]
+      generic_overload_argument = [conv(conv(1))]
+      #└ TYPE list[int]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94223"])
+    fun `overloaded generic method call in a collection literal selects the matching overload`() = test("""
+      renames: dict[str, str] = {}
+      k = "a"
+
+      in_list = [renames.get(k, k)]
+      #└ TYPE list[str]
+      in_tuple = (renames.get(k), renames.get(k, k))
+      #└ TYPE tuple[str | None, str]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94223"])
+    fun `call of a union callee in a collection literal selects the matching overload of each member`() = test("""
+      from typing import overload
+
+      @overload
+      def conv(x: int) -> int: ...
+      @overload
+      def conv(x: str) -> str: ...
+      def conv(x: int | str) -> int | str:
+          return x
+
+      def to_bytes(x: int) -> bytes: ...
+      def to_str(x: int) -> str: ...
+
+      def f(flag: bool):
+          overload_or_function = conv if flag else to_bytes
+          in_list = [overload_or_function(1)]
+          #└ TYPE list[int | bytes]
+          two_functions = to_bytes if flag else to_str
+          in_tuple = (two_functions(1), conv(1))
+          #└ TYPE tuple[bytes | str, int]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94223"])
+    fun `overloaded call in a tuple of a generator passed to sorted`() = test("""
+      def make_query() -> list[tuple[str, str | int]]:
+          return [("b", 2), ("a", "x")]
+
+      renames: dict[str, str] = {"a": "alpha"}
+
+      query = sorted(
+          ((renames.get(k, k), v) for k, v in make_query()),
+      #                └ TYPE str
+          key=lambda item: item[0],
+      )
+
+
+      class Builder:
+          def __init__(self, renames_: dict[str, str]) -> None:
+              self.renames = renames_
+
+          def _make_query(self, **kwargs: str | int) -> list[tuple[str, str | int]]:
+              return list(kwargs.items())
+
+          def build(self, **kwargs: str | int) -> list[tuple[str, str | int]]:
+              keys = self.renames
+              return sorted(
+                  ((keys.get(k, k), v) for k, v in self._make_query(**kwargs)),
+                  key=lambda item: item[0],
+              )
+      """.trimIndent())
   }
 
   @Nested
@@ -631,7 +830,7 @@ class PyOverloadTypeTest : PyCodeInsightTestCase() {
       def foo(x): ...
 
       expr = foo
-      #└ TYPE Overload[(x: int) -> str, (x: str) -> int]
+      #└ TYPE Overload[def foo(x: int) -> str, def foo(x: str) -> int]
       """.trimIndent())
 
     @Test
@@ -639,7 +838,7 @@ class PyOverloadTypeTest : PyCodeInsightTestCase() {
       from stub import foo
 
       expr = foo
-      #└ TYPE Overload[(x: int) -> str, (x: str) -> int]
+      #└ TYPE Overload[def foo(x: int) -> str, def foo(x: str) -> int]
       """.trimIndent(),
       "stub.pyi" to """
         from typing import overload
@@ -666,7 +865,7 @@ class PyOverloadTypeTest : PyCodeInsightTestCase() {
 
       _: Callable[[int], int] = foo  # ok
       _: Callable[[str], str] = foo  # ok
-      _: Callable[[int], str] = foo # WARNING Expected type '(int) -> str', got 'Overload[(x: int) -> int, (x: str) -> str]' instead
+      _: Callable[[int], str] = foo # WARNING Expected type '(int) -> str', got 'Overload[def foo(x: int) -> int, def foo(x: str) -> str]' instead
       """.trimIndent())
 
     @Test
@@ -703,8 +902,8 @@ class PyOverloadTypeTest : PyCodeInsightTestCase() {
       l = [foo]
       l.append(foo)  # ok
       l.append(foo2)  # ok
-      l.append(bar) # WARNING Expected type 'Overload[(x: int) -> int, (x: str) -> str]', got 'Overload[(x: int) -> int, (x: str) -> int]' instead
-      l.append(baz) # WARNING Expected type 'Overload[(x: int) -> int, (x: str) -> str]', got '(x: int) -> int' instead
+      l.append(bar) # WARNING Expected type 'Overload[(x: int) -> int, (x: str) -> str]', got 'Overload[def bar(x: int) -> int, def bar(x: str) -> int]' instead
+      l.append(baz) # WARNING Expected type 'Overload[(x: int) -> int, (x: str) -> str]', got 'def baz(x: int) -> int' instead
       """.trimIndent())
 
     @Test
@@ -758,7 +957,7 @@ class PyOverloadTypeTest : PyCodeInsightTestCase() {
       c2: ConverterProtocol = IncompatibleCallable() # WARNING Expected type 'ConverterProtocol', got 'IncompatibleCallable' instead
       c3: ConverterProtocol = converter_func  # ok
       c3: ConverterProtocol = bad_converter_func
-      #                       ^^^^^^^^^^^^^^^^^^ WARNING Expected type 'ConverterProtocol', got 'Overload[(x: str) -> str, (x: int) -> int]' instead
+      #                       ^^^^^^^^^^^^^^^^^^ WARNING Expected type 'ConverterProtocol', got 'Overload[def bad_converter_func(x: str) -> str, def bad_converter_func(x: int) -> int]' instead
 
       def t(c: ConverterProtocol):
           l3 = [converter_func]
@@ -798,7 +997,7 @@ class PyOverloadTypeTest : PyCodeInsightTestCase() {
       l1.append(many_overloads)  # ok
 
       l2 = [many_overloads]
-      l2.append(few_overloads) # WARNING Expected type 'Overload[(x: int) -> int, (x: str) -> str, (x: float | int) -> float | int]', got 'Overload[(x: str) -> str, (x: int) -> int]' instead
+      l2.append(few_overloads) # WARNING Expected type 'Overload[(x: int) -> int, (x: str) -> str, (x: float | int) -> float | int]', got 'Overload[def few_overloads(x: str) -> str, def few_overloads(x: int) -> int]' instead
       """.trimIndent())
 
     @Test
@@ -867,7 +1066,7 @@ class PyOverloadTypeTest : PyCodeInsightTestCase() {
       def f(x: int) -> Any:
           return x
 
-      cb: Proto = f # WARNING Expected type 'Proto', got '(x: int) -> Any' instead
+      cb: Proto = f # WARNING Expected type 'Proto', got 'def f(x: int) -> Any' instead
       """.trimIndent())
 
     @Test
@@ -928,7 +1127,7 @@ class PyOverloadTypeTest : PyCodeInsightTestCase() {
       def f(x: Any) -> Any:
           return x
 
-      cb: Proto = f # WARNING Expected type 'Proto', got 'Overload[(x: str) -> str, (x: A) -> A]' instead
+      cb: Proto = f # WARNING Expected type 'Proto', got 'Overload[def f(x: str) -> str, def f(x: A) -> A]' instead
       """.trimIndent())
 
     @Test
@@ -980,6 +1179,190 @@ class PyOverloadTypeTest : PyCodeInsightTestCase() {
       #                    ^^^ WARNING Expected type 'str | None', got 'EllipsisType' instead
           print(a)
       """.trimIndent())
+  }
+
+  @Nested
+  @TestFor(issues = ["PY-92587"], classes = [PyOverloadType::class])
+  inner class OverloadedFunctionMembers {
+    @Test
+    fun `an attribute of an overloaded function resolves in the function class`() = test("""
+      from typing import overload
+
+      @overload
+      def f(x: int) -> int: ...
+      @overload
+      def f(x: str) -> str: ...
+      def f(x): return x
+
+      name = f.__name__
+      #└ TYPE str
+      """.trimIndent())
+
+    @Test
+    fun `an attribute of an overloaded method accessed on the class resolves in the function class`() = test("""
+      from typing import overload
+
+      class A:
+          @overload
+          def m(self, x: int) -> int: ...
+          @overload
+          def m(self, x: str) -> str: ...
+          def m(self, x): return x
+
+      name = A.m.__name__
+      #└ TYPE str
+      """.trimIndent())
+
+    @Test
+    fun `an attribute assigned to an overloaded function is not reported`() = test("""
+      from typing import overload
+
+      @overload
+      def f(x: int) -> int: ...
+      @overload
+      def f(x: str) -> str: ...
+      def f(x): return x
+
+      f.attr = 1
+      f.attr
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94134"])
+    fun `an unknown attribute of an overloaded function with an untyped implementation decorator is not reported`() = test("""
+      from typing import overload
+
+      def register(func):
+          func.registered = True
+          return func
+
+      @overload
+      def f(x: int) -> int: ...
+      @overload
+      def f(x: str) -> str: ...
+      @register
+      def f(x): return x
+
+      f.registered
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94134"])
+    fun `an unknown attribute of an overloaded method with an untyped implementation decorator is not reported`() = test("""
+      from typing import overload
+
+      def register(func):
+          func.registered = True
+          return func
+
+      class A:
+          @overload
+          def m(self, x: int) -> int: ...
+          @overload
+          def m(self, x: str) -> str: ...
+          @register
+          def m(self, x): return x
+
+      A.m.registered
+      A().m.registered
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94134"])
+    fun `an untyped decorator on an overload item does not hide an unknown attribute of the implementation`() = test("""
+      from typing import overload
+
+      def register(func):
+          func.registered = True
+          return func
+
+      @overload
+      @register
+      def f(x: int) -> int: ...
+      @overload
+      def f(x: str) -> str: ...
+      def f(x): return x
+
+      f.registered
+      # ^^^^^^^^^^ WARNING Cannot find reference 'registered' in 'FunctionType'
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94134"])
+    fun `an unknown attribute of an overloaded function with no untyped decorator is reported`() = test("""
+      from typing import overload
+
+      @overload
+      def f(x: int) -> int: ...
+      @overload
+      def f(x: str) -> str: ...
+      def f(x): return x
+
+      f.registered
+      # ^^^^^^^^^^ WARNING Cannot find reference 'registered' in 'FunctionType'
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94134", "PY-92646"])
+    fun `an unknown attribute of an overloaded method names the runtime class`() = test("""
+      from typing import overload
+
+      class A:
+          @overload
+          def m(self, x: int) -> int: ...
+          @overload
+          def m(self, x: str) -> str: ...
+          def m(self, x): return x
+
+      A.m.registered
+      #   ^^^^^^^^^^ WARNING Cannot find reference 'registered' in 'FunctionType'
+      A().m.registered
+      #     ^^^^^^^^^^ WARNING Cannot find reference 'registered' in 'MethodType'
+      """.trimIndent())
+
+    @Test
+    fun `completion of an overloaded function lists the attributes of the function class`() {
+      assertContainsFunctionAttributes(complete(module = null, text = """
+        from typing import overload
+
+        @overload
+        def f(x: int) -> int: ...
+        @overload
+        def f(x: str) -> str: ...
+        def f(x): return x
+
+        f.
+        # └ CARET
+        """))
+    }
+
+    @Test
+    fun `completion of an overloaded function from a stub with no implementation lists the attributes of the function class`() {
+      assertContainsFunctionAttributes(complete(module = """
+        from typing import overload
+
+        @overload
+        def f(x: int) -> int: ...
+        @overload
+        def f(x: str) -> str: ...
+        """, text = """
+        from mod import f
+
+        f.
+        # └ CARET
+        """))
+    }
+
+    private fun complete(@Language("Python") module: String?, @Language("Python") text: String): List<String> = runInEdtAndGet {
+      module?.let { myFixture.addFileToProject("mod.pyi", it.trimIndent()) }
+      configureWithCaret(text)
+      myFixture.completeBasic()
+      myFixture.lookupElementStrings.orEmpty()
+    }
+
+    private fun assertContainsFunctionAttributes(variants: List<String>) {
+      assertTrue(variants.containsAll(listOf("__name__", "__defaults__")), "Function attributes are not in $variants")
+    }
   }
 
   companion object {
@@ -1214,4 +1597,93 @@ class PyOverloadTypeTest : PyCodeInsightTestCase() {
     #   └ TYPE UnsafeUnion[int, str] | UnsafeUnion[bool, str]
     """.trimIndent())
 
+  @Nested
+  @TestFor(issues = ["PY-88976"])
+  inner class OverloadsThatSplitUnionParameter {
+    @Test
+    fun `overloads that cover each member of a union parameter match a callable`() = test("""
+      from typing import Callable, overload
+
+      @overload
+      def f(x: int) -> int: ...
+      @overload
+      def f(x: str) -> str: ...
+      def f(x: int | str) -> int | str: ...
+
+      @overload
+      def g(x: int) -> int: ...
+      @overload
+      def g(x: bytes) -> bytes: ...
+      def g(x: int | bytes) -> int | bytes: ...
+
+      covered: Callable[[int | str], int | str] = f
+      not_covered: Callable[[int | str], int | str] = g # WARNING Expected type '(int | str) -> int | str', got 'Overload[def g(x: int) -> int, def g(x: bytes) -> bytes]' instead
+      return_not_assignable: Callable[[int | str], int] = f # WARNING Expected type '(int | str) -> int', got 'Overload[def f(x: int) -> int, def f(x: str) -> str]' instead
+      """.trimIndent())
+
+    @Test
+    fun `overloads that cover only the diagonal of two union parameters do not match`() = test("""
+      from typing import Callable, overload
+
+      @overload
+      def f(x: int, y: int) -> None: ...
+      @overload
+      def f(x: str, y: str) -> None: ...
+      def f(x: int | str, y: int | str) -> None: ...
+
+      diagonal: Callable[[int | str, int | str], None] = f # WARNING Expected type '(int | str, int | str) -> None', got 'Overload[def f(x: int, y: int) -> None, def f(x: str, y: str) -> None]' instead
+      """.trimIndent())
+
+    @Test
+    fun `overloads that cover each member of a union parameter match a callback protocol`() = test("""
+      from typing import Protocol, overload
+
+      class Handler(Protocol):
+          def __call__(self, x: int | str) -> int | str: ...
+
+      @overload
+      def f(x: int) -> int: ...
+      @overload
+      def f(x: str) -> str: ...
+      def f(x: int | str) -> int | str: ...
+
+      @overload
+      def g(x: int) -> int: ...
+      @overload
+      def g(x: bytes) -> bytes: ...
+      def g(x: int | bytes) -> int | bytes: ...
+
+      covered: Handler = f
+      not_covered: Handler = g # WARNING Expected type 'Handler', got 'Overload[def g(x: int) -> int, def g(x: bytes) -> bytes]' instead
+      """.trimIndent())
+
+    @Test
+    fun `overload item with a type parameter matches each combination on its own`() = test("""
+      from typing import Callable, overload
+
+      @overload
+      def f(x: int) -> int: ...
+      @overload
+      def f[T](x: list[T]) -> T: ...
+      def f(x): ...
+
+      covered: Callable[[int | list[str]], int | str] = f
+      """.trimIndent())
+
+    // 16 combinations are in the limit of 24. 32 combinations are above it, so the check does not split the unions.
+    // Then it reports overloads that cover the expected callable.
+    @Test
+    fun `no split above the limit of combinations`() = test("""
+      from typing import Callable, overload
+
+      @overload
+      def f(a: int, b: int | str, c: int | str, d: int | str, e: int | str = 0) -> None: ...
+      @overload
+      def f(a: str, b: int | str, c: int | str, d: int | str, e: int | str = 0) -> None: ...
+      def f(a: int | str, b: int | str, c: int | str, d: int | str, e: int | str = 0) -> None: ...
+
+      in_limit: Callable[[int | str, int | str, int | str, int | str], None] = f
+      above_limit: Callable[[int | str, int | str, int | str, int | str, int | str], None] = f # WARNING Expected type '(int | str, int | str, int | str, int | str, int | str) -> None', got 'Overload[def f(a: int, b: int | str, c: int | str, d: int | str, e: int | str = ...) -> None, def f(a: str, b: int | str, c: int | str, d: int | str, e: int | str = ...) -> None]' instead
+      """.trimIndent())
+  }
 }

@@ -3,6 +3,7 @@ package com.intellij.openapi.fileEditor
 
 import com.intellij.ide.IdeBundle
 import com.intellij.ide.IdeEventQueue
+import com.intellij.ide.actions.OpenInRightSplitAction
 import com.intellij.ide.actions.Switcher
 import com.intellij.ide.impl.OpenProjectTask
 import com.intellij.ide.ui.UISettings
@@ -110,6 +111,7 @@ import com.intellij.testFramework.junit5.TestDisposable
 import com.intellij.testFramework.junit5.fixture.fileEditorManagerFixture
 import com.intellij.testFramework.junit5.fixture.projectFixture
 import com.intellij.testFramework.replaceService
+import com.intellij.ui.tabs.impl.JBTabsImpl
 import com.intellij.util.io.write
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -148,7 +150,9 @@ import java.awt.AWTEvent
 import java.awt.Component
 import java.awt.EventQueue
 import java.awt.Window
+import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
+import java.awt.event.MouseEvent
 import java.io.IOException
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
@@ -492,9 +496,8 @@ class FileEditorManagerTest {
     }
   }
 
-  @ParameterizedTest
-  @ValueSource(booleans = [false, true])
-  fun testRestoredCharsetReadStartsAfterSkeleton(cancel: Boolean): Unit = timeoutRunBlocking {
+  @Test
+  fun testRestoredCharsetReadStartsAfterSkeleton(): Unit = timeoutRunBlocking {
     val started = CompletableDeferred<Unit>()
     val release = CountDownLatch(1)
     val file = object : BinaryLightVirtualFile("charset.txt", PlainTextFileType.INSTANCE, "text".toByteArray()) {
@@ -516,7 +519,6 @@ class FileEditorManagerTest {
         return if (fileEntry.url == file.url) file else adapter.getFile(fileEntry, virtualFileManager, project)
       }
     }, disposable)
-    val progress = captureFilePreparation(file, expectedVisibleInStatusBar = false)
     val state = EditorSplitterState(JDOMUtil.load("""
       <component>
         <leaf>
@@ -530,17 +532,11 @@ class FileEditorManagerTest {
       val composite = withContext(Dispatchers.EDT) {
         assertThatNotNull(manager.getComposite(file)).also { assertThat(it.isAvailable()).isFalse() }
       }
-      assertThat(progress.started.await().isActive).isTrue()
-      if (cancel) {
-        progress.started.await().cancel()
-        composite.availableJob.join()
-      }
       release.countDown()
       composite.availableJob.join()
       withContext(Dispatchers.EDT) {
-        assertThat(manager.isFileOpen(file)).isEqualTo(!cancel)
-        assertThat(composite.isDisposed()).isEqualTo(cancel)
-        if (!cancel) assertThat(composite.allEditors).hasSize(1)
+        assertThat(manager.isFileOpen(file)).isTrue()
+        assertThat(composite.allEditors).hasSize(1)
       }
     }
     finally {
@@ -1129,6 +1125,49 @@ class FileEditorManagerTest {
   }
 
   @Test
+  fun testShiftClickOnTabRunsPreCloseCheck(): Unit = timeoutRunBlocking(context = Dispatchers.UiWithModelAccess) {
+    val file = openSourceFile("1.txt")
+    val window = currentWindow()
+    var checkedFile: VirtualFile? = null
+    registerPreCloseCheck(object : VirtualFilePreCloseCheck {
+      override fun canCloseFile(file: VirtualFile): Boolean {
+        checkedFile = file
+        return false
+      }
+    })
+
+    releaseCloseClickOnTab(window, file, InputEvent.SHIFT_DOWN_MASK)
+
+    assertThat(checkedFile).isEqualTo(file)
+    assertOpenFiles("1.txt")
+  }
+
+  @Test
+  fun testAltShiftClickOnTabRunsBatchPreCloseCheck(): Unit = timeoutRunBlocking(context = Dispatchers.UiWithModelAccess) {
+    openSourceFiles("1.txt", "2.txt", "3.txt")
+    val window = currentWindow()
+    var singleChecks = 0
+    var batchFiles: List<VirtualFile> = emptyList()
+    registerPreCloseCheck(object : VirtualFilePreCloseCheck {
+      override fun canCloseFile(file: VirtualFile): Boolean {
+        singleChecks++
+        return true
+      }
+
+      override fun canCloseFiles(files: Collection<VirtualFile>): Boolean {
+        batchFiles = files.toList()
+        return false
+      }
+    })
+
+    releaseCloseClickOnTab(window, getSourceFile("1.txt"), InputEvent.SHIFT_DOWN_MASK or InputEvent.ALT_DOWN_MASK)
+
+    assertThat(singleChecks).isZero()
+    assertThat(batchFiles.map { it.name }).containsExactlyInAnyOrder("2.txt", "3.txt")
+    assertOpenFiles("1.txt", "2.txt", "3.txt")
+  }
+
+  @Test
   @Suppress("DEPRECATION")
   fun testSwitcherCloseWithWindowRunsPreCloseCheck(): Unit = timeoutRunBlocking(context = Dispatchers.UiWithModelAccess) {
     val file = openSourceFile("1.txt")
@@ -1665,6 +1704,178 @@ class FileEditorManagerTest {
     assertThat(exManager.windowSplitCount).isEqualTo(2)
   }
 
+  @Test
+  fun testRightSplitModeKeepsOpenFileWithForbiddenSplitInItsWindow(): Unit = timeoutRunBlocking {
+    val file = getSourceFile("1.txt")
+    file.putUserData(FileEditorManagerKeys.FORBID_TAB_SPLIT, true)
+    try {
+      val originalComposite = withContext(Dispatchers.UiWithModelAccess) {
+        openSingleTextEditor(file)
+        checkNotNull(currentWindow().getComposite(file))
+      }
+
+      val composite = manager.openFile(
+        file = file,
+        options = FileEditorOpenOptions(openMode = FileEditorManagerImpl.OpenMode.RIGHT_SPLIT, reuseOpen = true, requestFocus = true),
+      )
+
+      assertThat(composite).isSameAs(originalComposite)
+      assertThat(manager.windows).hasSize(1)
+      withContext(Dispatchers.UiWithModelAccess) {
+        assertThat(manager.splitters.openInRightSplit(file, false)).isNull()
+      }
+      assertThat(manager.windows).hasSize(1)
+    }
+    finally {
+      file.putUserData(FileEditorManagerKeys.FORBID_TAB_SPLIT, null)
+    }
+  }
+
+  @ParameterizedTest(name = "openInInactiveSplitter={0}, reuseOpen={1}")
+  @CsvSource("true, true", "true, false", "false, true", "false, false")
+  fun testRefusedRightSplitKeepsOpenFileWithForbiddenSplitInItsWindow(openInInactiveSplitter: Boolean, reuseOpen: Boolean): Unit = timeoutRunBlocking {
+    (AdvancedSettings.getInstance() as AdvancedSettingsImpl)
+      .setSetting(FileEditorManagerImpl.EDITOR_OPEN_INACTIVE_SPLITTER, openInInactiveSplitter, disposable)
+    val forbidden = getSourceFile("1.txt")
+    val regular = getSourceFile("2.txt")
+    forbidden.putUserData(FileEditorManagerKeys.FORBID_TAB_SPLIT, true)
+    try {
+      val (primaryWindow, originalComposite) = withContext(Dispatchers.UiWithModelAccess) {
+        openSingleTextEditor(forbidden)
+        openSingleTextEditor(regular)
+        val primaryWindow = currentWindow()
+        openRegularFileTwoWindowsAway(primaryWindow, regular)
+        primaryWindow to checkNotNull(primaryWindow.getComposite(forbidden))
+      }
+
+      val composite = manager.openFile(
+        file = forbidden,
+        options = FileEditorOpenOptions(openMode = FileEditorManagerImpl.OpenMode.RIGHT_SPLIT, reuseOpen = reuseOpen, requestFocus = true),
+      )
+
+      assertThat(composite).isSameAs(originalComposite)
+      assertThat(manager.windows).hasSize(3)
+      assertFileOpenOnlyIn(forbidden, primaryWindow)
+    }
+    finally {
+      forbidden.putUserData(FileEditorManagerKeys.FORBID_TAB_SPLIT, null)
+    }
+  }
+
+  @Test
+  fun testSyncRightSplitModeKeepsOpenFileWithForbiddenSplitInItsWindow(): Unit =
+    timeoutRunBlocking(context = Dispatchers.UiWithModelAccess) {
+      (AdvancedSettings.getInstance() as AdvancedSettingsImpl)
+        .setSetting(FileEditorManagerImpl.EDITOR_OPEN_INACTIVE_SPLITTER, false, disposable)
+      val forbidden = getSourceFile("1.txt")
+      val regular = getSourceFile("2.txt")
+      forbidden.putUserData(FileEditorManagerKeys.FORBID_TAB_SPLIT, true)
+      try {
+        openSingleTextEditor(forbidden)
+        openSingleTextEditor(regular)
+        val primaryWindow = currentWindow()
+        openRegularFileTwoWindowsAway(primaryWindow, regular)
+        val originalComposite = checkNotNull(primaryWindow.getComposite(forbidden))
+
+        val composite = manager.openFile(
+          forbidden,
+          null,
+          FileEditorOpenOptions(openMode = FileEditorManagerImpl.OpenMode.RIGHT_SPLIT, reuseOpen = false, requestFocus = true),
+        )
+
+        assertThat(composite).isSameAs(originalComposite)
+        assertThat(manager.windows).hasSize(3)
+        assertFileOpenOnlyIn(forbidden, primaryWindow)
+      }
+      finally {
+        forbidden.putUserData(FileEditorManagerKeys.FORBID_TAB_SPLIT, null)
+      }
+    }
+
+  /**
+   * Under [UISettings.TABS_NONE] the window lookup of a plain open matches the selected file only.
+   * The split refusal matches every open file, so it must find a file which another file hides.
+   */
+  @Test
+  fun testRightSplitModeKeepsUnselectedOpenFileWithForbiddenSplitInItsWindowWithoutTabs(): Unit = timeoutRunBlocking {
+    (AdvancedSettings.getInstance() as AdvancedSettingsImpl)
+      .setSetting(FileEditorManagerImpl.EDITOR_OPEN_INACTIVE_SPLITTER, false, disposable)
+    val forbidden = getSourceFile("1.txt")
+    val regular = getSourceFile("2.txt")
+    forbidden.putUserData(FileEditorManagerKeys.FORBID_TAB_SPLIT, true)
+    try {
+      val (primaryWindow, originalComposite) = withContext(Dispatchers.UiWithModelAccess) {
+        openSingleTextEditor(forbidden)
+        openSingleTextEditor(regular)
+        val primaryWindow = currentWindow()
+        assertThat(primaryWindow.selectedFile).isSameAs(regular)
+        openRegularFileTwoWindowsAway(primaryWindow, regular)
+        UISettings.getInstance().editorTabPlacement = UISettings.TABS_NONE
+        primaryWindow to checkNotNull(primaryWindow.getComposite(forbidden))
+      }
+
+      val composite = manager.openFile(
+        file = forbidden,
+        options = FileEditorOpenOptions(openMode = FileEditorManagerImpl.OpenMode.RIGHT_SPLIT, reuseOpen = false, requestFocus = true),
+      )
+
+      assertThat(composite).isSameAs(originalComposite)
+      assertThat(manager.windows).hasSize(3)
+      assertFileOpenOnlyIn(forbidden, primaryWindow)
+    }
+    finally {
+      forbidden.putUserData(FileEditorManagerKeys.FORBID_TAB_SPLIT, null)
+    }
+  }
+
+  @Test
+  fun testRightSplitModeOpensClosedFileWithForbiddenSplitInTheRightSplit(): Unit = timeoutRunBlocking {
+    val file = getSourceFile("1.txt")
+    file.putUserData(FileEditorManagerKeys.FORBID_TAB_SPLIT, true)
+    try {
+      withContext(Dispatchers.UiWithModelAccess) {
+        openSingleTextEditor(getSourceFile("2.txt"))
+      }
+      val initialWindow = manager.windows.single()
+
+      val composite = manager.openFile(
+        file = file,
+        options = FileEditorOpenOptions(openMode = FileEditorManagerImpl.OpenMode.RIGHT_SPLIT, reuseOpen = true, requestFocus = true),
+      )
+
+      assertThat(composite.allEditors).isNotEmpty()
+      assertThat(manager.windows).hasSize(2)
+      val splitWindow = manager.windows.single { it !== initialWindow }
+      assertThat(splitWindow.fileList).containsExactly(file)
+      assertThat(initialWindow.fileList).doesNotContain(file)
+    }
+    finally {
+      file.putUserData(FileEditorManagerKeys.FORBID_TAB_SPLIT, null)
+    }
+  }
+
+  @Test
+  fun testCanOpenInRightSplitForFileWithForbiddenSplitOnlyWhileItIsClosed(): Unit = timeoutRunBlocking {
+    val forbidden = getSourceFile("1.txt")
+    val regular = getSourceFile("2.txt")
+    forbidden.putUserData(FileEditorManagerKeys.FORBID_TAB_SPLIT, true)
+    try {
+      assertThat(OpenInRightSplitAction.canOpenInRightSplit(project, forbidden)).isTrue()
+      assertThat(OpenInRightSplitAction.canOpenInRightSplit(project, regular)).isTrue()
+
+      withContext(Dispatchers.UiWithModelAccess) {
+        openSingleTextEditor(forbidden)
+        openSingleTextEditor(regular)
+      }
+
+      assertThat(OpenInRightSplitAction.canOpenInRightSplit(project, forbidden)).isFalse()
+      assertThat(OpenInRightSplitAction.canOpenInRightSplit(project, regular)).isTrue()
+    }
+    finally {
+      forbidden.putUserData(FileEditorManagerKeys.FORBID_TAB_SPLIT, null)
+    }
+  }
+
   @ParameterizedTest
   @CsvSource("file,false", "file,true", "editor,false", "editor,true", "text,false", "text,true")
   fun testRequestCapturesOnlyManagedMode(api: String, explicitDefault: Boolean): Unit = timeoutRunBlocking(context = Dispatchers.UiWithModelAccess) {
@@ -2072,6 +2283,16 @@ class FileEditorManagerTest {
     VirtualFilePreCloseCheck.EP_NAME.point.registerExtension(check, disposable)
   }
 
+  private fun releaseCloseClickOnTab(window: EditorWindow, file: VirtualFile, modifiers: Int) {
+    val editorTabs = window.tabbedPane.tabs as JBTabsImpl
+    editorTabs.setBounds(0, 0, 1000, 500)
+    editorTabs.doLayout()
+    val label = editorTabs.getTabLabel(editorTabs.findInfo(file as Any)!!)!!
+    val event = MouseEvent(label, MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(), modifiers,
+                           label.width / 2, label.height / 2, 1, false, MouseEvent.BUTTON1)
+    label.dispatchEvent(event)
+  }
+
   private fun getSourceFile(name: String): VirtualFile = getFile("/src/$name")
 
   private fun openSourceFile(name: String, focusEditor: Boolean = true): VirtualFile {
@@ -2099,6 +2320,22 @@ class FileEditorManagerTest {
   private fun createVerticalSplitter(window: EditorWindow = currentWindow(), fileEditorManager: FileEditorManagerEx = manager): EditorWindow {
     fileEditorManager.createSplitter(SwingConstants.VERTICAL, window)
     return nextWindow(window, fileEditorManager)
+  }
+
+  /**
+   * The right split selects a file in a sibling window also without the refusal.
+   * So a test of the refusal uses a file two windows away.
+   */
+  private fun openRegularFileTwoWindowsAway(window: EditorWindow, file: VirtualFile) {
+    val secondaryWindow = createVerticalSplitter(window)
+    val tertiaryWindow = createVerticalSplitter(secondaryWindow)
+    manager.openFileImpl2(tertiaryWindow, file, FileEditorOpenOptions().withRequestFocus(true))
+    assertThat(currentWindow()).isSameAs(tertiaryWindow)
+  }
+
+  private fun assertFileOpenOnlyIn(file: VirtualFile, window: EditorWindow) {
+    assertThat(window.fileList).contains(file)
+    assertThat(manager.windows.filter { it !== window }).allSatisfy { assertThat(it.fileList).doesNotContain(file) }
   }
 
   private fun createSecondaryWindowWithSecondFileSelected(): SecondaryWindowFixture {

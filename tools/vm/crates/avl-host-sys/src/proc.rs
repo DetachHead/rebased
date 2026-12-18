@@ -48,16 +48,23 @@ use group::{ProcessGroup, exit_code};
 
 mod answer;
 pub(crate) mod group;
+mod identity;
 mod probe;
+mod responsibility;
 mod stream;
+mod usage;
 // The tests drive `/bin/sh`.
 #[cfg(test)]
 #[cfg(unix)]
 mod tests;
 
 pub use answer::{ProbeExit, ProbeOutput, probe_unanswered};
+pub use group::ChildGroup;
+pub use identity::ProcessIdentity;
 pub use probe::{ProcessTable, PsField};
+pub use responsibility::{Responsibility, responsible_pid};
 pub use stream::{GuestStream, PipedChild};
+pub use usage::{HostProcess, ProcessMemory, host_processes, process_memory, process_path};
 
 /// How much of a failed host command's output travels in the refusal, newest bytes last. Bounded because this text
 /// ends up inside a JSON envelope an agent reads, and a build failure's whole stderr is not a message.
@@ -163,6 +170,27 @@ pub struct SpawnOptions {
     /// spawned after the signal would otherwise be signalled at once. Only for a short command under a tight timeout,
     /// since nothing but the timeout and a second Ctrl-C ends it. Honoured by [`Runner::capture`]; ignored elsewhere.
     pub interruptible: Interruptible,
+    /// A failure of the launcher that the same command answers differently a moment later, which
+    /// [`Runner::capture`] runs again. `None` takes every answer as it is.
+    pub transient_failure: Option<TransientFailure>,
+    /// The responsible process of the child on macOS. Honoured by [`Runner::capture`] and [`Runner::checked_to_file`].
+    /// [`Responsibility::Own`] needs an absolute program path, else the spawn fails with `EINVAL`.
+    pub responsibility: Responsibility,
+}
+
+/// A failure that belongs to the launcher of a command rather than to the command, and that a run a moment later does
+/// not repeat, such as the channel of a hypervisor CLI to its guest. [`Runner::capture`], and every runner call over
+/// it, runs the command again while [`TransientFailure::matches`] its capture, at most [`TransientFailure::attempts`]
+/// times in all, [`TransientFailure::pause`] apart. The last capture is the answer, so a failure that stays is reported
+/// as it is. Only for a command that may run twice: the launcher can fail after the command ran.
+#[derive(Clone, Copy, Debug)]
+pub struct TransientFailure {
+    /// Whether a capture is the failure of the launcher and not an answer of the command.
+    pub matches: fn(&Captured) -> bool,
+    /// The runs in all, the first one included.
+    pub attempts: u8,
+    /// The wait between two runs.
+    pub pause: Duration,
 }
 
 impl SpawnOptions {
@@ -178,7 +206,16 @@ impl SpawnOptions {
             merge_stderr_into_file: false,
             keep_destination_on_failure: false,
             interruptible: Interruptible::Yes,
+            transient_failure: None,
+            responsibility: Responsibility::Inherited,
         }
+    }
+
+    /// The same options, running the command again on `failure`; see [`SpawnOptions::transient_failure`].
+    #[must_use]
+    pub const fn retrying(mut self, failure: TransientFailure) -> Self {
+        self.transient_failure = Some(failure);
+        self
     }
 
     /// The same options for a teardown that outlives an interrupt; see [`SpawnOptions::interruptible`].
@@ -276,10 +313,14 @@ impl Runner {
     /// because it is meant to outlive the call and usually the controller. It goes through the runner all the same,
     /// because the scrub of the bridge credentials is the runner's rule, and a detached process is the longest-lived
     /// one on the host.
+    ///
+    /// The child runs in `directory`, and never in the directory of the controller. A child that outlives the call
+    /// holds its directory for its whole life, so a child that inherits the directory of its caller pins that
+    /// checkout or lease slot. A tool that asks whether a process works in that directory then answers yes.
     pub fn spawn_session(
         &self,
         argv: &[impl AsRef<OsStr>],
-        directory: Option<&Path>,
+        directory: &Path,
         stdout: File,
         stderr: File,
     ) -> std::io::Result<std::process::Child> {
@@ -289,7 +330,7 @@ impl Runner {
 
     /// [`Runner::spawn_session`], answering the pid only. Never reaped, because a child that died at once must stay
     /// visible to [`Runner::probe_process`] until the caller has identified it and read what it said.
-    pub fn spawn_detached(&self, argv: &[impl AsRef<OsStr>], directory: Option<&Path>, stdout: File, stderr: File) -> std::io::Result<u32> {
+    pub fn spawn_detached(&self, argv: &[impl AsRef<OsStr>], directory: &Path, stdout: File, stderr: File) -> std::io::Result<u32> {
         Ok(self.spawn_session(argv, directory, stdout, stderr)?.id())
     }
 
@@ -312,10 +353,19 @@ impl Runner {
     /// guest exec that spent its whole timeout is exactly the cost worth seeing.
     pub async fn capture(&self, ctx: &Ctx, argv: &[String], options: &SpawnOptions) -> Result<Captured, ProcError> {
         check_argv(argv).map_err(ProcError::Other)?;
-        let started = Instant::now();
-        let captured = self.run_captured(ctx, argv, options, options.interruptible).await;
-        ctx.phase().record_subprocess(argv, started.elapsed());
-        captured
+        let mut attempt = 1;
+        loop {
+            let started = Instant::now();
+            let captured = self.run_captured(ctx, argv, options, options.interruptible).await;
+            ctx.phase().record_subprocess(argv, started.elapsed());
+            match (&captured, options.transient_failure) {
+                (Ok(answer), Some(failure)) if attempt < failure.attempts && (failure.matches)(answer) && !ctx.is_cancelled() => {
+                    attempt += 1;
+                    tokio::time::sleep(failure.pause).await;
+                }
+                _ => return captured,
+            }
+        }
     }
 
     pub(super) async fn run_captured(
@@ -325,7 +375,7 @@ impl Runner {
         options: &SpawnOptions,
         interruptible: Interruptible,
     ) -> Result<Captured, ProcError> {
-        let mut command = self.command(argv, options.dir.as_deref(), options.env.as_deref());
+        let mut command = self.command(argv, options.dir.as_deref(), options.env.as_deref(), options.responsibility);
         command
             .stdin(if options.stdin.is_some() { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
@@ -376,32 +426,7 @@ impl Runner {
 
     /// Runs a **host** command and fails with what it actually said.
     pub async fn checked(&self, ctx: &Ctx, argv: &[String], options: &SpawnOptions) -> Result<Captured, ProcError> {
-        let captured = self.capture(ctx, argv, options).await?;
-        if captured.exit_code == 0 {
-            return Ok(captured);
-        }
-        let mut said = output_tail(&captured.stderr);
-        if said.is_empty() {
-            // Some of these tools report on the wrong stream.
-            said = output_tail(&captured.stdout);
-        }
-        let mut message = format!("{} {} exited with {}", base_name(&argv[0]), argv[1..].join(" "), captured.exit_code);
-        if said.is_empty() {
-            message.push_str("; it printed nothing");
-        } else {
-            message.push_str(": ");
-            message.push_str(&said);
-        }
-        let refusal =
-            Refusal::new("subprocess_failed", Exit::from_status(captured.exit_code, Exit::FAILURE), message).with_details(json!({
-                "exitCode": captured.exit_code,
-                "command": argv,
-                "output": said,
-            }));
-        Err(ProcError::Exited {
-            exit_code: captured.exit_code,
-            refusal,
-        })
+        self.capture_succeeded(ctx, argv, options, said_failure).await
     }
 
     /// Runs a command whose output must not travel in the refusal.
@@ -410,11 +435,25 @@ impl Runner {
     /// the UI-test bridge token and the refusal ends up in an envelope an agent reads and may log. The caller still
     /// has the output on success; what it may not do is put it in the error.
     pub async fn checked_quietly(&self, ctx: &Ctx, argv: &[String], options: &SpawnOptions) -> Result<Captured, ProcError> {
+        self.capture_succeeded(ctx, argv, options, |argv, captured| withheld_failure(argv, captured.exit_code))
+            .await
+    }
+
+    /// Runs a command and answers its capture when it exits with 0. Any other exit is the error that `failure` makes of
+    /// the argv and the capture.
+    async fn capture_succeeded(
+        &self,
+        ctx: &Ctx,
+        argv: &[String],
+        options: &SpawnOptions,
+        failure: impl FnOnce(&[String], &Captured) -> ProcError,
+    ) -> Result<Captured, ProcError> {
         let captured = self.capture(ctx, argv, options).await?;
         if captured.exit_code == 0 {
-            return Ok(captured);
+            Ok(captured)
+        } else {
+            Err(failure(argv, &captured))
         }
-        Err(withheld_failure(argv, captured.exit_code))
     }
 
     /// Runs a command with its stdout going straight to a new file, and answers what it said on stderr.
@@ -442,7 +481,7 @@ impl Runner {
             let _ = std::fs::remove_file(destination);
         };
 
-        let mut command = self.command(argv, options.dir.as_deref(), options.env.as_deref());
+        let mut command = self.command(argv, options.dir.as_deref(), options.env.as_deref(), options.responsibility);
         command.stdin(Stdio::null());
         // The child's stderr either joins its stdout in the destination, or is captured so a refusal can quote it.
         // Never both, and never neither: a caller reading the destination must know whether the diagnostics are in
@@ -521,7 +560,7 @@ impl Runner {
     /// operator ends the session, and an interrupt reaches its group.
     pub async fn inherited(&self, ctx: &Ctx, argv: &[String], dir: Option<&Path>) -> Result<i32, ProcError> {
         check_argv(argv).map_err(ProcError::Other)?;
-        let mut command = self.command(argv, dir, None);
+        let mut command = self.command(argv, dir, None, Responsibility::Inherited);
         command.stdin(Stdio::inherit()).stdout(Stdio::inherit()).stderr(Stdio::inherit());
         let mut spawned = self.spawn(command, argv, Interruptible::Yes).map_err(ProcError::SpawnFailed)?;
         match spawned.wait(ctx, None, std::future::ready(())).await.0 {
@@ -532,13 +571,14 @@ impl Runner {
     }
 
     /// The child every spawn shape here shares: the runner's scrubbed environment unless the options name their
-    /// own, and its own process group.
-    fn command(&self, argv: &[String], dir: Option<&Path>, env: Option<&[(String, String)]>) -> Command {
+    /// own, its own process group, and its responsible process.
+    fn command(&self, argv: &[String], dir: Option<&Path>, env: Option<&[(String, String)]>, responsibility: Responsibility) -> Command {
         let mut command = Command::new(&argv[0]);
         command.args(&argv[1..]).env_clear();
         ProcessGroup::prepare(&mut command);
         let environment = env.unwrap_or(&self.environment);
         command.envs(environment.iter().map(|(name, value)| (name, value)));
+        responsibility::prepare(&mut command, responsibility, argv, environment);
         if let Some(dir) = dir {
             command.current_dir(dir);
         }
@@ -740,6 +780,31 @@ fn check_argv(argv: &[String]) -> Result<(), Refusal> {
             ),
         )),
         Some(_) => Ok(()),
+    }
+}
+
+/// The failure of [`Runner::checked`]: the refusal quotes the tail of what the command printed.
+fn said_failure(argv: &[String], captured: &Captured) -> ProcError {
+    let mut said = output_tail(&captured.stderr);
+    if said.is_empty() {
+        // Some of these tools report on the wrong stream.
+        said = output_tail(&captured.stdout);
+    }
+    let mut message = format!("{} {} exited with {}", base_name(&argv[0]), argv[1..].join(" "), captured.exit_code);
+    if said.is_empty() {
+        message.push_str("; it printed nothing");
+    } else {
+        message.push_str(": ");
+        message.push_str(&said);
+    }
+    let refusal = Refusal::new("subprocess_failed", Exit::from_status(captured.exit_code, Exit::FAILURE), message).with_details(json!({
+        "exitCode": captured.exit_code,
+        "command": argv,
+        "output": said,
+    }));
+    ProcError::Exited {
+        exit_code: captured.exit_code,
+        refusal,
     }
 }
 

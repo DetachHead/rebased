@@ -83,8 +83,10 @@ public class CreatePackageInfoAction extends CreateFromTemplateActionBase implem
     if (directories.length == 0) {
       return false;
     }
-    if (CreateClassAction.isJavaFileActionSuppressed(dataContext)) {
-      return false;
+    switch (CreateClassAction.getAvailabilityOverride(dataContext)) {
+      case YES: return true;
+      case NO: return false;
+      case UNSURE: break;
     }
     final ProjectFileIndex projectFileIndex = ProjectRootManager.getInstance(project).getFileIndex();
     final JavaDirectoryService directoryService = JavaDirectoryService.getInstance();

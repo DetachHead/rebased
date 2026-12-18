@@ -211,6 +211,10 @@ public class PyTargetExpressionImpl extends PyBaseElementImpl<PyTargetExpression
             return literalType;
           }
         }
+        final PyType inheritedDeclaredType = getInheritedDeclaredAttributeType(context);
+        if (inheritedDeclaredType != null) {
+          return inheritedDeclaredType;
+        }
         var resultType = assignedValue.getType(context);
         if (ScopeUtil.getScopeOwner(this) instanceof PyClass) {
           return PyLiteralType.upcastLiteralToClass(resultType);
@@ -239,6 +243,18 @@ public class PyTargetExpressionImpl extends PyBaseElementImpl<PyTargetExpression
           }
         }
       }
+      // `with cm as (a, b)` unpacks the value of `__enter__` or `__aenter__`
+      if (nextParent instanceof PyWithItem withItem &&
+          PyPsiUtils.flattenParens(withItem.getTarget()) instanceof PySequenceExpression target &&
+          (target instanceof PyTupleExpression || target instanceof PyListLiteralExpression)) {
+        var enterType = getWithItemVariableType(withItem, context);
+        if (enterType != null) {
+          var positionalItemType = getTargetTypeFromIterableUnpacking(this, target, null, enterType, context);
+          if (positionalItemType != null) {
+            return positionalItemType;
+          }
+        }
+      }
     }
     if (parent instanceof PyWithItem withItem) {
       return getWithItemVariableType(withItem, context);
@@ -248,7 +264,7 @@ public class PyTargetExpressionImpl extends PyBaseElementImpl<PyTargetExpression
     }
     if (parent instanceof PyAssignmentExpression) {
       final PyExpression assignedValue = ((PyAssignmentExpression)parent).getAssignedValue();
-      return assignedValue == null ? null : context.getType(assignedValue);
+      return assignedValue == null ? PyAnyType.getUnknown() : context.getType(assignedValue);
     }
     if (parent instanceof PyImportElement importElement) {
       final PyReferenceExpression importedRef = importElement.getImportReferenceExpression();
@@ -278,6 +294,29 @@ public class PyTargetExpressionImpl extends PyBaseElementImpl<PyTargetExpression
       return excType;
     }
     return PyAnyType.getUnknown();
+  }
+
+  /**
+   * Returns the declared type of an annotated attribute with the same name in an ancestor class.
+   * An unannotated class or instance attribute that overrides such an attribute keeps this type.
+   * Returns {@code null} for an annotated target, for a target that is not an attribute, and when no such ancestor attribute exists.
+   */
+  @ApiStatus.Internal
+  public @Nullable PyType getInheritedDeclaredAttributeType(@NotNull TypeEvalContext context) {
+    if (getAnnotationValue() != null || getTypeCommentAnnotation() != null) return null;
+    if (!PyUtil.isAttribute(this)) return null;
+    final String name = getName();
+    if (name == null) return null;
+    final PyClass containingClass = getContainingClass();
+    if (containingClass == null) return null;
+    for (PyClass ancestor : containingClass.getAncestorClasses(context)) {
+      final PyTargetExpression inherited = ancestor.findClassAttribute(name, false, context);
+      if (inherited == null || inherited == this) continue;
+      if (inherited.getAnnotationValue() != null || inherited.getTypeCommentAnnotation() != null) {
+        return context.getType(inherited);
+      }
+    }
+    return null;
   }
 
   /**

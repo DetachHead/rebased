@@ -1,13 +1,17 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.intellij.platform.projectView.tests
 
+import com.intellij.ide.dnd.DnDAction
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.project.Project
 import com.intellij.platform.projectView.frontend.impl.FrontendProjectViewPaneTreeModel
 import com.intellij.platform.projectView.frontend.impl.Node
+import com.intellij.platform.projectView.frontend.impl.treePath
 import com.intellij.platform.projectView.frontend.pane.FrontendProjectViewPaneAggregator
+import com.intellij.platform.projectView.pane.ProjectViewExternalFileDTO
 import com.intellij.platform.projectView.pane.ProjectViewPaneId
+import com.intellij.platform.projectView.pane.ProjectViewPaneLoadChildrenRequest
 import com.intellij.platform.util.coroutines.childScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -19,7 +23,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Assertions
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.exists
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Drives the real Project View pipeline for a single pane, almost end-to-end, and hands a
@@ -35,6 +42,7 @@ import kotlin.io.path.exists
  * It deliberately stops short of `TreeBasedFrontendProjectViewPane` (the Swing pane): it constructs a
  * [FrontendProjectViewPaneTreeModel] directly and replicates the two pump loops that
  * `ProjectViewToolWindowServiceImpl.managePane` runs (state events in, requests out), minus Swing.
+ * It also runs [FrontendProjectViewPaneTreeModel.manage], which the Swing pane runs in production.
  *
  * All access to the tree model is confined to [Dispatchers.EDT] (production confines it to
  * `Dispatchers.UI`) because the model's node index is not thread-safe; suspending inside the tester
@@ -66,17 +74,25 @@ internal suspend fun <T> withProjectViewPane(
       applied.update { it + 1 }
     }
   }
+  // Load request loop (EDT-confined): turn the queued load requests (expand, preload) into outbound requests.
+  pumps.launch(Dispatchers.EDT) {
+    model.manage()
+  }
   // Request loop (off-EDT): forward outbound requests (load-children/navigate/...) to the backend.
+  val loadChildrenRequestCounts = ConcurrentHashMap<Long, Int>()
   pumps.launch {
     val out = aggregator.getPaneRequestChannel(descriptor)
     for (request in model.requestChannel) {
+      if (request is ProjectViewPaneLoadChildrenRequest) {
+        loadChildrenRequestCounts.merge(request.nodeId, 1) { old, new -> old + new }
+      }
       out?.send(request)
     }
   }
 
   try {
     withContext(Dispatchers.EDT) {
-      block(ProjectViewPaneTester(model, applied))
+      block(ProjectViewPaneTester(model, applied, loadChildrenRequestCounts))
     }
   }
   finally {
@@ -91,6 +107,7 @@ internal suspend fun <T> withProjectViewPane(
 internal class ProjectViewPaneTester internal constructor(
   private val model: FrontendProjectViewPaneTreeModel,
   private val applied: MutableStateFlow<Long>,
+  private val loadChildrenRequestCounts: Map<Long, Int>,
 ) {
   /** Suspends until the (single) real root node exists. */
   suspend fun awaitRoot(): Node {
@@ -134,6 +151,34 @@ internal class ProjectViewPaneTester internal constructor(
     return sb.toString().trimEnd()
   }
 
+  /** Suspends until the [dumpTree] output satisfies [condition], then returns that output. */
+  suspend fun awaitTree(condition: (String) -> Boolean): String {
+    while (true) {
+      val seen = applied.value
+      val dump = dumpTree()
+      if (condition(dump)) return dump
+      applied.first { it > seen }
+    }
+  }
+
+  /** Returns the first loaded node with [mainText], depth first, without a request to load more nodes. */
+  fun findLoadedNode(mainText: String): Node? {
+    fun find(node: Node): Node? {
+      if (node.presentation.mainText == mainText) return node
+      return node.children().asSequence().filterIsInstance<Node>().firstNotNullOfOrNull { find(it) }
+    }
+    return (model.treeModel.root as? Node)?.let { find(it) }
+  }
+
+  /** Sends the request that the frontend sends when this pane becomes the selected one. */
+  fun select(): Unit = model.setCurrent(true)
+
+  /** Asks the tree model to load the children of [node], as the children preloader does. Does not wait for the children. */
+  fun preloadChildren(node: Node): Unit = model.treeModel.loadChildren(node.treePath)
+
+  /** Returns the number of the load requests that the frontend sent for the children of [node]. */
+  fun loadChildrenRequestCount(node: Node): Int = loadChildrenRequestCounts[node.id] ?: 0
+
   suspend fun assertTree(expected: String, maxDepth: Int = Int.MAX_VALUE) {
     Assertions.assertEquals(expected.trimIndent().trimEnd(), dumpTree(maxDepth))
   }
@@ -154,6 +199,9 @@ internal class ProjectViewPaneTester internal constructor(
   fun requestPaste(vararg nodes: Node): Unit = model.requestPaste(nodes.map { it.projectViewNode.id })
 
   fun requestDelete(vararg nodes: Node): Unit = model.requestDelete(nodes.map { it.projectViewNode.id })
+
+  fun requestExternalDrop(files: List<ProjectViewExternalFileDTO>, target: Node, action: DnDAction): Unit =
+    model.requestExternalDrop(files, target.projectViewNode.id, action)
 
   private suspend fun childrenOf(node: Node): List<Node>? = model.awaitNodeChildren(node) { true }
 
@@ -204,3 +252,18 @@ internal fun projectViewTestDataPath(testClass: Class<*>, relativePath: String):
   val direct = home.resolve(relativePath)
   return if (direct.exists()) direct else home.resolve("community/$relativePath")
 }
+
+/**
+ * The timeout of a Project View test.
+ *
+ * Bazel stops the whole test target after 60 seconds, and that includes the start of the application.
+ * This timeout fails a stuck test earlier, so the test log keeps the debug log of the failure.
+ */
+internal val PANE_TEST_TIMEOUT: Duration = 20.seconds
+
+/**
+ * The timeout of a wait for a change inside a Project View test.
+ *
+ * It is shorter than [PANE_TEST_TIMEOUT], so a stuck wait fails with its own message.
+ */
+internal val PANE_TEST_WAIT_TIMEOUT: Duration = PANE_TEST_TIMEOUT / 2

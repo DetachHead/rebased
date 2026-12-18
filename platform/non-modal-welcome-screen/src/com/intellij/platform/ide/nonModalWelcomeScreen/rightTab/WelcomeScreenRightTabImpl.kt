@@ -9,6 +9,7 @@ import com.intellij.ide.gdpr.showDataSharingOptionsDialog
 import com.intellij.ide.plugins.PluginManagerConfigurable
 import com.intellij.ide.ui.laf.darcula.DarculaNewUIUtil
 import com.intellij.ide.ui.laf.darcula.DarculaUIUtil
+import com.intellij.ide.ui.laf.darcula.ui.ToolbarComboButtonUI
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.ActionButtonComponent
 import com.intellij.openapi.actionSystem.ActionManager
@@ -32,12 +33,16 @@ import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.ui.popup.JBPopupFactory
+import com.intellij.openapi.ui.popup.PopupShowOptions
 import com.intellij.openapi.ui.popup.PopupStep
 import com.intellij.openapi.ui.popup.util.BaseListPopupStep
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.NlsSafe
+import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.wm.ex.IdeFocusTraversalPolicy
 import com.intellij.openapi.wm.impl.ExpandableComboAction
+import com.intellij.openapi.wm.impl.ToolbarComboButton
+import com.intellij.openapi.wm.impl.ToolbarComboButtonModel
 import com.intellij.platform.diagnostic.telemetry.helpers.use
 import com.intellij.platform.ide.nonModalWelcomeScreen.NonModalWelcomeScreenBundle
 import com.intellij.platform.ide.nonModalWelcomeScreen.WelcomeScreenComboBoxKind
@@ -48,6 +53,7 @@ import com.intellij.platform.ide.nonModalWelcomeScreen.rightTab.WelcomeScreenRig
 import com.intellij.platform.ide.nonModalWelcomeScreen.rightTab.WelcomeScreenRightTabComboBoxModel.ThemeModel
 import com.intellij.platform.ide.nonModalWelcomeScreen.welcomeScreenStartupSpanTracer
 import com.intellij.platform.ide.nonModalWelcomeScreen.welcomeScreenStartupTracer
+import com.intellij.ui.JBColor
 import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.DisclosureButton
 import com.intellij.ui.components.labels.LinkLabel
@@ -57,6 +63,7 @@ import com.intellij.ui.components.panels.Wrapper
 import com.intellij.ui.dsl.gridLayout.GridLayout
 import com.intellij.ui.dsl.gridLayout.UnscaledGaps
 import com.intellij.ui.dsl.gridLayout.builders.RowsGridBuilder
+import com.intellij.ui.popup.PopupState
 import com.intellij.util.cancelOnDispose
 import com.intellij.util.ui.AbstractLayoutManager
 import com.intellij.util.ui.JBInsets
@@ -80,6 +87,7 @@ import kotlinx.coroutines.withContext
 import java.awt.Container
 import java.awt.Dimension
 import java.awt.Graphics
+import java.awt.Graphics2D
 import java.awt.Insets
 import java.awt.KeyboardFocusManager
 import java.awt.Rectangle
@@ -408,7 +416,7 @@ internal class WelcomeScreenRightTabImpl(
     val actions = models.mapIndexed { index, model ->
       val addBorder = index < models.size - 1
       when (model) {
-        is ComboBoxInfoPanelModel -> ComboBoxInfoPanelAction(model, addBorder)
+        is ComboBoxInfoPanelModel -> ComboBoxInfoPanelAction(model, addBorder, contentProvider)
 
         is ButtonInfoPanelModel -> ButtonInfoPanelAction(model, project, coroutineScope, addBorder)
       }
@@ -485,6 +493,7 @@ internal class WelcomeScreenRightTabImpl(
     return buildList {
       add(ButtonInfoPanelModel(WelcomeRightTabContentProvider.InfoButtonModel(IdeBundle.message("welcome.screen.plugins.title"),
                                                                               AllIcons.Nodes.Plugin) { project, _ ->
+        WelcomeScreenTabUsageCollector.logPluginsClicked()
         PluginManagerConfigurable.showSettingsDialogFromWelcomeScreen(project)
       }))
       add(ComboBoxInfoPanelModel(ThemeModel.getIcon(), "welcome.screen.right.tab.theme.switch.prefix", ThemeModel()))
@@ -696,19 +705,42 @@ private class ButtonInfoPanelModel(private val model: WelcomeRightTabContentProv
 private class ComboBoxInfoPanelAction(
   private val comboModel: ComboBoxInfoPanelModel,
   private val addBorder: Boolean,
+  private val contentProvider: WelcomeRightTabContentProvider,
 ) : ExpandableComboAction(), DumbAware {
 
   private val model = comboModel.model
+
+  private val chooserState = PopupState.forPopup()
+
+  // The data context of an event knows only the target of the toolbar, which is the whole tab.
+  private var comboButton: JComponent? = null
 
   init {
     templatePresentation.text = comboModel.itemPrefix
     templatePresentation.icon = comboModel.icon
   }
 
+  override fun createToolbarComboButton(model: ToolbarComboButtonModel): ToolbarComboButton {
+    return object : ToolbarComboButton(model) {
+      override fun updateUI() {
+        setUI(object : ToolbarComboButtonUI() {
+          override fun paintHoverBorder(g: Graphics2D, innerRect: Rectangle) {
+            DarculaNewUIUtil.drawRoundedRectangle(g, innerRect, JBUI.CurrentTheme.ActionButton.hoverBorder(),
+                                                  DarculaUIUtil.BUTTON_ARC.float, DarculaUIUtil.LW.float)
+          }
+        })
+        foreground = JBColor.foreground()
+        hoverBackground = JBUI.CurrentTheme.ActionButton.hoverBackground()
+        transparentHoverBackground = hoverBackground
+      }
+    }
+  }
+
   override fun createCustomComponent(presentation: Presentation, place: String): JComponent {
     val component = super.createCustomComponent(presentation, place)
     component.isFocusable = true
     component.isRequestFocusEnabled = false
+    comboButton = component
     if (addBorder) {
       component.border = JBUI.Borders.emptyRight(16)
     }
@@ -718,13 +750,18 @@ private class ComboBoxInfoPanelAction(
   override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.EDT
 
   override fun update(e: AnActionEvent) {
-    val selectedItem = model.itemNames().getOrNull(model.currentItemIndex()) ?: ""
-    e.presentation.setText(comboModel.itemPrefix + selectedItem, false)
-    e.presentation.icon = if (model is ThemeModel) ThemeModel.getIcon() else comboModel.icon
+    e.presentation.setText(comboModel.itemPrefix + StringUtil.trimMiddle(model.currentItemName(), 35), false)
+    e.presentation.icon = if (model is ThemeModel) model.currentIcon() else comboModel.icon
   }
 
   @Suppress("SplitModeApiUsage")
-  override fun createPopup(event: AnActionEvent): JBPopup {
+  override fun createPopup(event: AnActionEvent): JBPopup? {
+    val owner = comboButton
+    if (model is ThemeModel && contentProvider.isThemeChooserPopupEnabled && owner != null) {
+      showThemeChooser(model, owner)
+      return null
+    }
+
     val step = object : BaseListPopupStep<String>(null, model.itemNames()) {
       override fun isSpeedSearchEnabled(): Boolean = true
 
@@ -740,6 +777,16 @@ private class ComboBoxInfoPanelAction(
     }
     step.defaultOptionIndex = model.currentItemIndex()
     return JBPopupFactory.getInstance().createListPopup(step)
+  }
+
+  // The base class shows a popup underneath the button, and the footer is at the bottom of the screen. So the chooser opens above it.
+  private fun showThemeChooser(themeModel: ThemeModel, owner: JComponent) {
+    if (chooserState.isShowing || chooserState.isRecentlyHidden) {
+      return
+    }
+    val popup = WelcomeScreenThemeChooserPopup(themeModel, contentProvider.getThemePreviewSample()).createPopup(owner)
+    chooserState.prepareToShow(popup)
+    popup.show(PopupShowOptions.aboveComponent(owner))
   }
 }
 

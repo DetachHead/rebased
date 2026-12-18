@@ -39,6 +39,7 @@ import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.ui.MessageDialogBuilder.Companion.okCancel
 import com.intellij.openapi.ui.Messages
+import com.intellij.openapi.updateSettings.impl.PluginUpdateExclusionService.Exclusion
 import com.intellij.openapi.updateSettings.impl.PluginUpdateSource
 import com.intellij.openapi.updateSettings.impl.pluginsAdvertisement.FUSEventSource
 import com.intellij.openapi.util.text.HtmlChunk
@@ -108,6 +109,7 @@ open class MyPluginModel @JvmOverloads constructor(
   private val myUninstalled: MutableSet<PluginId> = HashSet()
   private val myPluginManagerCustomizer: PluginManagerCustomizer?
   private val myEventPublisher = PluginModelEventPublisher(eventSink)
+  internal val updateSourceFilter = PluginUpdateSourceFilter()
 
   private var myInstallSource: FUSEventSource? = null
 
@@ -186,6 +188,7 @@ open class MyPluginModel @JvmOverloads constructor(
       throw ConfigurationException(XmlStringUtil.wrapInHtml(error)).withHtmlMessage()
     }
     applyResult.pluginsToEnable.forEach { id -> super.setEnabled(id, PluginEnabledState.ENABLED) }
+    updateSourceFilter.clear()
     myUninstalled.clear()
     updateButtons(applyResult)
     myPluginManagerCustomizer?.updateAfterModificationAsync {}
@@ -195,6 +198,7 @@ open class MyPluginModel @JvmOverloads constructor(
 
   fun clear(parentComponent: JComponent?) {
     UiPluginManager.getInstance().resetSession(mySessionId.toString(), false, parentComponent) {
+      updateSourceFilter.clear()
       applyChangedStates(it.changedEnabledStates)
       updateEnabledStateInUi()
       applyChangedUpdateSourcesToUI(it.updateSourceStatesToRevert)
@@ -204,6 +208,7 @@ open class MyPluginModel @JvmOverloads constructor(
 
   fun cancel(parentComponent: JComponent?, removeSession: Boolean): Job {
     return UiPluginManager.getInstance().resetSession(mySessionId.toString(), removeSession, parentComponent) {
+      updateSourceFilter.clear()
       applyChangedStates(it.changedEnabledStates)
       applyChangedUpdateSourcesToUI(it.updateSourceStatesToRevert)
       myEventPublisher.inventoryInvalidated(PluginInventoryChangeReason.RESET)
@@ -1285,6 +1290,26 @@ open class MyPluginModel @JvmOverloads constructor(
     }
     myMarketplacePluginComponentMap[pluginId]?.forEach { listComponent ->
       listComponent.updateUnknownUpdateSourceWarning(isUnknown)
+    }
+  }
+
+  @RequiresEdt(generateAssertion = false /* IJPL-115548 */)
+  fun updateUiAfterUpdateExclusionChange(
+    pluginId: PluginId,
+    pluginUpdateExclusion: Exclusion?,
+    isMissingUpdateSourceWarningEnabled: Boolean,
+  ) {
+    val isPluginUpdateAllowed = pluginUpdateExclusion != Exclusion.FromUpdate
+    forEachDetailPanel { pageComponent ->
+      if (pageComponent.isShowingPlugin(pluginId)) {
+        pageComponent.updateUnknownUpdateSourceBanner(isPluginUpdateAllowed)
+      }
+    }
+    myInstalledPluginComponentMap[pluginId]?.forEach { listComponent ->
+      listComponent.updateUnknownUpdateSourceWarning(isMissingUpdateSourceWarningEnabled, isPluginUpdateAllowed)
+    }
+    myMarketplacePluginComponentMap[pluginId]?.forEach { listComponent ->
+      listComponent.updateUnknownUpdateSourceWarning(isMissingUpdateSourceWarningEnabled, isPluginUpdateAllowed)
     }
   }
 

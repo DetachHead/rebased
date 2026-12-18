@@ -17,9 +17,7 @@ import com.intellij.platform.eel.EelExecWindowsApi
 import com.intellij.platform.eel.EelPlatform
 import com.intellij.platform.eel.EelProcess
 import com.intellij.platform.eel.ExecuteProcessException
-import com.intellij.platform.eel.convertToJVMProcess
 import com.intellij.platform.eel.environmentVariables
-import com.intellij.platform.eel.isPosix
 import com.intellij.platform.eel.path.EelPath
 import com.intellij.platform.eel.path.EelPathException
 import com.intellij.platform.eel.provider.LocalEelDescriptor
@@ -34,6 +32,7 @@ import com.intellij.util.system.LowLevelLocalMachineAccess
 import com.intellij.util.system.OS
 import com.jediterm.core.util.TermSize
 import com.jediterm.terminal.TtyConnector
+import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.plugins.terminal.startup.ShellExecCommand
 import org.jetbrains.plugins.terminal.startup.ShellExecCommandImpl
 import org.jetbrains.plugins.terminal.startup.TerminalWorkingDirectoryCustomizer
@@ -68,18 +67,19 @@ internal fun logCommonStartupInfo(
            ", time to process created: ${durationBetweenStartupAndConnectorCreated.toMillis()} ms")
 }
 
+@ApiStatus.Internal
 @Throws(ExecuteProcessException::class)
-internal fun startProcess(
+fun startProcess(
   eelDescriptor: EelDescriptor,
   command: List<String>,
   envs: Map<String, String>,
   workingDirectory: EelPath,
   initialTermSize: TermSize,
-): ShellProcessHolder {
+): TerminalProcessHolder {
   return runBlockingMaybeCancellable {
     val eelApi = eelDescriptor.toEelApi()
     val process = doStartProcess(eelApi, command, envs, workingDirectory, initialTermSize)
-    ShellProcessHolder(process, eelApi)
+    TerminalProcessHolder(process, eelApi)
   }
 }
 
@@ -163,11 +163,11 @@ internal fun startLocalProcess(
   envs: Map<String, String>,
   workingDirectory: String,
   initialTermSize: TermSize,
-): ShellProcessHolder {
+): TerminalProcessHolder {
   return runBlockingMaybeCancellable {
     val eelWorkingDirectory = EelPath.parse(workingDirectory, LocalEelDescriptor)
     val eelProcess = doStartProcess(localEel, command, envs, eelWorkingDirectory, initialTermSize)
-    ShellProcessHolder(eelProcess, localEel)
+    TerminalProcessHolder(eelProcess, localEel)
   }
 }
 
@@ -269,17 +269,6 @@ internal fun getContextualStartWorkingDirectoryBlocking(project: Project): Strin
     }
     null
   }
-}
-
-internal class ShellProcessHolder(
-  val eelProcess: EelProcess,
-  val eelApi: EelApi,
-) {
-  val isPosix: Boolean get() = eelApi.platform.isPosix
-
-  val ptyProcess: Process = eelProcess.convertToJVMProcess()
-
-  val descriptor: EelDescriptor get() = eelApi.descriptor
 }
 
 private val log: Logger = logger<AbstractTerminalRunner<*>>()

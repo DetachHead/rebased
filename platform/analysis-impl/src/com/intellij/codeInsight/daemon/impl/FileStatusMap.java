@@ -300,20 +300,29 @@ public final class FileStatusMap implements Disposable {
   }
 
   /**
-   * @return true when all registered statuses are clean
+   * @return true when the status of {@code document} in {@code context} is clean.
+   * This method ignores the statuses of other contexts.
    */
   @ApiStatus.Experimental
   @ApiStatus.Internal
-  public boolean allDirtyScopesAreNullFor(@NotNull Document document) {
+  public boolean allDirtyScopesAreNullFor(@NotNull Document document, @NotNull CodeInsightContext context) {
     synchronized (myFileStatusMapState) {
-      return myFileStatusMapState.allDirtyScopesAreNullFor(document);
+      FileStatus status = myFileStatusMapState.getStatusOrNull(document, context);
+      return status != null && !status.isDefensivelyMarkedForAnyPass() && status.isWolfPassFinished() && status.allDirtyScopesAreNull();
     }
   }
+
+  /**
+   * Marks every pass of {@code document} in {@code context} finished, as the daemon does at the end of each pass.
+   * Then {@link #allDirtyScopesAreNullFor} returns {@code true}.
+   */
+  @TestOnly
   @ApiStatus.Internal
-  public boolean allDirtyScopesAreNull() {
-    synchronized (myFileStatusMapState) {
-      return myFileStatusMapState.allDirtyScopesAreNull();
+  public void markFileUpToDateForAllPasses(@NotNull Document document, @NotNull CodeInsightContext context) {
+    for (int passId : FileStatus.getAllKnownPassIds(myProject)) {
+      markFileUpToDate(document, context, passId, null);
     }
+    markFileUpToDate(document, context, Pass.WOLF, null);
   }
 
   @Override
