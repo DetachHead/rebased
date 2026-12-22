@@ -1,15 +1,18 @@
 package com.intellij.mcpserver.impl
 
 import com.intellij.diagnostic.rethrowControlFlowException
+import com.intellij.mcpserver.ClientInfo
 import com.intellij.mcpserver.McpServerBundle
 import com.intellij.mcpserver.McpSessionInvocationMode
 import com.intellij.mcpserver.McpTool
+import com.intellij.mcpserver.McpToolCallResult
 import com.intellij.mcpserver.McpToolFilter
 import com.intellij.mcpserver.McpToolFilterProvider
 import com.intellij.mcpserver.McpToolInvocationMode
 import com.intellij.mcpserver.elicitation.McpElicitationKind
 import com.intellij.mcpserver.elicitation.McpElicitationKind.CLI
 import com.intellij.mcpserver.elicitation.McpElicitationKind.IDE
+import com.intellij.mcpserver.elicitation.McpElicitationProvider
 import com.intellij.mcpserver.impl.util.network.McpServerConnectionAddressProvider
 import com.intellij.mcpserver.impl.util.network.findFirstFreePort
 import com.intellij.mcpserver.impl.util.network.installHostValidation
@@ -68,6 +71,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
 import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.annotations.TestOnly
 import java.util.UUID
@@ -752,4 +756,25 @@ open class McpServerService(val cs: CoroutineScope) {
     after.joinAll()
     settingsChanged(McpServerSettings.getInstance().enableMcpServer)
   }
+
+  /**
+   * Calls the tool [toolName] with [arguments] in this process, as a session with [mcpSessionOptions] calls it. No server
+   * starts, and no MCP session takes part. A caller of its own, such as a CLI of an agent, uses it.
+   *
+   * The call reaches only the tools that a session with [mcpSessionOptions] lists: its direct tools and, through the
+   * router tool `execute_tool`, its routed tools. [projectPath] names the project of the call, and [clientInfo] names the
+   * caller in the telemetry of the call. [elicitationProvider] is the provider of the caller. It answers each MCP
+   * elicitation of a tool, also of a routed tool. Without it, the caller asks no user, and an MCP elicitation of a tool
+   * fails the call. A tool that asks only with its IDE dialog still shows it. A routed tool runs only through the router.
+   * An unknown tool, a project that does not resolve, and a failed tool give an error result.
+   */
+  @ApiStatus.Internal
+  suspend fun callTool(
+    mcpSessionOptions: McpSessionOptions,
+    projectPath: String,
+    clientInfo: ClientInfo,
+    toolName: String,
+    arguments: JsonObject,
+    elicitationProvider: McpElicitationProvider? = null,
+  ): McpToolCallResult = callToolInProcess(this, mcpSessionOptions, projectPath, clientInfo, toolName, arguments, elicitationProvider)
 }

@@ -19,6 +19,7 @@ targets:
   - ../../src/com/intellij/ide/plugins/unified/LegacyPluginDetailsPresenter.kt
   - ../../src/com/intellij/ide/plugins/unified/PluginRowReconciler.kt
   - ../../src/com/intellij/ide/plugins/unified/PluginRowView.kt
+  - ../../src/com/intellij/ide/plugins/unified/UnifiedPluginInstallHistory.kt
   - ../../src/com/intellij/ide/plugins/unified/UnifiedPluginInternalSourceCoordinator.kt
   - ../../src/com/intellij/ide/plugins/unified/UnifiedPluginInventory.kt
   - ../../src/com/intellij/ide/plugins/unified/UnifiedPluginLocalDataProvider.kt
@@ -111,14 +112,13 @@ This specification covers the page structure, section model, search, source load
     `compatible multi selection renders every row and details occurrence`
   )
 
-- The default split must assign equal widths when the available width is at most 700 scaled pixels.
-- Above 700 scaled pixels, the list must receive one eleventh of each extra pixel.
+- The default list width must be half of the available width, up to 350 scaled pixels.
 - Pane minimum widths must take priority when the page is too narrow for the default split.
 - The default split must follow page resizing until the user moves the divider.
 - The page must save the user's split proportion and restore it when the page reopens.
 - The details pane must have a minimum width of 220 scaled pixels.
   [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageViewTest.kt (
-    `default split gives the list half of narrow widths and one eleventh of extra width`;
+    `default split caps the list at 350 scaled pixels`;
     `nested layout does not save the default split`;
     `user split proportion persists across views and resizes`
   )
@@ -141,7 +141,7 @@ This specification covers the page structure, section model, search, source load
 
 Untested: Product welcome buttons on a remote backend keep the Settings route because the standalone dialog does not forward to the frontend.
 
-- Visible sections must use this order: Installing, Installed, Bundled, Suggested or Marketplace, Internal, then custom repositories.
+- Visible sections must show Installed, Bundled, Suggested or Marketplace, Internal, and custom repositories in that order.
 - A ready section with no items must not leave a placeholder.
   [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageControllerTest.kt (
     `sections use semantic order and preserve custom repository order`;
@@ -180,17 +180,20 @@ Untested: Product welcome buttons on a remote backend keep the Settings route be
     `same id on both sides prefers local presentation and retains remote bundled origin`
   )
 
-- When the page shows local sections, a plugin ID in Installed or Bundled must not appear in a remote section.
+- When the page shows local sections, remote sections must exclude bundled plugins and plugins installed before this page session.
 - This exclusion must use the complete local inventory before the page applies query filters.
 - When a source filter hides local sections, the active remote sections can show these plugin IDs.
+- A plugin installed during this page session must remain in matching Marketplace, Suggested, and custom repository results through Apply.
   [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageSourceCoordinatorTest.kt (
     `local plugins are excluded from Marketplace and repository sections`;
     `Suggested limits results after excluding local plugins`;
-    `repository filter shows local plugins when local sections are hidden`
+    `repository filter shows local plugins when local sections are hidden`;
+    `Marketplace selection stays on a scheduled install`;
+    `source rows keep an install through Apply`
   )
 
 - Suggested must show project suggestions, then Staff Picks, then results from an empty Marketplace query.
-- Suggested must show at most 20 plugins after it excludes local plugins.
+- Suggested must show at most 20 plugins after it applies the local exclusion.
 - Suggested must keep one result per plugin ID and prefer the result from the first group that contains it.
 - Suggested must publish each group as soon as that group and all preceding groups finish loading.
 - Suggested must keep successful results when one suggestion source fails.
@@ -358,7 +361,18 @@ Untested: Product welcome buttons on a remote backend keep the Settings route be
 - With text terms, relevance must use the existing match scores before enabled state within each error group.
 - Enabled plugins must win a match score tie.
 - Later results in the same query revision must retain the relative order of plugins that remain in a section.
-- A new plugin must append after existing plugins. A plugin that leaves and returns must resume its retained position.
+- In the default Installed list, new install groups must appear first, in reverse order of scheduling.
+- This order must survive closing and reopening the Plugins page during the same IDE run.
+- An IDE restart must clear this order. A reopened page must show only the plugins in its inventory from earlier installs.
+- In that list, new dependencies must follow their main plugin if it is present. An existing main plugin must keep its relative position.
+- Installed must expand when a matching scheduled install is outside the preview.
+- A manual collapse must take precedence during the active installs.
+- Other new plugins must append. A plugin that leaves and returns must resume its retained position.
+  [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageSourceCoordinatorTest.kt (
+    `Marketplace selection stays on a scheduled install`;
+    `scheduled installs and dependencies show progress in Installed`;
+    `recent installs keep their order when the page reopens`
+  )
 - In Suggested, these rules apply separately to project suggestions, Staff Picks, and Marketplace results.
 - In expanded Bundled, a new plugin must append in its category. A new category must append after existing categories.
 - The first collapsed and expanded Bundled results may set separate orders to keep categories together.
@@ -481,6 +495,23 @@ Untested: Community tests verify the Enter handler, but they do not verify the S
   [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageControllerTest.kt
   [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageViewTest.kt
 
+- A collapsed section header must show “Show more” on hover or keyboard focus.
+- The header must use the space for its title and count while “Show more” is hidden.
+- An expanded section header must show “Show less” when the section can collapse.
+  [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageViewTest.kt (
+    `section header reveals Show more on hover and keyboard focus`
+  )
+
+- A collapsed section with hidden plugins must offer an expansion row after the preview.
+- The expansion row must show the hidden count when the count is known and within the display limit.
+- A collapsed preview must use “Show more” when the count is unavailable or exceeds the display limit.
+- An expanded section that can collapse must offer “Show less” after its plugins, except for Suggested.
+  [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageViewTest.kt (
+    `section footer expands and collapses a plugin preview`;
+    `loading icon replaces count while retaining items`;
+    `large section count shows the display limit`
+  )
+
 - Manual expansion must keep selected plugins and their details.
 - Manual collapse must keep selected plugins that remain visible and remove selections it hides.
 - Plugin details must follow the retained selection.
@@ -506,13 +537,6 @@ Untested: Community tests verify the Enter handler, but they do not verify the S
     `large section count shows the display limit`
   )
 
-- Installing must expand once when accepted operations first exceed the collapsed limit.
-- A later manual Installing collapse must remain effective during source updates.
-  [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageControllerTest.kt (
-    `Installing auto-expands when it first becomes expandable`;
-    `manual Installing collapse survives later source replacements`
-  )
-
 - Suggested and Marketplace must start expanded.
 - A manual collapse of either section must remain effective during later source updates.
   [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageControllerTest.kt (
@@ -521,7 +545,7 @@ Untested: Community tests verify the Enter handler, but they do not verify the S
 
 - A query that targets only local sections must expand Installed and Bundled.
 - A Repository filter must expand each selected custom repository section.
-- Automatic expansion must not expand Installing or change the selection.
+- Automatic expansion must preserve the selection.
 - A manual collapse must remain effective while text, facets, or sorting change in the same automatic expansion context.
 - A navigation scope change must preserve that collapse while an explicit local filter stays active.
 - A changed local filter or update source must start a new automatic expansion context.
@@ -541,8 +565,12 @@ Untested: Community tests verify the Enter handler, but they do not verify the S
     `expandable section header supports mouse keyboard hover and focus`
   )
 
-- Up and Down must navigate between rendered plugin rows across sections.
+- Up and Down must navigate plugin rows, expandable section headers, Bundled category headers, and visible expansion rows in display order.
 - Up and Down on a focused enablement switch must change the row selection without toggling the switch.
+  [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageRealRowsTest.kt (
+    `Tab order uses one plugin row and arrows reach the headers`;
+    `arrow order includes both footer actions and expansion keeps the preview focus`
+  )
   [@test] ../../testSrc/com/intellij/ide/plugins/unified/LegacyPluginRowFactoryTest.kt (
     `Space dispatches the row action and switch arrows navigate rows`
   )
@@ -552,19 +580,42 @@ Untested: Community tests verify the Enter handler, but they do not verify the S
 
 - Up and Down must visit the Marketplace link after the Suggested rows when the link is visible.
 - Moving to the link with an arrow key must clear the plugin selection.
+- Down from the search field must focus the selected plugin or the first item in the arrow order.
   [@test] ../../testSrc/com/intellij/ide/plugins/UnifiedPluginsPageSessionTest.kt (
     `arrows move between Suggested rows the Marketplace link and the next section`
   )
 
-- Tab must visit the active section and category actions, one plugin row, and that row's controls before it leaves the list for details.
+- Typing a printable character in the plugin list must focus the search field and append the character to the query.
+- Space, Enter, and shortcuts with Ctrl or Meta must stay with the focused control.
+- Text fields in the list must receive their own input.
+  [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageViewTest.kt (
+    `typing in the list appends to the search while the page is attached`
+  )
+
+- The settings gear must be a Tab stop.
+- Tab must visit one plugin row before it leaves the list for details.
 - The last selected row must be the list's row stop. Without a selection, the first rendered row must be that stop.
-- The Marketplace link must stay outside the Tab order.
+- Tab must skip section headers, category headers, expansion rows, row controls, and the Marketplace link.
   [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageRealRowsTest.kt (
-    `Tab order includes one plugin row and its controls`;
+    `Tab order uses one plugin row and arrows reach the headers`;
     `Marketplace link follows Suggested rows in arrow order and stays outside Tab order`
   )
 
-- Plugin rows and section headers must show an outline for keyboard focus.
+- Right on a section header must expand it. Left must collapse it.
+- Enter and Space must activate the focused section header or expansion row.
+  [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageViewTest.kt (
+    `Right expands a section header and Left collapses it`;
+    `expandable section header supports mouse keyboard hover and focus`
+  )
+
+- Expanding from the footer with the keyboard must move focus to the last preview plugin if it is available.
+- Collapsing from the footer with the keyboard must move focus to the section header.
+  [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageRealRowsTest.kt (
+    `arrow order includes both footer actions and expansion keeps the preview focus`
+  )
+
+- A focused plugin row outside the selection must show a keyboard focus outline.
+- Section headers and Bundled category headers must use the hover highlight for keyboard focus.
   [@test] ../../testSrc/com/intellij/ide/plugins/unified/LegacyPluginRowFactoryTest.kt (
     `unified rows use stable island selection geometry`
   )
@@ -580,6 +631,11 @@ Untested: Community tests verify the Enter handler, but they do not verify the S
   [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginLocalSourceCoordinatorTest.kt (
     `enablement change updates rows without reloading inventory`;
     `enablement change survives an in-flight refresh`
+  )
+
+- A primary mouse press on row content must apply row selection before release.
+  [@test] ../../testSrc/com/intellij/ide/plugins/unified/LegacyPluginRowFactoryTest.kt (
+    `primary mouse press selects the plugin before release`
   )
 
 - Activating row content must select the plugin without invoking its primary action.
@@ -605,7 +661,7 @@ Untested: Community tests verify the Enter handler, but they do not verify the S
     `toggle selection modifier follows platform conventions`
   )
 
-- Multi-selection may span Installing, Installed, and Bundled.
+- Multi-selection may span Installed and Bundled.
 - It may separately span Internal, Suggested, Marketplace, and custom repositories.
 - Selecting a plugin from the other group must replace the incompatible selection.
 - The details panel must receive all compatible selected plugins.
@@ -644,8 +700,13 @@ Untested: Community tests verify the Enter handler, but they do not verify the S
     `keyboard navigation reveals a row below the sticky header`
   )
 
+- An explicit reveal must scroll the selected row into view below the sticky header.
+  [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageRealRowsTest.kt (
+    `explicit reveal scrolls a selected row below the sticky header`
+  )
+
 - When a source refresh replaces a visible selected row, the row must remain visible below the sticky header.
-- A source refresh must not scroll to a selected row outside the viewport.
+- A source refresh by itself must not scroll to a selected row outside the viewport.
   [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageRealRowsTest.kt (
     `source refresh reveals a replaced selected row below the sticky header`;
     `source refresh does not reveal a replaced offscreen selected row`
@@ -672,12 +733,19 @@ Untested: No focused test verifies Shift-selection across sections.
     `result announcements describe loading completion and errors`
   )
 
+- When the end of an expanded section is visible, the next section must follow its last row or footer with the standard gap.
+  [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageRealRowsTest.kt (
+    `suggested follows the Bundled footer after scrolling through the section`
+  )
+
 - The current section header must remain visible while its rows scroll.
 - The next section header must replace it without duplicating its controls.
 - A sticky expansion control must remain functional.
+- Moving a header into or out of its sticky position must preserve its keyboard highlight.
   [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageViewTest.kt (
     `sticky header is pushed off by the next section without duplicating controls`;
-    `sticky expansion control collapses its section`
+    `sticky expansion control collapses its section`;
+    `sticky header preserves its keyboard highlight`
   )
 
 - A section header must remain visible after the first layout, a section replacement, and a resize.
@@ -686,10 +754,14 @@ Untested: No focused test verifies Shift-selection across sections.
     `new repository header stays visible after a section replacement`
   )
 
-- A long section title must yield space to its count and actions.
+- The count must remain visible when the title is shortened and in both expansion states.
+- The gap before the expansion action must be at least the gap between the title and the count.
+- The title, count, and expansion action text must share a baseline.
+- The title must use a trailing ellipsis if the full title does not fit beside the count and any visible action.
 - A shortened title must expose its full value as its accessible name and tooltip.
   [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageViewTest.kt (
-    `long repository title truncates without hiding controls`;
+    `repository header gives the title room until it reveals Show more`;
+    `expansion control projects all items and emits semantic intent`;
     `long non-repository section title uses trailing ellipsis`
   )
 
@@ -706,7 +778,7 @@ Untested: No focused test verifies Shift-selection across sections.
 
 ## Presentation
 
-- The header must show Search, Update All, and Settings controls in that order.
+- The header must show Search, the settings gear, and Update All in that order.
 - Search must shrink before a header action is clipped.
 - The unified page must hide the shared Settings progress and Reset controls.
   [@test] ../../testSrc/com/intellij/ide/plugins/UnifiedPluginsPageSessionTest.kt (
@@ -718,6 +790,8 @@ Untested: No focused test verifies Shift-selection across sections.
   )
 
 - Install, Update, and Restart actions must use the secondary button style in unified rows and details.
+- In Islands, secondary row buttons must use the theme's border color for accented surfaces.
+- A row button with a custom border color must use that color.
 - The legacy Plugins page must keep its existing action button style.
   [@test] ../../testSrc/com/intellij/ide/plugins/unified/LegacyPluginRowFactoryTest.kt (
     `unified host uses secondary plugin action buttons`;
@@ -726,9 +800,12 @@ Untested: No focused test verifies Shift-selection across sections.
 
 - Suggested must show a “More on JetBrains Marketplace” link after its plugin rows.
   The link requires a successful load, all Suggested plugin rows to be visible, and the default Marketplace to be active.
+- The expanded Suggested section must reserve its footer for the Marketplace link.
 - The link must show an external link arrow and open the Marketplace home page in the browser.
 - Enter and Space on the focused link must open the Marketplace home page.
-- The link must use muted text and the same rounded hover and keyboard focus outline as the section headers.
+- The link must use muted text.
+- The link must match the expansion row's height and spacing above it.
+- The link and the expansion row must use the same rounded highlight for hover and keyboard focus.
   [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageRealRowsTest.kt (
     `Marketplace link follows Suggested rows in arrow order and stays outside Tab order`;
     `Marketplace link requires all Suggested results to be visible and loaded`
@@ -761,6 +838,10 @@ Untested: No focused test verifies Shift-selection across sections.
     `density variant selects 32 pixel icons`
   )
 
+- Plugin names must use regular font weight in both Plugins lists.
+
+Untested: No focused test verifies the font weight of plugin names.
+
 - A row refresh must preserve all customized tags.
   [@test] ../../testSrc/com/intellij/ide/plugins/newui/PluginRowRenderKeyTest.kt (
     `all tags are constructor presentation`
@@ -780,6 +861,7 @@ Untested: No focused test verifies Shift-selection across sections.
   )
 
 - Plugin details must use single-row tabs and offer an overflow menu when the tabs do not fit.
+- The unified details tab strip must use the Plugins page background.
   [@test] ../../testSrc/com/intellij/ide/plugins/unified/LegacyPluginRowFactoryTest.kt (
     `details page spacing is enabled only for the unified page`
   )
@@ -847,7 +929,10 @@ Untested: No focused test verifies that Internal ignores the legacy Show All que
   )
 
 - An expanded Bundled section must group plugins by category when the query is empty.
-- Each category must offer Enable All or Disable All for the complete category.
+- Bundled category titles must use the secondary text color and the same weight as section titles.
+- Each category header must show a More actions button with an accessible name.
+- The popup must offer Enable All or Disable All for the complete category.
+- Enter and Space on a focused category header must open its More actions popup.
 - Category actions must include plugins beyond the display limit.
   [@test] ../../testSrc/com/intellij/ide/plugins/unified/UnifiedPluginsPageControllerTest.kt (
     `expanded Bundled section publishes category actions only without a query`;

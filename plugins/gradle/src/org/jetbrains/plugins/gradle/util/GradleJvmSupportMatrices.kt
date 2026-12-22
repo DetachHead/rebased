@@ -33,8 +33,8 @@ fun suggestGradleVersion(options: SuggestGradleVersionOptions): GradleVersion? {
       versions.addAll(project.getLinkedGradleVersions())
     }
   }
-  versions.add(GradleVersion.current())
-  versions.addAll(GradleJvmSupportMatrix.getAllSupportedGradleVersionsByIdea().asReversed())
+  versions.add(GradleJvmSupportMatrix.suggestRecommendedGradleVersionByIdea())
+  versions.addAll(GradleJvmSupportMatrix.getSuggestedGradleVersions().asReversed())
   return versions.find { v -> options.filters.all { it(v) } }
 }
 
@@ -45,12 +45,14 @@ private fun Project.getProjectJdkVersion(): JavaVersion? {
 
 private fun getDefaultGradleVersion(): GradleVersion? {
   return GradleDefaultProjectSettings.getInstance().gradleVersion
+    ?.takeIf { !GradleJvmSupportMatrix.isGradleVulnerable(it) }
 }
 
 private fun Project.getLinkedGradleVersions(): List<GradleVersion> {
   val settings = GradleSettings.getInstance(this)
   return settings.linkedProjectsSettings
-    .map { GradleInstallationManager.guessGradleVersion(it) ?: GradleVersion.current() }
+    .mapNotNull { GradleInstallationManager.guessGradleVersion(it) }
+    .filterNot { GradleJvmSupportMatrix.isGradleVulnerable(it) }
     .sorted()
 }
 

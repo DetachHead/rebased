@@ -6,8 +6,10 @@ import com.intellij.icons.AllIcons
 import com.intellij.ide.plugins.InstalledPluginsState
 import com.intellij.ide.plugins.ListPluginModel
 import com.intellij.ide.plugins.PluginInfoProvider
+import com.intellij.ide.plugins.PluginManagerConfigurable
 import com.intellij.ide.plugins.PluginsGroupType
 import com.intellij.ide.plugins.TagPanel
+import com.intellij.ide.plugins.api.PluginDto
 import com.intellij.ide.plugins.newui.BaselinePanel
 import com.intellij.ide.plugins.newui.EventHandler
 import com.intellij.ide.plugins.newui.InstallButton
@@ -26,6 +28,7 @@ import com.intellij.ide.plugins.newui.PluginProgressState
 import com.intellij.ide.plugins.newui.PluginRowInput
 import com.intellij.ide.plugins.newui.PluginSource
 import com.intellij.ide.plugins.newui.PluginStatus
+import com.intellij.ide.plugins.newui.PluginsGroup
 import com.intellij.ide.plugins.newui.PluginsViewCustomizer
 import com.intellij.ide.plugins.newui.SearchQueryParser
 import com.intellij.ide.plugins.newui.TagComponent
@@ -67,11 +70,15 @@ import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import java.awt.BorderLayout
+import java.awt.Color
 import java.awt.Component
 import java.awt.Container
 import java.awt.event.FocusEvent
+import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
+import java.awt.event.MouseEvent
 import java.util.concurrent.CompletableFuture
+import javax.swing.AbstractButton
 import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JEditorPane
@@ -79,6 +86,7 @@ import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JTabbedPane
 import javax.swing.JProgressBar
+import javax.swing.UIManager
 import kotlin.math.abs
 
 @TestApplication
@@ -182,6 +190,9 @@ internal class LegacyPluginRowFactoryTest {
   @Test
   fun `unified host uses secondary plugin action buttons`(): Unit = timeoutRunBlocking(context = Dispatchers.UiWithModelAccess) {
     val host = LegacyPluginUiHost(parentScope = this, operationScope = this)
+    val borderKey = "Plugins.List.Button.borderColor"
+    val rowBorderColor = Color.WHITE
+    val previousBorder = UIManager.put(borderKey, rowBorderColor)
     try {
       val searchListener = LinkListener<Any> { _, _ -> }
       val listModel = ListPluginModel()
@@ -251,9 +262,9 @@ internal class LegacyPluginRowFactoryTest {
       factory.rowsRendered(bindings)
 
       val rows = bindings.associate { it.occurrenceId.pluginId to (it.row as LegacyPluginRow) }
-      assertSecondaryStyle(checkNotNull(rows.getValue(marketplacePluginId).component.myInstallButton))
-      assertSecondaryStyle(checkNotNull(rows.getValue(updatePluginId).component.myUpdateButton))
-      assertSecondaryStyle(checkNotNull(rows.getValue(restartPluginId).component.myRestartButton))
+      assertSecondaryStyle(checkNotNull(rows.getValue(marketplacePluginId).component.myInstallButton), rowBorderColor)
+      assertSecondaryStyle(checkNotNull(rows.getValue(updatePluginId).component.myUpdateButton), rowBorderColor)
+      assertSecondaryStyle(checkNotNull(rows.getValue(restartPluginId).component.myRestartButton), rowBorderColor)
 
       val details = host.createDetails(searchListener, marketplace = true)
       assertThat(details.useSecondaryButtons).isTrue()
@@ -261,6 +272,7 @@ internal class LegacyPluginRowFactoryTest {
       reconciler.close()
     }
     finally {
+      UIManager.put(borderKey, previousBorder)
       host.dispose(closeSession = false)
     }
   }
@@ -511,6 +523,7 @@ internal class LegacyPluginRowFactoryTest {
         assertThat(unifiedTabs.tabs.map { it.text }).allMatch(String::isNotBlank)
         assertThat(unifiedTabs.presentation.showBorder).isTrue()
         assertThat(unifiedTabs.getDecoration().labelInsets).isEqualTo(JBUI.insets(10, 8))
+        assertThat(unifiedTabs.background).isSameAs(PluginManagerConfigurable.MAIN_BG_COLOR)
         legacyTabs.setBounds(0, 0, JBUI.scale(800), JBUI.scale(600))
         unifiedTabs.setBounds(0, 0, JBUI.scale(800), JBUI.scale(600))
         legacyTabs.doLayout()
@@ -950,6 +963,32 @@ internal class LegacyPluginRowFactoryTest {
         host.dispose(closeSession = false)
       }
     }
+
+  @Test
+  fun `primary mouse press selects the plugin before release`(): Unit = timeoutRunBlocking {
+    val pluginId = PluginId.getId("mouse.press.plugin")
+    val selectionChanges = ArrayList<List<PluginOccurrenceId>>()
+    withContext(Dispatchers.UiWithModelAccess) {
+      val host = LegacyPluginUiHost(parentScope = this, operationScope = this)
+      try {
+        val plugin = PluginNodeModelBuilderFactory.createBuilder(pluginId).setName("Mouse Press Plugin").build()
+        val item = PluginItemState(pluginId, plugin.name, modelHandle = PluginItemModelHandle(plugin))
+        val section = PluginSectionState(PluginSectionId.Installed, items = listOf(item))
+        val factory = LegacyPluginRowFactory(host, ListPluginModel(), { _, _ -> }, onSelectionChanged = selectionChanges::add)
+        factory.createReconciler { _, _ -> }.use { reconciler ->
+          val binding = reconciler.reconcile(listOf(factory.specification(section, item))).single()
+          factory.rowsRendered(listOf(binding))
+          val row = binding.row.component
+          val press = MouseEvent(row, MouseEvent.MOUSE_PRESSED, 0, InputEvent.BUTTON1_DOWN_MASK, 1, 1, 1, false, MouseEvent.BUTTON1)
+          row.dispatchEvent(press)
+        }
+      }
+      finally {
+        host.dispose(closeSession = false)
+      }
+    }
+    assertThat(selectionChanges).containsExactly(listOf(PluginOccurrenceId(PluginSectionId.Installed, pluginId)))
+  }
 
   @Test
   fun `Enter invokes the primary action without selecting the plugin`(): Unit =
@@ -1766,6 +1805,105 @@ internal class LegacyPluginRowFactoryTest {
     }
 
   @Test
+  fun `prepared Marketplace install shows Installed in the row until Apply`(): Unit =
+    timeoutRunBlocking(context = Dispatchers.UiWithModelAccess) {
+      val host = LegacyPluginUiHost(parentScope = this, operationScope = this, unifiedDetailsPageLayout = true)
+      try {
+        val pluginId = PluginId.getId("marketplace.prepared.install.plugin")
+        val plugin = PluginNodeModelBuilderFactory.createBuilder(pluginId)
+          .setName("Marketplace Install Plugin")
+          .setIsConverted(true)
+          .build()
+        val input = PluginRowInput(
+          installedPlugin = null,
+          installationState = PluginInstallationState(false),
+          errors = emptyList(),
+          updateDescriptor = null,
+          enabled = true,
+          restrictedByProduct = false,
+        )
+        val item = PluginItemState(pluginId, plugin.name, modelHandle = PluginItemModelHandle(plugin), rowInput = input)
+        val factory = LegacyPluginRowFactory(host, ListPluginModel(), LinkListener { _, _ -> }, onSelectionChanged = {})
+        val section = PluginSectionState(PluginSectionId.Marketplace, items = listOf(item))
+        factory.createReconciler { _, _ -> }.use { reconciler ->
+          fun render(rowInput: PluginRowInput): ListPluginComponent {
+            val updatedItem = item.copy(rowInput = rowInput)
+            val updatedSection = section.copy(items = listOf(updatedItem))
+            val binding = reconciler.reconcile(listOf(factory.specification(updatedSection, updatedItem))).single()
+            val row = (binding.row as LegacyPluginRow).component
+            JPanel().add(row)
+            factory.rowsRendered(listOf(binding))
+            return row
+          }
+
+          fun assertInstalledAction(row: ListPluginComponent) {
+            val action = componentsOfType(row, AbstractButton::class.java).single { it.isVisible }
+            assertThat(action.text).isEqualTo(IdeBundle.message("plugin.status.installed"))
+            assertThat(action.isEnabled).isFalse()
+          }
+
+          val installingRow = render(input.copy(operationInProgress = true))
+          assertThat(installingRow.underProgress()).isTrue()
+          installingRow.hideProgress()
+          installingRow.pluginInstalled(success = false, restartRequired = false, installedPlugin = null)
+          assertThat(installingRow.myInstallButton?.isEnabled).isTrue()
+          installingRow.pluginInstalled(success = true, restartRequired = false, installedPlugin = plugin)
+          assertInstalledAction(installingRow)
+
+          val prepared = input.copy(
+            installedPlugin = plugin,
+            installationState = PluginInstallationState(true, PluginStatus.INSTALLED_WITHOUT_RESTART),
+            preparedUpdate = PluginPreparedUpdateState(restartRequired = false),
+          )
+          val preparedRow = render(prepared)
+          assertInstalledAction(preparedRow)
+          preparedRow.pluginInstalled(success = true, restartRequired = false, installedPlugin = null)
+          assertInstalledAction(preparedRow)
+          assertThat(preparedRow.getInstalledDescriptorForMarketplace()).isSameAs(plugin)
+
+          val applied = prepared.copy(installationState = PluginInstallationState(true), preparedUpdate = null)
+          val appliedRow = render(applied)
+          assertThat(componentsOfType(appliedRow, AbstractButton::class.java).single { it.isVisible }).isInstanceOf(OnOffButton::class.java)
+
+          val update = PluginDto(plugin.name, pluginId).apply { version = "2.0" }
+          val updatedRow = render(applied.copy(updateDescriptor = update, preparedUpdate = PluginPreparedUpdateState(false)))
+          assertInstalledAction(updatedRow)
+          assertThat(updatedRow.myUpdateButton?.isVisible).isTrue()
+        }
+      }
+      finally {
+        host.dispose(closeSession = false)
+      }
+    }
+
+  @Test
+  fun `Marketplace completion keeps a pending Restart IDE action`(): Unit = timeoutRunBlocking(context = Dispatchers.UiWithModelAccess) {
+    val host = LegacyPluginUiHost(parentScope = this, operationScope = this, unifiedDetailsPageLayout = true)
+    try {
+      val id = PluginId.getId("marketplace.pending.restart.plugin")
+      val plugin = PluginDto("Marketplace Restart Plugin", id)
+      val removed = PluginDto(plugin.name, id).apply { isDeleted = true }
+      val listModel = ListPluginModel().apply {
+        setInstalledPlugins(mapOf(id to removed))
+        setPluginInstallationState(id, PluginInstallationState(true))
+      }
+      val row = host.createRow(plugin, PluginsGroup("Marketplace", PluginsGroupType.SEARCH), listModel,
+                               LinkListener { _, _ -> }, marketplace = true)
+      JPanel().add(row)
+
+      val restart = checkNotNull(row.myRestartButton)
+      assertThat(restart.isVisible).isTrue()
+      row.pluginInstalled(success = true, restartRequired = false, installedPlugin = null)
+
+      assertThat(componentsOfType(row, AbstractButton::class.java).filter { it.isVisible }).containsExactly(restart)
+      assertThat(restart.isEnabled).isTrue()
+    }
+    finally {
+      host.dispose(closeSession = false)
+    }
+  }
+
+  @Test
   fun `completed Marketplace install has one details action after progress ends`(): Unit =
     timeoutRunBlocking(context = Dispatchers.UiWithModelAccess) {
       val host = LegacyPluginUiHost(parentScope = this, operationScope = this, unifiedDetailsPageLayout = true)
@@ -1972,12 +2110,12 @@ internal class LegacyPluginRowFactoryTest {
     return result
   }
 
-  private fun assertSecondaryStyle(button: JButton) {
+  private fun assertSecondaryStyle(button: JButton, borderColor: Color) {
     assertThat(button.getClientProperty("JButton.textColor")).isNull()
     assertThat(button.getClientProperty("JButton.focusedTextColor")).isNull()
     assertThat(button.getClientProperty("JButton.backgroundColor")).isNull()
     assertThat(button.getClientProperty("JButton.focusedBackgroundColor")).isNull()
-    assertThat(button.getClientProperty("JButton.borderColor")).isNull()
+    assertThat(button.getClientProperty("JButton.borderColor")).isEqualTo(borderColor)
     assertThat(button.getClientProperty("JButton.focusedBorderColor")).isNull()
   }
 

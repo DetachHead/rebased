@@ -6511,7 +6511,8 @@ class PyTypeAnnotationTest : PyCodeInsightTestCase() {
 
   @Test
   @TestFor(issues = ["PY-87570"])
-  @TestCaseOptions(assertRecursionPrevention = false)
+  // The base refers to its own class, so recursion prevents caching.
+  @TestCaseOptions(assertRecursionPrevention = false, assertMissedCache = false)
   fun `base class parameterized with quoted reference to its subclass`() = test(
     """
     from typing import TypeVar
@@ -6531,6 +6532,26 @@ class PyTypeAnnotationTest : PyCodeInsightTestCase() {
       class Inspectable(Generic[_T]): ...
       class Role(Generic[_T]): ...
       class Bundle(Role[_T], Inspectable["Bundle[_T]"]): ...
+      """.trimIndent(),
+  )
+
+  @Test
+  @TestFor(issues = ["PY-94137"])
+  fun `generic base with a quoted bare reference to its subclass`() = test(
+    """
+    from model import Node
+
+    node: Node
+    #\ TYPE Node[int]
+    """.trimIndent(),
+    "model.py" to """
+      from typing import Generic, TypeVar
+
+      T = TypeVar("T", default=int)
+      U = TypeVar("U")
+
+      class Base(Generic[U, T]): ...
+      class Node(Base["Node", T]): ...
       """.trimIndent(),
   )
 

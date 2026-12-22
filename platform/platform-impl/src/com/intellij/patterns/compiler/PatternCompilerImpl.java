@@ -2,8 +2,10 @@
 
 package com.intellij.patterns.compiler;
 
+import com.intellij.diagnostic.ControlFlowExceptionsKt;
 import com.intellij.openapi.application.Application;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.diagnostic.ControlFlowException;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.util.Ref;
 import com.intellij.openapi.util.text.StringHash;
@@ -33,7 +35,6 @@ import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
 import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -306,9 +307,19 @@ public final class PatternCompilerImpl<T> implements PatternCompiler<T> {
     return s;
   }
 
-  private static Object invokeMethod(final @Nullable Object target, final String methodName, final Object[] arguments, final Collection<Method> staticMethods) throws Throwable {
+  /**
+   * Gives the public instance methods of {@code type} that return an {@link ElementPattern}.
+   * The compiler resolves a call after the first one only among these methods.
+   * So each step of a chain is a pattern, and a place cannot leave the pattern types, for example through {@code getClass()}.
+   */
+  private static @NotNull List<Method> getPatternMethods(@NotNull Class<?> type) {
+    return ContainerUtil.filter(type.getMethods(), method -> !Modifier.isStatic(method.getModifiers()) &&
+                                                             ElementPattern.class.isAssignableFrom(method.getReturnType()));
+  }
+
+  private static Object invokeMethod(final @Nullable Object target, final @NotNull String methodName, final Object @NotNull [] arguments, final @NotNull Collection<Method> staticMethods) throws Throwable {
     final Ref<Boolean> convertVarArgs = Ref.create(Boolean.FALSE);
-    final Collection<Method> methods = target == null ? staticMethods : Arrays.asList(target.getClass().getMethods());
+    final Collection<Method> methods = target == null ? staticMethods : getPatternMethods(target.getClass());
     final Method method = findMethod(methodName, arguments, methods, convertVarArgs);
     if (method != null) {
       try {
@@ -586,6 +597,11 @@ public final class PatternCompilerImpl<T> implements PatternCompiler<T> {
       return getCompiledPattern().getCondition();
     }
 
+    /**
+     * Compiled form of this pattern, built once on first use.
+     * When the compilation throws, the failure is logged, and the returned pattern accepts nothing and is not
+     * compiled again. A {@link ControlFlowException} passes through, and the next call compiles again.
+     */
     public ElementPattern<T> getCompiledPattern() {
       if (myCompiledPattern == null) {
         ElementPattern<?> result;
@@ -593,6 +609,7 @@ public final class PatternCompilerImpl<T> implements PatternCompiler<T> {
           result = compile();
         }
         catch (Throwable throwable) {
+          ControlFlowExceptionsKt.rethrowControlFlowException(throwable);
           onCompilationFailed(null, toString(), throwable);
           result = ALWAYS_FALSE;
         }

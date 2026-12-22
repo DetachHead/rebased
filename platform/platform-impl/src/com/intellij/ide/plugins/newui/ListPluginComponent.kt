@@ -329,7 +329,7 @@ class ListPluginComponent private constructor(
     myLayout.setIconComponent(myIconComponent)
 
     myNameComponent.setText(myRenderKey.name)
-    myLayout.setNameComponent(RelativeFont.BOLD.install(myNameComponent))
+    myLayout.setNameComponent(myNameComponent)
 
     createTag()
 
@@ -1112,28 +1112,34 @@ class ListPluginComponent private constructor(
         enableRestart()
       }
       else {
-        if (myInstallButton != null) {
-          myInstallButton!!.setEnabled(false, IdeBundle.message("plugin.status.installed"))
-          if (myInstallButton!!.isVisible) {
+        val installButton = myInstallButton
+        val unifiedMarketplace = myMarketplace && myUseUnifiedRowLayout
+        if (installButton != null) {
+          installButton.setEnabled(false, IdeBundle.message("plugin.status.installed"))
+          if (installButton.isVisible && (installedPlugin != null || !unifiedMarketplace)) {
             myInstalledDescriptorForMarketplace = installedPlugin
-            if (myInstalledDescriptorForMarketplace != null) {
+            if (installedPlugin != null) {
               if (myMarketplace) {
-                myInstallButton!!.isVisible = false
-                myEnableDisableButton!!.isVisible = true
-                setVersionLabelState(myVersion!!,
-                                     myInstalledDescriptorForMarketplace!!.version,
-                                     myInstalledDescriptorForMarketplace!!.isBundledUpdate)
+                setVersionLabelState(myVersion!!, installedPlugin.version, installedPlugin.isBundledUpdate)
                 myVersion!!.isVisible = true
-                updateEnabledStateUI()
-                fullRepaint()
+                if (!unifiedMarketplace) {
+                  installButton.isVisible = false
+                  myEnableDisableButton!!.isVisible = true
+                  updateEnabledStateUI()
+                  fullRepaint()
+                  return
+                }
               }
               else {
-                myPlugin = myInstalledDescriptorForMarketplace!!
+                myPlugin = installedPlugin
                 myInstalledDescriptorForMarketplace = null
                 updateButtons(installedPlugin, PluginInstallationState(true, PluginStatus.INSTALLED_WITHOUT_RESTART))
+                return
               }
-              return
             }
+          }
+          if (unifiedMarketplace) {
+            installButton.isVisible = myUpdateButton?.isVisible != true && !isRestartEnabled()
           }
         }
         if (myUpdateButton != null) {
@@ -1683,6 +1689,12 @@ class ListPluginComponent private constructor(
     }
   }
 
+  private fun applyRowButtonBorder(component: JComponent) {
+    if (!myUseSecondaryButtons || component !is JButton || component.getClientProperty("JButton.borderColor") != null) return
+    val borderColor = UIManager.getColor("Plugins.List.Button.borderColor") ?: return
+    component.putClientProperty("JButton.borderColor", borderColor)
+  }
+
   private inner class BaselineLayout : AbstractLayoutManager() {
     private val myHGap: JBValue = JBValue.Float(
       if (myUseCompactUnifiedRowLayout) 12f else if (myUseUnifiedRowLayout) 8f else 10f,
@@ -2035,6 +2047,7 @@ class ListPluginComponent private constructor(
     }
 
     fun addButtonComponent(component: JComponent, index: Int) {
+      applyRowButtonBorder(component)
       if (myButtonComponents.isEmpty() || index == -1) {
         myButtonComponents.add(component)
       }

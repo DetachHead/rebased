@@ -5,15 +5,21 @@ import com.intellij.icons.AllIcons
 import com.intellij.ide.IdeBundle
 import com.intellij.ide.plugins.newui.PluginNodeModelBuilderFactory
 import com.intellij.ide.ui.LafManager
+import com.intellij.openapi.actionSystem.ActionGroup
+import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.actionSystem.ex.ActionUtil
+import com.intellij.openapi.actionSystem.impl.ActionButton
 import com.intellij.openapi.application.UI
 import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.ui.Splitter
+import com.intellij.testFramework.TestActionEvent
 import com.intellij.testFramework.common.timeoutRunBlocking
 import com.intellij.testFramework.junit5.TestApplication
 import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.util.ui.JBUI
+import com.intellij.util.ui.UIUtil
 import kotlinx.coroutines.Dispatchers
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeAll
@@ -21,15 +27,21 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import java.awt.Component
 import java.awt.Container
+import java.awt.DefaultKeyboardFocusManager
 import java.awt.Dimension
 import java.awt.Font
+import java.awt.KeyboardFocusManager
 import java.awt.Point
 import java.awt.Rectangle
+import java.awt.event.ActionEvent
+import java.awt.event.FocusEvent
+import java.awt.event.KeyEvent
 import javax.accessibility.AccessibleRole
 import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JPanel
 import javax.swing.JToggleButton
+import javax.swing.KeyStroke
 import javax.swing.SwingUtilities
 
 @TestApplication
@@ -238,14 +250,21 @@ internal class UnifiedPluginsPageRealRowsTest {
       assertThat(header.insets.right).isEqualTo(JBUI.scale(12))
       assertThat(header.insets.bottom).isEqualTo(JBUI.scale(4))
       assertThat(header.insets.left).isEqualTo(JBUI.scale(16))
-      assertThat(componentsOfType(header, JBLabel::class.java).single().font.style).isEqualTo(Font.PLAIN)
+      val titleLabel = componentsOfType(header, JBLabel::class.java).single()
+      assertThat(titleLabel.font.style).isEqualTo(Font.BOLD)
+      assertThat(titleLabel.foreground).isEqualTo(UIUtil.getContextHelpForeground())
     }
-    assertThat(headers.map { componentsOfType(it, ActionLink::class.java).single().text })
+    assertThat(headers.map { updatedText(categoryAction(it)) })
       .containsOnly(IdeBundle.message("plugins.configurable.enable.all"))
     assertThat(headers).allSatisfy { header ->
-      val action = componentsOfType(header, ActionLink::class.java).single()
-      assertThat(action.isFocusable).isTrue()
-      assertThat(action.accessibleContext.accessibleName).isEqualTo(action.text)
+      val button = componentsOfType(header, ActionButton::class.java).single()
+      assertThat(button.icon).isSameAs(AllIcons.Actions.More)
+      assertThat(button.action.templatePresentation.getClientProperty(ActionUtil.HIDE_DROPDOWN_ICON)).isTrue()
+      assertThat(button.accessibleContext.accessibleName).isEqualTo(IdeBundle.message("inline.actions.more.actions.text"))
+      assertThat((button.action as ActionGroup).isPopup).isTrue()
+      assertThat(button.isVisible).isTrue()
+      assertThat(header.isFocusable).isTrue()
+      assertThat(header.accessibleContext.accessibleDescription).isEqualTo(button.accessibleContext.accessibleName)
     }
 
     controller.setQuery(PluginsQueryState("language", "language", 1))
@@ -319,7 +338,8 @@ internal class UnifiedPluginsPageRealRowsTest {
 
       assertThat(factory.activeRows).hasSize(100)
       assertThat(categoryHeaders(view).map { it.accessibleContext.accessibleName }).containsExactly("Languages")
-      componentsOfType(categoryHeaders(view).single(), ActionLink::class.java).single().doClick()
+      val action = categoryAction(categoryHeaders(view).single())
+      action.actionPerformed(TestActionEvent.createTestEvent(action))
       assertThat(actions.single().pluginIds).containsExactlyElementsOf(languages.map(PluginItemState::pluginId))
 
       val scrollPane = componentsOfType(view.component, JBScrollPane::class.java).single()
@@ -335,6 +355,52 @@ internal class UnifiedPluginsPageRealRowsTest {
       view.render(controller.state.value)
       assertThat(factory.row(PluginSectionId.Bundled, selectedItem).selected).isTrue()
       view.close()
+    }
+
+  @Test
+  fun `suggested follows the Bundled footer after scrolling through the section`(): Unit =
+    timeoutRunBlocking(context = Dispatchers.UI) {
+      val factory = RecordingRowFactory()
+      val bundled = (1..150).map { item("bundled.$it", "Languages") }
+      val suggested = item("suggested.plugin")
+      val controller = UnifiedPluginsPageController(
+        listOf(PluginSectionState(PluginSectionId.Bundled, items = bundled), section(PluginSectionId.Suggested, suggested))
+      )
+      createView(factory).use { view ->
+        view.render(controller.state.value)
+        prepareForScrolling(view)
+        controller.setSectionExpanded(PluginSectionId.Bundled, true)
+        view.render(controller.state.value)
+
+        val scrollPane = componentsOfType(view.component, JBScrollPane::class.java).single()
+        val sectionsPanel = scrollPane.viewport.view as JComponent
+        sectionsPanel.addNotify()
+        try {
+          sectionsPanel.validate()
+          assertThat(factory.activeRows).hasSize(101)
+
+          val firstRow = factory.activeRows.values.first().component
+          val rowsTop = SwingUtilities.convertPoint(firstRow.parent, Point(), scrollPane.viewport.view).y
+          scrollPane.viewport.viewPosition = Point(0, rowsTop + 130 * ROW_HEIGHT)
+          assertThat(factory.activeRows).hasSize(151)
+          sectionsPanel.validate()
+
+          val lastBundled = controller.state.value.sections.single { it.id == PluginSectionId.Bundled }.items.last()
+          val bundledRow = factory.row(PluginSectionId.Bundled, lastBundled).component
+          val bundledSection = bundledRow.parent.parent
+          val collapseButton = componentsOfType(bundledSection, JToggleButton::class.java)
+            .single { it.accessibleContext.accessibleName == IdeBundle.message("plugins.configurable.show.less") }
+          val footerTop = componentOffset(scrollPane, collapseButton)
+          assertThat(footerTop - componentOffset(scrollPane, bundledRow) - bundledRow.height).isEqualTo(JBUI.scale(4))
+          val suggestedRow = factory.row(PluginSectionId.Suggested, suggested).component
+          val suggestedSection = suggestedRow.parent.parent as JComponent
+          val gap = componentOffset(scrollPane, suggestedSection) - footerTop - collapseButton.height
+          assertThat(gap).isEqualTo(JBUI.scale(8))
+        }
+        finally {
+          sectionsPanel.removeNotify()
+        }
+      }
     }
 
   @Test
@@ -428,7 +494,7 @@ internal class UnifiedPluginsPageRealRowsTest {
     }
 
   @Test
-  fun `Tab order includes one plugin row and its controls`(): Unit = timeoutRunBlocking(context = Dispatchers.UI) {
+  fun `Tab order uses one plugin row and arrows reach the headers`(): Unit = timeoutRunBlocking(context = Dispatchers.UI) {
     val factory = RecordingRowFactory()
     val installedItems = (1..4).map { item("installed.$it") }
     val bundledItems = (1..4).map { item("bundled.$it", "Languages") }
@@ -453,22 +519,20 @@ internal class UnifiedPluginsPageRealRowsTest {
     val selectedRow = factory.row(PluginSectionId.Installed, installedItems[1])
     val order = view.focusTraversalOrder()
     assertThat((view.component as Splitter).firstComponent.isFocusTraversalPolicyProvider).isTrue()
-    assertThat(order.filterIsInstance<JToggleButton>()).hasSize(1)
-    assertThat(order.filter { it in factory.activeRows.values.map(RecordingRow::component) })
-      .containsExactly(selectedRow.component)
-    assertThat(order).contains(selectedRow.actionButton)
-    assertThat(order.indexOf(selectedRow.actionButton)).isEqualTo(order.indexOf(selectedRow.component) + 1)
-    val categoryAction = componentsOfType(categoryHeaders(view).single(), ActionLink::class.java).single()
-    assertThat(order).doesNotContain(categoryAction, promotionButton)
+    assertThat(order).containsExactly(selectedRow.component)
+    val categoryHeader = categoryHeaders(view).single()
+    val categoryAction = componentsOfType(categoryHeader, ActionButton::class.java).single()
 
     controller.selectOccurrence(PluginOccurrenceId(PluginSectionId.Bundled, bundledItems.first().pluginId))
     view.render(controller.state.value)
     val bundledRow = factory.row(PluginSectionId.Bundled, bundledItems.first())
     val bundledOrder = view.focusTraversalOrder()
-    assertThat(bundledOrder.filterIsInstance<JToggleButton>()).hasSize(1)
-    assertThat(bundledOrder).contains(categoryAction, promotionButton, bundledRow.component, bundledRow.actionButton)
-    assertThat(bundledOrder.indexOf(categoryAction)).isLessThan(bundledOrder.indexOf(promotionButton))
-    assertThat(bundledOrder.indexOf(promotionButton)).isLessThan(bundledOrder.indexOf(bundledRow.component))
+    assertThat(bundledOrder).containsSubsequence(promotionButton, bundledRow.component)
+    assertThat(bundledOrder).doesNotContain(categoryHeader, categoryAction, bundledRow.actionButton)
+    assertThat(factory.keyboardOrder).containsSubsequence(categoryHeader, bundledRow.component)
+    assertThat(factory.keyboardOrder).doesNotContain(categoryAction, promotionButton, bundledRow.actionButton)
+    assertThat(factory.keyboardOrder.filterIsInstance<JToggleButton>().map { it.accessibleContext.accessibleName })
+      .contains(IdeBundle.message("plugin.manager.tab.installed"), IdeBundle.message("plugins.configurable.bundled"))
 
     controller.selectOccurrences(installedItems.take(2).map { PluginOccurrenceId(PluginSectionId.Installed, it.pluginId) })
     view.render(controller.state.value)
@@ -482,6 +546,58 @@ internal class UnifiedPluginsPageRealRowsTest {
       .containsExactly(firstRow.component)
     view.close()
   }
+
+  @Test
+  fun `arrow order includes both footer actions and expansion keeps the preview focus`(): Unit =
+    timeoutRunBlocking(context = Dispatchers.UI) {
+      val factory = RecordingRowFactory()
+      val sectionId = PluginSectionId.Installed
+      val items = (1..5).map { item("installed.$it") }
+      val controller = UnifiedPluginsPageController(listOf(section(sectionId, *items.toTypedArray())))
+      val selected = PluginOccurrenceId(sectionId, items.first().pluginId)
+      controller.selectOccurrence(selected)
+      lateinit var view: UnifiedPluginsPageView
+      view = createView(factory, onSectionExpansionChanged = { id, expanded ->
+        controller.setSectionExpanded(id, expanded)
+        view.render(controller.state.value)
+      })
+      view.use {
+        view.render(controller.state.value)
+        prepareForScrolling(view)
+
+        val previewRows = factory.activeRows.values.toList()
+        val previewComponents = previewRows.map(RecordingRow::component).toTypedArray()
+        val header = factory.keyboardOrder.first() as JToggleButton
+        val footer = factory.keyboardOrder.last() as JToggleButton
+        assertThat(footer.accessibleContext.accessibleName).isEqualTo(IdeBundle.message("plugins.configurable.show.hidden.row", 2))
+        assertThat(factory.keyboardOrder).containsExactly(header, *previewComponents, footer)
+
+        val originalFocusManager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+        val focusManager = object : DefaultKeyboardFocusManager() {
+          override fun getFocusOwner(): Component = footer
+        }
+        KeyboardFocusManager.setCurrentKeyboardFocusManager(focusManager)
+        try {
+          val focus = FocusEvent(footer, FocusEvent.FOCUS_GAINED, false, null, FocusEvent.Cause.TRAVERSAL)
+          footer.focusListeners.forEach { it.focusGained(focus) }
+          val enterKey = footer.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0))
+          footer.actionMap.get(enterKey).actionPerformed(ActionEvent(footer, ActionEvent.ACTION_PERFORMED, null))
+
+          assertThat(footer.accessibleContext.accessibleName).isEqualTo(IdeBundle.message("plugins.configurable.show.less"))
+          val expandedRows = items.map { factory.row(sectionId, it).component }.toTypedArray()
+          assertThat(factory.keyboardOrder).containsExactly(header, *expandedRows, footer)
+          assertThat(previewRows.last().lastFocusCause).isEqualTo(FocusEvent.Cause.TRAVERSAL)
+          assertThat(controller.state.value.selectedOccurrences).containsExactly(selected)
+
+          footer.actionMap.get(enterKey).actionPerformed(ActionEvent(footer, ActionEvent.ACTION_PERFORMED, null))
+          assertThat(factory.keyboardOrder).containsExactly(header, *previewComponents, footer)
+          assertThat(controller.state.value.selectedOccurrences).containsExactly(selected)
+        }
+        finally {
+          KeyboardFocusManager.setCurrentKeyboardFocusManager(originalFocusManager)
+        }
+      }
+    }
 
   @Test
   fun `Marketplace link follows Suggested rows in arrow order and stays outside Tab order`(): Unit =
@@ -506,13 +622,13 @@ internal class UnifiedPluginsPageRealRowsTest {
         val lastRow = factory.row(PluginSectionId.Suggested, last).component
         val linkTop = SwingUtilities.convertPoint(link, Point(), view.component).y
         val lastRowBottom = SwingUtilities.convertPoint(lastRow, Point(0, lastRow.height), view.component).y
-        assertThat(linkTop).isGreaterThanOrEqualTo(lastRowBottom)
+        assertThat(linkTop - lastRowBottom).isEqualTo(JBUI.scale(4))
         assertThat(link.accessibleContext.accessibleName).isEqualTo(IdeBundle.message("plugins.configurable.more.on.marketplace"))
         assertThat(link.accessibleContext.accessibleRole).isEqualTo(AccessibleRole.HYPERLINK)
         assertThat(link.icon).isSameAs(AllIcons.Ide.External_link_arrow)
         val repositoryRow = factory.row(repositoryId, repositoryItem)
         assertThat(factory.keyboardOrder).containsExactly(firstRow.component, lastRow, link, repositoryRow.component)
-        assertThat(view.focusTraversalOrder()).endsWith(firstRow.component, firstRow.actionButton).doesNotContain(link)
+        assertThat(view.focusTraversalOrder()).containsExactly(firstRow.component)
 
         controller.setQuery(PluginsQueryState("plugin", "plugin", revision = 1))
         view.render(controller.state.value, showMarketplaceLink = true)
@@ -537,6 +653,9 @@ internal class UnifiedPluginsPageRealRowsTest {
         val link = componentsOfType(view.component, ActionLink::class.java).single { it.text == text }
         assertThat(link.parent.isVisible).isEqualTo(visible)
         assertThat(link in factory.keyboardOrder).isEqualTo(visible)
+        assertThat(componentsOfType(view.component, JToggleButton::class.java)).noneMatch {
+          it.parent.isVisible && it.accessibleContext.accessibleName == IdeBundle.message("plugins.configurable.show.less")
+        }
       }
 
       assertLinkVisible(false)
@@ -546,6 +665,9 @@ internal class UnifiedPluginsPageRealRowsTest {
 
       controller.setSectionExpanded(suggestedId, false)
       assertLinkVisible(false)
+      assertThat(componentsOfType(view.component, JToggleButton::class.java)).anyMatch {
+        it.parent.isVisible && it.accessibleContext.accessibleName == IdeBundle.message("plugins.configurable.show.hidden.row", 2)
+      }
 
       val collapsedItems = ready.items.take(PluginSectionState.COLLAPSED_ITEM_LIMIT)
       controller.updateSection(ready.copy(items = collapsedItems))
@@ -784,6 +906,26 @@ internal class UnifiedPluginsPageRealRowsTest {
   }
 
   @Test
+  fun `explicit reveal scrolls a selected row below the sticky header`(): Unit = timeoutRunBlocking(context = Dispatchers.UI) {
+    val factory = RecordingRowFactory()
+    val items = (1..20).map { item("plugin.$it") }
+    val controller = UnifiedPluginsPageController(listOf(section(PluginSectionId.Installed, *items.toTypedArray())))
+    val view = createView(factory)
+    view.render(controller.state.value)
+    prepareForScrolling(view)
+
+    val selectedItem = items.last()
+    assertThat(controller.selectAndRevealOccurrence(PluginOccurrenceId(PluginSectionId.Installed, selectedItem.pluginId))).isTrue()
+    view.render(controller.state.value, revealSelection = true)
+
+    val scrollPane = componentsOfType(view.component, JBScrollPane::class.java).single()
+    val selectedRow = factory.row(PluginSectionId.Installed, selectedItem)
+    assertThat(scrollPane.viewport.viewPosition.y).isPositive()
+    assertRowVisibleBelowStickyHeader(scrollPane, selectedRow.component)
+    view.close()
+  }
+
+  @Test
   fun `new query reveals its default selection after the previous anchor disappears`(): Unit =
     timeoutRunBlocking(context = Dispatchers.UI) {
       val factory = RecordingRowFactory()
@@ -981,11 +1123,12 @@ internal class UnifiedPluginsPageRealRowsTest {
     details: PluginDetailsPresenter? = null,
     onBundledCategoryAction: (BundledPluginCategoryGroupState) -> Unit = {},
     createBundledCategoryPromotion: (String) -> JComponent? = { null },
+    onSectionExpansionChanged: (PluginSectionId, Boolean) -> Unit = { _, _ -> },
   ): UnifiedPluginsPageView {
     return UnifiedPluginsPageView(
       {},
       {},
-      { _, _ -> },
+      onSectionExpansionChanged,
       factory,
       details,
       onBundledCategoryAction = onBundledCategoryAction,
@@ -1007,6 +1150,17 @@ internal class UnifiedPluginsPageRealRowsTest {
     return componentsOfType(view.component, JPanel::class.java).filter { panel ->
       panel.accessibleContext.accessibleName == "Languages" || panel.accessibleContext.accessibleName == "Tools"
     }
+  }
+
+  private fun categoryAction(header: JComponent): AnAction {
+    val group = componentsOfType(header, ActionButton::class.java).single().action as ActionGroup
+    return group.getChildren(TestActionEvent.createTestEvent(group)).single()
+  }
+
+  private fun updatedText(action: AnAction): String? {
+    val event = TestActionEvent.createTestEvent(action)
+    action.update(event)
+    return event.presentation.text
   }
 
   private fun prepareForScrolling(view: UnifiedPluginsPageView) {
@@ -1076,7 +1230,13 @@ internal class UnifiedPluginsPageRealRowsTest {
 
   private class RecordingRow : PluginRow {
     val actionButton = JButton("Action")
-    override val component: JComponent = JPanel().apply {
+    var lastFocusCause: FocusEvent.Cause? = null
+      private set
+    override val component: JComponent = object : JPanel() {
+      override fun requestFocus(cause: FocusEvent.Cause) {
+        lastFocusCause = cause
+      }
+    }.apply {
       preferredSize = Dimension(200, ROW_HEIGHT)
       minimumSize = Dimension(0, 0)
       isFocusable = true
@@ -1091,8 +1251,6 @@ internal class UnifiedPluginsPageRealRowsTest {
       component.preferredSize = Dimension(200, height)
       component.minimumSize = component.preferredSize
     }
-
-    override fun focusableComponents(): List<JComponent> = listOf(actionButton)
 
     override fun renderSelection(selected: Boolean) {
       this.selected = selected

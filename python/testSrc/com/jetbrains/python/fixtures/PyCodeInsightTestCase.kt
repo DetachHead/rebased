@@ -239,12 +239,15 @@ abstract class PyCodeInsightTestCase {
   @Target(AnnotationTarget.FUNCTION) // on purpose not including AnnotationTarget.CLASS to avoid users overseeing options
   @Retention(AnnotationRetention.RUNTIME)
   annotation class TestCaseOptions(
+    /** The name of the test file in the source root. It can include folders, such as `pkg/__init__.py`. */
     val testFileName: String = "aaa.py",
     val enableWarnings: Boolean = true,
     val enableWeakWarnings: Boolean = true,
     val enableInfos: Boolean = false,
     val languageLevel: LanguageLevel = LanguageLevel.PYTHON315,
     val assertRecursionPrevention: Boolean = true,
+    /** Set to false when expected recursion prevents caching. */
+    val assertMissedCache: Boolean = true,
     val assertSdkRootsNotParsed: Boolean = true,
     val enablePyAnyType: Boolean = true,
     val copyDirectoryToProject: Array<CopyDirectory> = [],
@@ -526,7 +529,7 @@ abstract class PyCodeInsightTestCase {
     val markerLineEnd = text.indexOf(NEWLINE, marker.assertionOffsetEnd)
     // The marker line comes after the code line, so its removal does not move the caret offset.
     val code = if (markerLineEnd < 0) text.substring(0, markerStart - 1) else text.removeRange(markerStart, markerLineEnd + 1)
-    val file = myFixture.configureByText(fileName, code)
+    val file = configureTestFile(fileName, code)
     myFixture.editor.caretModel.moveToOffset(marker.codeOffsetStart)
     return file
   }
@@ -653,6 +656,9 @@ abstract class PyCodeInsightTestCase {
     else {
       RecursionManager.disableAssertOnRecursionPrevention(testDisposable)
     }
+    if (!myTestCaseOptions.assertMissedCache) {
+      RecursionManager.disableMissedCacheAssertions(testDisposable)
+    }
     setRegistryKeys(myTestCaseOptions.enableRegistryKeys, myTestCaseOptions.disableRegistryKeys, testDisposable)
 
     try {
@@ -674,7 +680,7 @@ abstract class PyCodeInsightTestCase {
     val originalText = fileContent.trimIndent()
     val expectedAssertions = parseChecked(originalText).assertions
     val assertions = PyTestAssertionParser.maskAssertions(originalText, expectedAssertions)
-    val currentFile = myFixture.configureByText(myTestCaseOptions.testFileName, assertions)
+    val currentFile = configureTestFile(myTestCaseOptions.testFileName, assertions)
 
     withInspections {
       collectAndCheckHighlighting(originalText, expectedAssertions)
@@ -685,6 +691,16 @@ abstract class PyCodeInsightTestCase {
         assertSdkRootsNotParsed(currentFile)
       }
     }
+  }
+
+  /** Configures [text] as the test file [fileName] in the source root. A file name can include folders, such as `pkg/__init__.py`. */
+  private fun configureTestFile(fileName: String, text: String): PsiFile {
+    if ('/' !in fileName) {
+      return myFixture.configureByText(fileName, text)
+    }
+    val sourceRoot = myFixture.tempDirFixture.getFile(".") ?: error("No source root")
+    myFixture.configureFromExistingVirtualFile(VfsTestUtil.createFile(sourceRoot, fileName, text))
+    return myFixture.file
   }
 
   /** Creates or overwrites each of [otherFiles] in the source root. A file name can include folders, such as `pkg/mod.py`. */
@@ -704,7 +720,7 @@ abstract class PyCodeInsightTestCase {
       myFixture.copyDirectoryToProject(copyDirectory.source, copyDirectory.destination)
     }
     createOtherFiles(otherFiles)
-    myFixture.configureByText(myTestCaseOptions.testFileName, fileContent.trimIndent())
+    configureTestFile(myTestCaseOptions.testFileName, fileContent.trimIndent())
 
     withInspections {
       check(myFixture.getAllQuickFixes())
