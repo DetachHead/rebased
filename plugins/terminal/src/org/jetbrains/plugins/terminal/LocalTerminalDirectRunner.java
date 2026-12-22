@@ -106,7 +106,7 @@ public class LocalTerminalDirectRunner extends AbstractTerminalRunner<Process> {
     return doCreateProcess(options).getPtyProcess();
   }
 
-  private @NotNull ShellProcessHolder doCreateProcess(@NotNull ShellStartupOptions options) throws ExecutionException {
+  private @NotNull TerminalProcessHolder doCreateProcess(@NotNull ShellStartupOptions options) throws ExecutionException {
     EelDescriptor eelDescriptor = options.getEelDescriptorNotNull();
     List<String> command = Objects.requireNonNull(options.getShellCommand(), () -> {
       return "Shell command must not be null, " + options;
@@ -134,7 +134,7 @@ public class LocalTerminalDirectRunner extends AbstractTerminalRunner<Process> {
 
     try {
       long startNano = System.nanoTime();
-      ShellProcessHolder processHolder;
+      TerminalProcessHolder processHolder;
       if (shouldUseEelApi()) {
         processHolder = startProcess(eelDescriptor, command, envs, workingDirectoryEelPath, initialTermSize);
       }
@@ -164,8 +164,21 @@ public class LocalTerminalDirectRunner extends AbstractTerminalRunner<Process> {
                                                       @Nullable TermSize initialTermSize,
                                                       @NotNull Map<String, String> environment,
                                                       boolean envDiff) {
-    String info = command + " in " + workingDirectory + (isDirectory(workingDirectory) ? "" : " [no such directory]") +
-                  ", [" + initialTermSize + "]";
+    String directory = workingDirectory + (isDirectory(workingDirectory) ? "" : " [no such directory]");
+    return stringifyStartOptions(command, directory, initialTermSize, environment, envDiff);
+  }
+
+  /**
+   * Formats the start options of a process for a log, and masks the values of secret variables.
+   * With {@code envDiff}, the result has only the variables that differ from the environment of the IDE process.
+   */
+  @ApiStatus.Internal
+  public static @NotNull String stringifyStartOptions(@NotNull List<String> command,
+                                                      @NotNull String workingDirectory,
+                                                      @Nullable TermSize initialTermSize,
+                                                      @NotNull Map<String, String> environment,
+                                                      boolean envDiff) {
+    String info = command + " in " + workingDirectory + ", [" + initialTermSize + "]";
     if (envDiff) {
       return info + ", diff_envs=" + getEnvironmentDiff(environment, System.getenv());
     }
@@ -186,7 +199,7 @@ public class LocalTerminalDirectRunner extends AbstractTerminalRunner<Process> {
 
   @Override
   public @NotNull TtyConnector createTtyConnector(@NotNull ShellStartupOptions startupOptions) throws ExecutionException {
-    ShellProcessHolder processHolder = doCreateProcess(startupOptions);
+    TerminalProcessHolder processHolder = doCreateProcess(startupOptions);
     return new LocalTerminalTtyConnector(processHolder, myDefaultCharset);
   }
 

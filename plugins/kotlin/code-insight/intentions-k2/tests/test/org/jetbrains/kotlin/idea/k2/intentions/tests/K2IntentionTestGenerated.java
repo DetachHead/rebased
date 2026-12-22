@@ -13882,6 +13882,16 @@ public abstract class K2IntentionTestGenerated extends AbstractK2IntentionTest {
             KotlinTestUtils.runTest(this::doTest, this, testDataFilePath);
         }
 
+        @TestMetadata("actualFun.kt")
+        public void testActualFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/actualFun.kt");
+        }
+
+        @TestMetadata("aliasedJvmStaticFunFromCompanionObject.kt")
+        public void testAliasedJvmStaticFunFromCompanionObject() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/aliasedJvmStaticFunFromCompanionObject.kt");
+        }
+
         @TestMetadata("comments.kt")
         public void testComments() throws Exception {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/comments.kt");
@@ -13892,6 +13902,11 @@ public abstract class K2IntentionTestGenerated extends AbstractK2IntentionTest {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/disabledFeatureFlag.kt");
         }
 
+        @TestMetadata("enumEntryMember.kt")
+        public void testEnumEntryMember() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/enumEntryMember.kt");
+        }
+
         @TestMetadata("existingCompanionBlock.kt")
         public void testExistingCompanionBlock() throws Exception {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/existingCompanionBlock.kt");
@@ -13900,6 +13915,21 @@ public abstract class K2IntentionTestGenerated extends AbstractK2IntentionTest {
         @TestMetadata("existingMultipleCompanionBlocks.kt")
         public void testExistingMultipleCompanionBlocks() throws Exception {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/existingMultipleCompanionBlocks.kt");
+        }
+
+        @TestMetadata("expectFun.kt")
+        public void testExpectFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/expectFun.kt");
+        }
+
+        @TestMetadata("expectProperty.kt")
+        public void testExpectProperty() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/expectProperty.kt");
+        }
+
+        @TestMetadata("fakeJvmStaticFunFromCompanionObject.kt")
+        public void testFakeJvmStaticFunFromCompanionObject() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/fakeJvmStaticFunFromCompanionObject.kt");
         }
 
         @TestMetadata("funFromCompanionObject.kt")
@@ -13927,9 +13957,39 @@ public abstract class K2IntentionTestGenerated extends AbstractK2IntentionTest {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/incompleteProperty.kt");
         }
 
+        @TestMetadata("infixFun.kt")
+        public void testInfixFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/infixFun.kt");
+        }
+
+        @TestMetadata("invokeOperator.kt")
+        public void testInvokeOperator() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/invokeOperator.kt");
+        }
+
+        @TestMetadata("jvmStaticFunFromCompanionObject.kt")
+        public void testJvmStaticFunFromCompanionObject() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/jvmStaticFunFromCompanionObject.kt");
+        }
+
+        @TestMetadata("jvmStaticPropertyFromCompanionObject.kt")
+        public void testJvmStaticPropertyFromCompanionObject() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/jvmStaticPropertyFromCompanionObject.kt");
+        }
+
         @TestMetadata("lastFunFromCompanionObject.kt")
         public void testLastFunFromCompanionObject() throws Exception {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/lastFunFromCompanionObject.kt");
+        }
+
+        @TestMetadata("memberExtensionFun.kt")
+        public void testMemberExtensionFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/memberExtensionFun.kt");
+        }
+
+        @TestMetadata("memberExtensionProp.kt")
+        public void testMemberExtensionProp() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/memberExtensionProp.kt");
         }
 
         @TestMetadata("memberFunctionWithNoParams.kt")
@@ -13952,9 +14012,39 @@ public abstract class K2IntentionTestGenerated extends AbstractK2IntentionTest {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/nonConflictingOverload.kt");
         }
 
+        @TestMetadata("ofOperator.kt")
+        public void testOfOperator() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/ofOperator.kt");
+        }
+
+        @TestMetadata("openFun.kt")
+        public void testOpenFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/openFun.kt");
+        }
+
+        @TestMetadata("openProperty.kt")
+        public void testOpenProperty() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/openProperty.kt");
+        }
+
+        @TestMetadata("overriddenOpenFun.kt")
+        public void testOverriddenOpenFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/overriddenOpenFun.kt");
+        }
+
+        @TestMetadata("plusOperator.kt")
+        public void testPlusOperator() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/plusOperator.kt");
+        }
+
         @TestMetadata("privateMemberVisibility.kt")
         public void testPrivateMemberVisibility() throws Exception {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/privateMemberVisibility.kt");
+        }
+
+        @TestMetadata("protectedFun.kt")
+        public void testProtectedFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/protectedFun.kt");
         }
 
         @TestMetadata("redeclarationConflictFunction.kt")
@@ -13965,6 +14055,31 @@ public abstract class K2IntentionTestGenerated extends AbstractK2IntentionTest {
         @TestMetadata("redeclarationConflictProperty.kt")
         public void testRedeclarationConflictProperty() throws Exception {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/redeclarationConflictProperty.kt");
+        }
+
+        @TestMetadata("superCallInFunction.kt")
+        public void testSuperCallInFunction() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/superCallInFunction.kt");
+        }
+
+        @TestMetadata("superCallInObjectLiteral.kt")
+        public void testSuperCallInObjectLiteral() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/superCallInObjectLiteral.kt");
+        }
+
+        @TestMetadata("superCallInProperty.kt")
+        public void testSuperCallInProperty() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/superCallInProperty.kt");
+        }
+
+        @TestMetadata("typeParameterOfClassInFunction.kt")
+        public void testTypeParameterOfClassInFunction() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/typeParameterOfClassInFunction.kt");
+        }
+
+        @TestMetadata("typeParameterOfClassInProperty.kt")
+        public void testTypeParameterOfClassInProperty() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionBlock/typeParameterOfClassInProperty.kt");
         }
 
         @TestMetadata("updateUsages.kt")
@@ -13985,6 +14100,11 @@ public abstract class K2IntentionTestGenerated extends AbstractK2IntentionTest {
             KotlinTestUtils.runTest(this::doTest, this, testDataFilePath);
         }
 
+        @TestMetadata("actualFun.kt")
+        public void testActualFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/actualFun.kt");
+        }
+
         @TestMetadata("disabledCompanionExtensions.kt")
         public void testDisabledCompanionExtensions() throws Exception {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/disabledCompanionExtensions.kt");
@@ -13995,9 +14115,24 @@ public abstract class K2IntentionTestGenerated extends AbstractK2IntentionTest {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/disabledFeatureFlag.kt");
         }
 
+        @TestMetadata("enumEntryMember.kt")
+        public void testEnumEntryMember() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/enumEntryMember.kt");
+        }
+
         @TestMetadata("existingCompanionBlock.kt")
         public void testExistingCompanionBlock() throws Exception {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/existingCompanionBlock.kt");
+        }
+
+        @TestMetadata("expectFun.kt")
+        public void testExpectFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/expectFun.kt");
+        }
+
+        @TestMetadata("expectProperty.kt")
+        public void testExpectProperty() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/expectProperty.kt");
         }
 
         @TestMetadata("fromCompanionBlock.kt")
@@ -14008,6 +14143,31 @@ public abstract class K2IntentionTestGenerated extends AbstractK2IntentionTest {
         @TestMetadata("inObject.kt")
         public void testInObject() throws Exception {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/inObject.kt");
+        }
+
+        @TestMetadata("infixFun.kt")
+        public void testInfixFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/infixFun.kt");
+        }
+
+        @TestMetadata("invokeOperator.kt")
+        public void testInvokeOperator() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/invokeOperator.kt");
+        }
+
+        @TestMetadata("jvmStaticFunFromCompanionObject.kt")
+        public void testJvmStaticFunFromCompanionObject() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/jvmStaticFunFromCompanionObject.kt");
+        }
+
+        @TestMetadata("jvmStaticPropertyFromCompanionObject.kt")
+        public void testJvmStaticPropertyFromCompanionObject() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/jvmStaticPropertyFromCompanionObject.kt");
+        }
+
+        @TestMetadata("memberExtensionFun.kt")
+        public void testMemberExtensionFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/memberExtensionFun.kt");
         }
 
         @TestMetadata("memberFunction.kt")
@@ -14049,6 +14209,46 @@ public abstract class K2IntentionTestGenerated extends AbstractK2IntentionTest {
         public void testMemberProperty() throws Exception {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/memberProperty.kt");
         }
+
+        @TestMetadata("ofOperator.kt")
+        public void testOfOperator() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/ofOperator.kt");
+        }
+
+        @TestMetadata("openFun.kt")
+        public void testOpenFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/openFun.kt");
+        }
+
+        @TestMetadata("overriddenOpenFun.kt")
+        public void testOverriddenOpenFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/overriddenOpenFun.kt");
+        }
+
+        @TestMetadata("plusOperator.kt")
+        public void testPlusOperator() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/plusOperator.kt");
+        }
+
+        @TestMetadata("protectedFun.kt")
+        public void testProtectedFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/protectedFun.kt");
+        }
+
+        @TestMetadata("superCallInFunction.kt")
+        public void testSuperCallInFunction() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/superCallInFunction.kt");
+        }
+
+        @TestMetadata("typeParameterOfClassInFunction.kt")
+        public void testTypeParameterOfClassInFunction() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/typeParameterOfClassInFunction.kt");
+        }
+
+        @TestMetadata("typeParameterOfClassInProperty.kt")
+        public void testTypeParameterOfClassInProperty() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionExtension/typeParameterOfClassInProperty.kt");
+        }
     }
 
     @RunWith(JUnit3RunnerWithInners.class)
@@ -14066,6 +14266,11 @@ public abstract class K2IntentionTestGenerated extends AbstractK2IntentionTest {
         @TestMetadata("abstractProperty.kt")
         public void testAbstractProperty() throws Exception {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionObject/abstractProperty.kt");
+        }
+
+        @TestMetadata("actualFun.kt")
+        public void testActualFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionObject/actualFun.kt");
         }
 
         @TestMetadata("avoidNameCapture.kt")
@@ -14093,9 +14298,24 @@ public abstract class K2IntentionTestGenerated extends AbstractK2IntentionTest {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionObject/enumEntry.kt");
         }
 
+        @TestMetadata("enumEntryMember.kt")
+        public void testEnumEntryMember() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionObject/enumEntryMember.kt");
+        }
+
         @TestMetadata("expectClass.kt")
         public void testExpectClass() throws Exception {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionObject/expectClass.kt");
+        }
+
+        @TestMetadata("expectFun.kt")
+        public void testExpectFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionObject/expectFun.kt");
+        }
+
+        @TestMetadata("expectProperty.kt")
+        public void testExpectProperty() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionObject/expectProperty.kt");
         }
 
         @TestMetadata("functionWithOverride.kt")
@@ -14148,9 +14368,29 @@ public abstract class K2IntentionTestGenerated extends AbstractK2IntentionTest {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionObject/inObject.kt");
         }
 
+        @TestMetadata("infixFun.kt")
+        public void testInfixFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionObject/infixFun.kt");
+        }
+
+        @TestMetadata("invokeOperator.kt")
+        public void testInvokeOperator() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionObject/invokeOperator.kt");
+        }
+
         @TestMetadata("localFunction.kt")
         public void testLocalFunction() throws Exception {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionObject/localFunction.kt");
+        }
+
+        @TestMetadata("memberExtensionFun.kt")
+        public void testMemberExtensionFun() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionObject/memberExtensionFun.kt");
+        }
+
+        @TestMetadata("ofOperator.kt")
+        public void testOfOperator() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionObject/ofOperator.kt");
         }
 
         @TestMetadata("overriddenFunction.kt")
@@ -14171,6 +14411,11 @@ public abstract class K2IntentionTestGenerated extends AbstractK2IntentionTest {
         @TestMetadata("overriddenPropertyK2.kt")
         public void testOverriddenPropertyK2() throws Exception {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionObject/overriddenPropertyK2.kt");
+        }
+
+        @TestMetadata("plusOperator.kt")
+        public void testPlusOperator() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionObject/plusOperator.kt");
         }
 
         @TestMetadata("propertyUsingClassInstance.kt")
@@ -14201,6 +14446,11 @@ public abstract class K2IntentionTestGenerated extends AbstractK2IntentionTest {
         @TestMetadata("restrictedInstanceName.kt")
         public void testRestrictedInstanceName() throws Exception {
             runTest("../../../idea/tests/testData/intentions/moveToCompanionObject/restrictedInstanceName.kt");
+        }
+
+        @TestMetadata("superCallInFunction.kt")
+        public void testSuperCallInFunction() throws Exception {
+            runTest("../../../idea/tests/testData/intentions/moveToCompanionObject/superCallInFunction.kt");
         }
 
         @TestMetadata("topLevelFunction.kt")

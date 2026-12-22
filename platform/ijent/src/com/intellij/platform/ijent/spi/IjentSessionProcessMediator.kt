@@ -20,6 +20,7 @@ import com.intellij.platform.ijent.IjentScope
 import com.intellij.platform.ijent.ParentOfIjentScopes
 import com.intellij.platform.ijent.asyncSafeInParent
 import com.intellij.platform.ijent.coroutineNameAppended
+import com.intellij.platform.ijent.spi.IjentSessionProcessMediator.Companion.TRANSPORT_CLOSE_AFTER_EXIT_TIMEOUT
 import com.intellij.platform.ijent.spi.IjentSessionProcessMediator.ProcessExitPolicy.CHECK_CODE
 import com.intellij.platform.ijent.spi.IjentSessionProcessMediator.ProcessExitPolicy.NORMAL
 import com.intellij.platform.ijent.spi.IjentSessionProcessMediator.ProcessExitPolicy.TRANSPORT_CLOSED_BY_IJENT
@@ -45,6 +46,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.FilterInputStream
 import java.io.FilterOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
@@ -127,8 +129,13 @@ class IjentSessionProcessMediator private constructor(
     override val stdout: PeekableEelReceiveChannel =
       rawReceiveChannel(process.inputStream).peekable()
 
+    /**
+     * A process that writes to stderr and exits at once is common: `ssh` that cannot connect does it.
+     * So the bytes that the JDK takes from the pipe at the exit are read too. See [ExitDrainedReceiveChannel].
+     */
     override val stderr: EelReceiveChannel =
-      rawReceiveChannel(process.errorStream)
+      if (process is IjentChildProcessAdapter || SystemInfoRt.isWindows) rawReceiveChannel(process.errorStream)
+      else ExitDrainedReceiveChannel(rawReceiveChannel(process.errorStream), process, process.errorStream)
 
     private fun rawSendChannel(stream: OutputStream): EelSendChannel =
       if (process is IjentChildProcessAdapter) stream.asEelChannel(IjentThreadPool.coroutineContext)
@@ -292,6 +299,7 @@ class IjentSessionProcessMediator private constructor(
       ijentLabel: String,
       isExpectedProcessExit: suspend (exitCode: Int) -> Boolean = { it == 0 },
       exitsOnStdinEof: Boolean = true,
+      foreignStderrLog: IjentForeignStderrLog = IjentForeignStderrLog.Default,
     ): IjentSessionProcessMediator {
       val context = IjentThreadPool.coroutineContext
 
@@ -305,7 +313,7 @@ class IjentSessionProcessMediator private constructor(
       // intention of the stderr logger is to write logs of the remote process, which come from the remote machine to the local one with
       // a delay.
       GlobalScope.launch(IjentThreadPool.coroutineContext + ijentProcessScope.s.coroutineNameAppended("stderr logger")) {
-        IjentSessionMediatorUtils.ijentProcessStderrLogger(process.stderr, ijentLabel, lastStderrMessages)
+        IjentSessionMediatorUtils.ijentProcessStderrLogger(process.stderr, ijentLabel, lastStderrMessages, foreignStderrLog)
       }
 
       val mediator = IjentSessionProcessMediator(ijentProcessScope, process, exitsOnStdinEof)
@@ -369,17 +377,17 @@ private suspend fun ijentProcessFinalizer(ijentLabel: String, mediator: IjentSes
 
   try {
     IjentLogger.LIFETIME_LOG.debug { "Closing stdin of $ijentLabel" }
-    runCatching { process.stdin.close(null) }
+    val stdinClosed = closeStdin(process, PROCESS_SHUTDOWN_STEP_TIMEOUT)
 
     // On Windows process.destroy() is an abrupt kill, so if ijent can react to stdin EOF, let's wait for a bit before destroying
-    if (!process.destroyIsGraceful && mediator.exitsOnStdinEof) {
-      awaitProcessExit(process, 1.5.seconds)
+    if (stdinClosed && !process.destroyIsGraceful && mediator.exitsOnStdinEof) {
+      awaitProcessExit(process, PROCESS_SHUTDOWN_STEP_TIMEOUT)
       if (!process.isAlive) return
     }
 
     process.destroy()
 
-    awaitProcessExit(process, 1.5.seconds)
+    awaitProcessExit(process, PROCESS_SHUTDOWN_STEP_TIMEOUT)
 
     if (process.isAlive) {
       IjentLogger.LIFETIME_LOG.warn("The process $ijentLabel is still alive, it will be killed")
@@ -425,6 +433,83 @@ private class EndListeningReceiveChannel(
 
   override val prefersDirectBuffers: Boolean
     get() = delegate.prefersDirectBuffers
+}
+
+/**
+ * Reads the raw pipe of a stream of `java.lang.ProcessImpl`, and after the end of the pipe, the rest from [jdkStream].
+ *
+ * On Linux and macOS, the process reaper of the JDK calls `ProcessImpl.ProcessPipeInputStream.processExited()` when the process exits.
+ * It reads the bytes that are still in the pipe into its own buffer, closes the pipe, and [jdkStream] serves that buffer since then.
+ * So a raw read can end with EOF or with a closed channel while the JDK holds the last bytes of the process.
+ *
+ * The read from [jdkStream] does not block: the pipe is at EOF then, or the JDK has replaced it with the buffer.
+ * `processExited()` holds the lock of [jdkStream], and the read waits for it.
+ * A closed channel while the process is alive is not the JDK reaper, so it stays an error.
+ */
+private class ExitDrainedReceiveChannel(
+  private val raw: EelReceiveChannel,
+  private val process: Process,
+  private val jdkStream: InputStream,
+) : EelReceiveChannel {
+  @Volatile
+  private var drained: EelReceiveChannel? = null
+
+  @ThrowsChecked(EelReceiveChannelException::class)
+  override suspend fun receive(dst: ByteBuffer): ReadResult {
+    drained?.let { return it.receive(dst) }
+    val result = try {
+      raw.receive(dst)
+    }
+    catch (e: EelReceiveChannelException) {
+      if (process.isAlive) throw e
+      ReadResult.EOF
+    }
+    return when (result) {
+      ReadResult.NOT_EOF -> result
+      ReadResult.EOF -> {
+        val drained = jdkStream.consumeAsEelChannel(IjentThreadPool.coroutineContext)
+        this.drained = drained
+        drained.receive(dst)
+      }
+    }
+  }
+
+  @ThrowsChecked(EelReceiveChannelException::class)
+  @EelDelicateApi
+  override fun available(): Int = drained?.available() ?: raw.available()
+
+  override suspend fun closeForReceive() {
+    raw.closeForReceive()
+    drained?.closeForReceive()
+  }
+
+  override val prefersDirectBuffers: Boolean
+    get() = raw.prefersDirectBuffers
+}
+
+// We chose 1.5 seconds at random to give the process a brief chance to close stdin or exit cleanly.
+// You can change this value freely.
+private val PROCESS_SHUTDOWN_STEP_TIMEOUT: Duration = 1.5.seconds
+
+/**
+ * Closes the stdin of [process] in a background coroutine and waits up to [timeout].
+ *
+ * On Windows, closing a pipe `FileChannel` blocks until any pending `WriteFile` on that pipe finishes.
+ * A hung process never drains its stdin, so the finalizer must proceed to `destroy` after [timeout].
+ */
+@OptIn(DelicateCoroutinesApi::class)
+private suspend fun closeStdin(process: IjentSessionProcessMediator.ProcessFacade, timeout: Duration): Boolean {
+  val closeJob = GlobalScope.launch(IjentThreadPool.coroutineContext) {
+    try {
+      process.stdin.close(null)
+    }
+    catch (_: IOException) {
+      // We don't care.
+    }
+  }
+  return null != withTimeoutOrNull(timeout) {
+    closeJob.join()
+  }
 }
 
 private suspend fun awaitProcessExit(process: IjentSessionProcessMediator.ProcessFacade, timeout: Duration) {

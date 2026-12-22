@@ -372,6 +372,20 @@ data class EvoPyProjectDto(
    * never asked about renders from what another project on the same interpreter already fetched (PY-90174).
    */
   val interpreterRef: PyInterpreterRef? = null,
+  /**
+   * Whether the popup offers the tools and their actions for this `PyProject` — the backend's answer to
+   * `areToolsEnabledFor`, which only it can give: the gate asks about the project's eel, and the frontend's own
+   * machine is the user's laptop even when the project lives on an SSH host (PY-94224).
+   */
+  val toolsEnabled: Boolean = true,
+  /**
+   * Every content root of the module this `PyProject` resides on, in system-independent form, [key] among them.
+   *
+   * Stated here because a frontend with no module model of its own cannot read it, and it is how such a frontend
+   * answers "which `PyProject` holds this file" — see `pyProjectForPath` (PY-94235). Defaults to empty, which is
+   * wire-compatible and leaves the match to [key] alone.
+   */
+  val contentRoots: List<@NonNls String> = emptyList(),
 )
 
 /**
@@ -641,6 +655,11 @@ data class EvoAddNewOptionDto(
    * IDE must not run its own Python installer first, because the tool is about to do that job itself.
    */
   val downloadedByTool: Boolean = false,
+  /**
+   * Only pre-releases of this version exist, such as `3.16.0a1`. The user can pick it, but a plain click of the row
+   * builds on the first option that is not a pre-release.
+   */
+  val preRelease: Boolean = false,
 )
 
 /**

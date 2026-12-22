@@ -169,6 +169,10 @@ fun getCommunityRepositoryPlugins(): PersistentList<PluginLayout> {
     pluginAuto(listOf("intellij.statsCollector")) { spec ->
       spec.bundlingRestrictions.includeInDistribution = PluginDistribution.NOT_FOR_RELEASE
     },
+    pluginAuto("intellij.tipsOfTheDay.plugin") { spec ->
+      //workaround for IJPL-263462: otherwise build scripts will fail to resolve xi:include directives in intellij.tips
+      spec.withModule("intellij.tips")
+    },
     pluginAuto(listOf("intellij.findUsagesMl")) { spec ->
       spec.bundlingRestrictions.includeInDistribution = PluginDistribution.NOT_FOR_RELEASE
     },
@@ -679,7 +683,6 @@ fun groovyPlugin(additionalModules: List<String> = emptyList(), addition: ((Plug
     )
     spec.withModule("intellij.groovy.jps", "groovy-jps.jar")
     spec.withModule("intellij.groovy.rt", "groovy-rt.jar")
-    spec.withModule("intellij.groovy.spock.rt", "groovy-spock-rt.jar")
     spec.withModule("intellij.groovy.rt.classLoader", "groovy-rt-class-loader.jar")
     spec.withModule("intellij.groovy.constants.rt", "groovy-constants-rt.jar")
     spec.withModules(additionalModules)
@@ -797,7 +800,7 @@ private const val JSERIALCOMM_NATIVE_HASH: String = "9a7813435b79aa2e23c7f2a78f1
 
 /** The URL of the jSerialComm native zip the serial-monitor plugin unpacks into `bin/`. */
 private fun jSerialCommDownloadUrl(): String =
-  "https://packages.jetbrains.team/files/p/ij/intellij-build-dependencies/jSerialComm/$JSERIALCOMM_NATIVE_HASH/jSerialComm.zip"
+  "https://cache-redirector.jetbrains.com/files/p/ij/intellij-build-dependencies/jSerialComm/$JSERIALCOMM_NATIVE_HASH/jSerialComm.zip"
 
 /** The native jSerialComm archive unpacked into the serial-monitor plugin's `bin/`. */
 private fun jSerialCommLayoutAssetSpec(): DevPluginLayoutAssetSpec {

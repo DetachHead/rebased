@@ -10,6 +10,7 @@ import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.util.SystemInfo
 import com.intellij.ui.ComponentUtil
+import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.OnOffButton
 import java.awt.Component
 import java.awt.event.FocusAdapter
@@ -29,6 +30,7 @@ internal class UnifiedPluginRowEventHandler(
   private val onSelectionChanged: (List<PluginOccurrenceId>) -> Unit,
   private val revealKeyboardSelection: ((PluginOccurrenceId) -> Unit)? = null,
   private val onSelectAllRequested: ((PluginOccurrenceId) -> Unit)? = null,
+  private val onKeyboardControlFocus: ((JComponent) -> Unit)? = null,
 ) : EventHandler() {
   private val occurrences = IdentityHashMap<ListPluginComponent, PluginOccurrenceId>()
   private val listenerOwners = IdentityHashMap<Component, ListPluginComponent>()
@@ -37,6 +39,7 @@ internal class UnifiedPluginRowEventHandler(
   private val rowFocusBorders = IdentityHashMap<ListPluginComponent, Border>()
   private val rowsWithKeyboardFocus = Collections.newSetFromMap(IdentityHashMap<ListPluginComponent, Boolean>())
   private var orderedRows: List<ListPluginComponent> = emptyList()
+  private var keyboardOrder: List<JComponent> = emptyList()
   private var hoveredRow: ListPluginComponent? = null
   private var selectionAnchor: ListPluginComponent? = null
 
@@ -51,12 +54,16 @@ internal class UnifiedPluginRowEventHandler(
         showPopup(row, event)
         event.consume()
       }
-      else if (SwingUtilities.isLeftMouseButton(event)) {
-        when {
-          event.isShiftDown -> selectRange(row, FocusEvent.Cause.MOUSE_EVENT)
-          isPluginRowToggleSelectionEvent(event) -> toggleSelection(row)
-          else -> selectExclusive(row, requestFocus = true, focusCause = FocusEvent.Cause.MOUSE_EVENT)
-        }
+    }
+
+    override fun mousePressed(event: MouseEvent) {
+      if (isPluginRowActionControl(event.component)) return
+      val row = findRow(event.component) ?: return
+      if (isPluginRowContextMenuEvent(event) || !SwingUtilities.isLeftMouseButton(event)) return
+      when {
+        event.isShiftDown -> selectRange(row, FocusEvent.Cause.MOUSE_EVENT)
+        isPluginRowToggleSelectionEvent(event) -> toggleSelection(row)
+        else -> selectExclusive(row, requestFocus = true, focusCause = FocusEvent.Cause.MOUSE_EVENT)
       }
     }
 
@@ -83,11 +90,17 @@ internal class UnifiedPluginRowEventHandler(
 
   private val keyListener = object : KeyAdapter() {
     override fun keyPressed(event: KeyEvent) {
+      if (event.isConsumed) return
       val selectAllShortcut = event.keyCode == KeyEvent.VK_A && (event.isMetaDown || event.isControlDown)
       val handleFromSwitch = event.component is OnOffButton &&
                              (event.keyCode == KeyEvent.VK_UP || event.keyCode == KeyEvent.VK_DOWN || selectAllShortcut)
+      val row = findRow(event.component)
+      if (row == null) {
+        navigateWithArrows(event, event.component)
+        return
+      }
       if (isPluginRowActionControl(event.component) && !handleFromSwitch) return
-      val row = findRow(event.component) ?: return
+      if (!event.isShiftDown && navigateWithArrows(event, row)) return
       val index = orderedRows.indexOf(row)
       if (index < 0) return
 
@@ -204,9 +217,50 @@ internal class UnifiedPluginRowEventHandler(
     }
   }
 
-  fun renderRows(bindings: List<Pair<PluginOccurrenceId, ListPluginComponent>>) {
-    orderedRows = bindings.map { it.second }
+  fun renderRows(rows: List<ListPluginComponent>, keyboardOrder: List<JComponent>) {
+    this.keyboardOrder.forEach { component ->
+      if (component !is ListPluginComponent && component !in keyboardOrder) component.removeKeyListener(keyListener)
+    }
+    keyboardOrder.forEach { component ->
+      if (component !is ListPluginComponent && component !in this.keyboardOrder) component.addKeyListener(keyListener)
+    }
+    this.keyboardOrder = keyboardOrder
+    orderedRows = rows
     if (selectionAnchor !in orderedRows) selectionAnchor = null
+  }
+
+  fun focusRowFromKeyboard(row: ListPluginComponent) {
+    if (row in orderedRows) selectExclusive(row, requestFocus = true, focusCause = FocusEvent.Cause.TRAVERSAL)
+  }
+
+  private fun navigateWithArrows(event: KeyEvent, source: Component): Boolean {
+    if (event.modifiersEx != 0) return false
+    val step = when (event.keyCode) {
+      KeyEvent.VK_UP -> -1
+      KeyEvent.VK_DOWN -> 1
+      else -> return false
+    }
+    val index = keyboardOrder.indexOf(source)
+    if (index < 0) return false
+
+    event.consume()
+    val target = keyboardOrder[(index + step).coerceIn(0, keyboardOrder.lastIndex)]
+    if (target === source) return true
+    if (target is ListPluginComponent) {
+      focusRowFromKeyboard(target)
+    }
+    else {
+      if (target is ActionLink) {
+        selectionAnchor = null
+        updateSelection(emptyList(), null, FocusEvent.Cause.TRAVERSAL)
+      }
+      SwingUtilities.invokeLater {
+        if (target in keyboardOrder) {
+          onKeyboardControlFocus?.invoke(target) ?: target.requestFocus(FocusEvent.Cause.TRAVERSAL)
+        }
+      }
+    }
+    return true
   }
 
   fun selectionChanged(row: ListPluginComponent) {

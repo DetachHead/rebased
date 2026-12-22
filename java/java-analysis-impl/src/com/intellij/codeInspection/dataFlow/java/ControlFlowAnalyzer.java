@@ -226,6 +226,7 @@ import com.intellij.psi.PsiWhileStatement;
 import com.intellij.psi.PsiWildcardType;
 import com.intellij.psi.PsiYieldStatement;
 import com.intellij.psi.augment.PsiAugmentProvider;
+import com.intellij.psi.impl.source.JavaVarTypeUtil;
 import com.intellij.psi.impl.source.tree.java.PsiEmptyExpressionImpl;
 import com.intellij.psi.tree.IElementType;
 import com.intellij.psi.util.InheritanceUtil;
@@ -458,7 +459,7 @@ public class ControlFlowAnalyzer extends JavaElementVisitor {
       generateBoxingUnboxingInstructionFor(lExpr, resType);
       rExpr.accept(this);
       generateBoxingUnboxingInstructionFor(rExpr, resType);
-      generateBinOp(new JavaExpressionAnchor(expression), sign, rExpr, resType);
+      generateBinOp(new JavaExpressionAnchor(expression), sign, lExpr.getType(), rExpr, resType);
       generateBoxingUnboxingInstructionFor(rExpr, resType, type, false);
     }
 
@@ -1369,7 +1370,10 @@ public class ControlFlowAnalyzer extends JavaElementVisitor {
         PsiClassType.ClassResolveResult resolveResult = patternClassType.resolveGenerics();
         PsiClass recordClass = resolveResult.getElement();
         boolean unchecked = JavaGenericsUtil.isUncheckedCast(patternClassType, checkType);
-        PsiSubstitutor substitutor = unchecked ? PsiSubstitutor.EMPTY : resolveResult.getSubstitutor();
+        // Capture the wildcards, as a bare wildcard component type (like in 'Rec<?>(Object o)') makes the nested pattern conditional
+        PsiSubstitutor substitutor = unchecked ? PsiSubstitutor.EMPTY :
+                                     ((PsiClassType)PsiUtil.captureToplevelWildcards(patternClassType, deconstructionPattern))
+                                       .resolveGenerics().getSubstitutor();
         if (recordClass != null && recordClass.isRecord()) {
           PsiRecordComponent[] recordComponents = recordClass.getRecordComponents();
           if (components.length == recordComponents.length) {
@@ -1386,7 +1390,8 @@ public class ControlFlowAnalyzer extends JavaElementVisitor {
               if (JavaPsiSwitchUtil.mayCauseMatchExceptionDuringDeconstruction(deconstructionPattern, recordComponent, patternComponent, Set.of())) {
                 addNullCheck(deconstructionMatchException.problem(labelAnchor, patternComponent));
               }
-              processPattern(sourcePattern, patternComponent, substitutor.substitute(recordComponent.getType()), null, endPatternOffset);
+              PsiType componentType = JavaVarTypeUtil.getUpwardProjection(substitutor.substitute(recordComponent.getType()), true);
+              processPattern(sourcePattern, patternComponent, componentType, null, endPatternOffset);
             }
           }
         }
@@ -1707,7 +1712,7 @@ public class ControlFlowAnalyzer extends JavaElementVisitor {
       } else {
         embeddedExpression.accept(this);
       }
-      addInstruction(new StringConcatInstruction(null, constraint));
+      addInstruction(new StringConcatInstruction(null, constraint, false, PsiTypes.charType().equals(embeddedExpression.getType())));
     }
     PsiFragment lastFragment = fragments.get(count);
     Object value = lastFragment.getValue();
@@ -2069,7 +2074,7 @@ public class ControlFlowAnalyzer extends JavaElementVisitor {
       PsiType resType = TypeConversionUtil.calcTypeForBinaryExpression(lType, rType, op, true);
       DfaAnchor anchor = i == operands.length - 1 ? new JavaExpressionAnchor(expression) :
                          new JavaPolyadicPartAnchor(expression, i);
-      generateBinOp(anchor, op, rExpr, resType);
+      generateBinOp(anchor, op, lType, rExpr, resType);
 
       lExpr = rExpr;
       lType = resType;
@@ -2083,7 +2088,8 @@ public class ControlFlowAnalyzer extends JavaElementVisitor {
     }
   }
 
-  private void generateBinOp(@NotNull DfaAnchor anchor, @NotNull IElementType op, PsiExpression rExpr, PsiType resType) {
+  private void generateBinOp(@NotNull DfaAnchor anchor, @NotNull IElementType op, @Nullable PsiType lType, PsiExpression rExpr,
+                             PsiType resType) {
     if ((op == JavaTokenType.DIV || op == JavaTokenType.PERC) && resType != null && PsiTypes.longType().isAssignableFrom(resType)) {
       Object divisorValue = ExpressionUtils.computeConstantExpression(rExpr);
       if (!(divisorValue instanceof Number number) || (number.longValue() == 0)) {
@@ -2092,7 +2098,8 @@ public class ControlFlowAnalyzer extends JavaElementVisitor {
     }
     Instruction inst;
     if (op.equals(JavaTokenType.PLUS) && TypeUtils.isJavaLangString(resType)) {
-      inst = new StringConcatInstruction(anchor, TypeConstraints.exact(resType));
+      inst = new StringConcatInstruction(anchor, TypeConstraints.exact(resType),
+                                         PsiTypes.charType().equals(lType), PsiTypes.charType().equals(rExpr.getType()));
     }
     else if (PsiTypes.booleanType().equals(resType)) {
       if (op.equals(JavaTokenType.AND)) {

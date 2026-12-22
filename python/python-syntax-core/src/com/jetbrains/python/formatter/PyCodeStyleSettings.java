@@ -78,6 +78,12 @@ public class PyCodeStyleSettings extends CustomCodeStyleSettings {
 
   public boolean NEW_LINE_AFTER_COLON = false;
   public boolean NEW_LINE_AFTER_COLON_MULTI_CLAUSE = true;
+  /**
+   * Puts the body of a class or a function on the line of its colon when the body is only {@code ...},
+   * as Black and Ruff do: {@code def f(): ...}. A comment before the body or on a line after it keeps
+   * the body on its own line. The option takes precedence over {@link #NEW_LINE_AFTER_COLON}.
+   */
+  public boolean ELLIPSIS_BODY_ON_SAME_LINE = false;
 
   public boolean SPACE_AFTER_NUMBER_SIGN = true;
   public boolean SPACE_BEFORE_NUMBER_SIGN = true;
@@ -147,12 +153,33 @@ public class PyCodeStyleSettings extends CustomCodeStyleSettings {
    */
   public boolean HANG_CLOSING_BRACKETS = false;
 
+  /**
+   * Splits a subscription that does not fit on one line: a line break after {@code [}, one item per line,
+   * and {@code ]} on its own line. Black and Ruff split at the same brackets. They keep the items on one line
+   * when the items fit there, but this option chops them down, as the "Chop down if long" collections do.
+   * Without the option, a long subscription wraps as needed.
+   */
+  public boolean CHOP_DOWN_LONG_SUBSCRIPTIONS = false;
+
+  /**
+   * Puts a long assigned value on its own line in parentheses, as Black and Ruff do.
+   * See {@link PyLongAssignedValuePreFormatProcessor} for the cases that the option changes.
+   */
+  public boolean WRAP_LONG_ASSIGNED_VALUE_IN_PARENTHESES = false;
+
   public boolean FORMAT_INJECTED_FRAGMENTS = true;
   public boolean ADD_INDENT_INSIDE_INJECTIONS = false;
 
   public boolean USE_TRAILING_COMMA_IN_COLLECTIONS = false;
   public boolean USE_TRAILING_COMMA_IN_PARAMETER_LIST = false;
   public boolean USE_TRAILING_COMMA_IN_ARGUMENTS_LIST = false;
+
+  /**
+   * Puts the brackets of the only argument of a call next to the parentheses, when the argument is a list, set
+   * or dict literal or a tuple in parentheses: {@code print([} on the first line and {@code ])} on the last line.
+   * Black does this with {@code --unstable}, and Ruff with {@code --preview}.
+   */
+  public boolean HUG_SOLE_COLLECTION_ARGUMENT = false;
 
   /**
    * Identifies the active code style profile ({@link PyDefaultStyleGuide#CODE_STYLE_ID} or
@@ -200,29 +227,39 @@ public class PyCodeStyleSettings extends CustomCodeStyleSettings {
     // Discover the stored profile first, apply it as the baseline, then read the actual diffs on top.
     PyCodeStyleSettings tempSettings = createForTempDeserialize(getContainer());
     tempSettings.readExternal(parentElement);
-    applyPyCodeStyle(tempSettings.CODE_STYLE_PROFILE, this, true);
+    applyPyCodeStyle(storedOrLegacyProfile(tempSettings.CODE_STYLE_PROFILE), this, true);
 
     super.readExternal(parentElement);
   }
 
   @Override
   public void writeExternal(Element parentElement, @NotNull CustomCodeStyleSettings parentSettings) throws WriteExternalException {
-    if (CODE_STYLE_PROFILE != null) {
-      // Apply the chosen profile to the baseline that diffs are computed against, so only real
-      // deviations from the profile are serialized.
-      PyCodeStyleSettings baseline = (PyCodeStyleSettings)parentSettings.clone();
-      applyPyCodeStyle(CODE_STYLE_PROFILE, baseline, false);
-      super.writeExternal(parentElement, baseline);
-    }
-    else {
-      super.writeExternal(parentElement, parentSettings);
-    }
+    // Diff against the profile, so only real deviations from it are serialized. parentSettings follows the
+    // active defaults, which is the wrong baseline for a legacy scheme (see storedOrLegacyProfile).
+    PyCodeStyleSettings baseline = (PyCodeStyleSettings)parentSettings.clone();
+    applyPyCodeStyle(storedOrLegacyProfile(CODE_STYLE_PROFILE), baseline, false);
+    // Always write the profile, so that a scheme without it is a legacy scheme.
+    baseline.CODE_STYLE_PROFILE = null;
+    super.writeExternal(parentElement, baseline);
   }
 
   @Override
   public boolean equals(Object obj) {
     if (!(obj instanceof PyCodeStyleSettings)) return false;
     return PyCodeStyleReflectionUtil.comparePublicNonFinalFieldsWithSkip(this, obj);
+  }
+
+  /**
+   * Returns the profile a scheme is both read against and written against. A legacy scheme has no stored
+   * profile and stores its differences from the classic values, so it gets the classic profile while the
+   * new defaults are active; otherwise the baseline already is classic. Reading and writing must agree,
+   * or a legacy scheme saved while the new defaults are active loses every value matching a modern one.
+   */
+  static @Nullable String storedOrLegacyProfile(@Nullable String storedProfile) {
+    if (storedProfile == null && PyCodeStyleDefaultsKt.isPyNewFormatterDefaultsActive()) {
+      return PyClassicStyleGuide.CODE_STYLE_ID;
+    }
+    return storedProfile;
   }
 
   private static void applyPyCodeStyle(@Nullable String codeStyleId, @NotNull PyCodeStyleSettings settings, boolean modifyCodeStyle) {

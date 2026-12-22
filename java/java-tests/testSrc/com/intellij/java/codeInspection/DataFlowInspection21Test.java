@@ -8,7 +8,8 @@ import com.intellij.testFramework.IdeaTestUtil;
 import com.intellij.testFramework.LightProjectDescriptor;
 import org.jetbrains.annotations.NotNull;
 
-public class DataFlowInspection21Test extends DataFlowInspectionTestCase {
+public class
+DataFlowInspection21Test extends DataFlowInspectionTestCase {
 
   @NotNull
   @Override
@@ -111,6 +112,9 @@ public class DataFlowInspection21Test extends DataFlowInspectionTestCase {
   public void testRecordPatternAndWhen() {
     doTest();
   }
+  public void testRecordPatternWildcardComponent() {
+    doTest();
+  }
   public void testNestedRecordPatterns() {
     doTest();
   }
@@ -167,6 +171,20 @@ public class DataFlowInspection21Test extends DataFlowInspectionTestCase {
   public void testJSpecifyLocalWithGenericsWithVar() {
     addJSpecifyNullMarked(myFixture);
     setupTypeUseAnnotations("org.jspecify.annotations", myFixture);
+    doTest();
+  }
+
+  @TestFor(issues = "IDEA-396004")
+  public void testJSpecifyVarFromGenericMethodWithDeclarationNullable() {
+    addJSpecifyNullMarked(myFixture);
+    DataFlowInspectionTest.addJavaxNullabilityAnnotations(myFixture);
+    myFixture.addClass(DataFlowInspectionTest.barNullableNick());
+    myFixture.addClass("""
+                         package lib;
+                         public interface ResponseSpec {
+                           @bar.NullableNick
+                           <T> T body(Class<T> bodyType);
+                         }""");
     doTest();
   }
 

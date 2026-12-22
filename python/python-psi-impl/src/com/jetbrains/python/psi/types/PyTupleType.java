@@ -19,6 +19,7 @@ import java.util.Objects;
 public class PyTupleType extends PyClassTypeImpl implements PyCollectionType {
 
   private final PyUnpackedTupleType myUnpackedTupleType;
+  private volatile int myHashCode;
 
   public static @Nullable PyTupleType create(@NotNull PsiElement anchor, @NotNull List<? extends PyType> elementTypes) {
     final PyClass tuple = PyBuiltinCache.getInstance(anchor).getClass(PyNames.TUPLE);
@@ -44,7 +45,19 @@ public class PyTupleType extends PyClassTypeImpl implements PyCollectionType {
                         @NotNull List<? extends PyType> elementTypes,
                         boolean homogeneous,
                         boolean isDefinition) {
-    super(tupleClass, isDefinition);
+    this(tupleClass, elementTypes, homogeneous, isDefinition, Collections.emptyList());
+  }
+
+  /**
+   * @param classTypeArguments the type arguments of a generic subclass of {@code tuple}, such as a generic named tuple.
+   *                           A plain tuple has none, because its element types are its type arguments.
+   */
+  protected PyTupleType(@NotNull PyClass tupleClass,
+                        @NotNull List<? extends PyType> elementTypes,
+                        boolean homogeneous,
+                        boolean isDefinition,
+                        @NotNull List<? extends PyType> classTypeArguments) {
+    super(tupleClass, isDefinition, classTypeArguments);
     myUnpackedTupleType = new PyUnpackedTupleTypeImpl(elementTypes, homogeneous);
   }
 
@@ -100,11 +113,24 @@ public class PyTupleType extends PyClassTypeImpl implements PyCollectionType {
 
   @Override
   public int hashCode() {
-    return Objects.hash(super.hashCode(), myUnpackedTupleType);
+    int hashCode = myHashCode;
+    if (hashCode == 0) {
+      hashCode = Objects.hash(super.hashCode(), myUnpackedTupleType);
+      myHashCode = hashCode;
+    }
+    return hashCode;
   }
 
   @Override
   public @NotNull List<PyType> getTypeArguments() {
+    return myUnpackedTupleType.getElementTypes();
+  }
+
+  /**
+   * The element types of the tuple. For {@code tuple[int, ...]} it is the single repeated type.
+   */
+  @Override
+  public @NotNull List<PyType> getElementTypes() {
     return myUnpackedTupleType.getElementTypes();
   }
 

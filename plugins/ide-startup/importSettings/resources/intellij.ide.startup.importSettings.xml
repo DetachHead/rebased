@@ -59,10 +59,13 @@
     <extensionPoint qualifiedName="com.intellij.transferSettings.thirdPartyProductSettingItem"
                     interface="com.intellij.ide.startup.importSettings.transfer.ThirdPartyProductSettingItemProvider"
                     dynamic="true" />
+    <extensionPoint qualifiedName="com.intellij.transferSettings.partialImportPerformer"
+                    interface="com.intellij.ide.startup.importSettings.transfer.backend.providers.PartialImportPerformer"
+                    dynamic="true" />
   </extensionPoints>
 
   <extensions defaultExtensionNs="com.intellij">
-    <applicationService serviceInterface="com.intellij.ide.startup.importSettings.data.StartupWizardService" open="true"
+    <applicationService serviceInterface="com.intellij.ide.startup.importSettings.data.StartupWizardService"
                         serviceImplementation="com.intellij.ide.startup.importSettings.data.DisabledStartupWizardPages"/>
 
     <transferSettings.thirdPartyProductSettingsTransfer id="VSCodeSettingsTransfer"
@@ -85,6 +88,11 @@
 
     <statistics.validation.customValidationRule implementation="com.intellij.ide.startup.importSettings.fus.KnownPluginValidationRule"/>
     <transferSettings.externalProjectImportChecker implementation="com.intellij.ide.startup.importSettings.transfer.backend.CargoExternalProjectImportChecker"/>
+
+    <transferSettings.partialImportPerformer implementation="com.intellij.ide.startup.importSettings.transfer.backend.providers.LookAndFeelImportPerformer" />
+    <transferSettings.partialImportPerformer implementation="com.intellij.ide.startup.importSettings.transfer.backend.providers.SyntaxSchemeImportPerformer" />
+    <transferSettings.partialImportPerformer implementation="com.intellij.ide.startup.importSettings.transfer.backend.providers.KeymapSchemeImportPerformer" />
+    <transferSettings.partialImportPerformer implementation="com.intellij.ide.startup.importSettings.transfer.backend.providers.RecentProjectsImportPerformer" />
   </extensions>
   <applicationListeners>
     <listener class="com.intellij.ide.startup.importSettings.jb.JbAfterRestartSettingsApplier" topic="com.intellij.ide.AppLifecycleListener" activeInHeadlessMode="false" activeInTestMode="false"/>

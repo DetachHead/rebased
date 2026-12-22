@@ -3,17 +3,28 @@ package com.intellij.terminal.tests.reworked.util
 
 import com.google.common.base.Ascii
 import com.intellij.execution.configurations.PathEnvironmentVariableUtil
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
 import com.intellij.platform.eel.isWindows
 import com.intellij.platform.eel.provider.LocalEelDescriptor
+import com.intellij.platform.eel.provider.asEelPath
 import com.intellij.platform.util.coroutines.childScope
+import com.intellij.terminal.emulator.TerminalGridGeometry
+import com.intellij.terminal.emulator.TerminalSize
 import com.intellij.terminal.frontend.session.TerminalSessionsManager
 import com.intellij.terminal.frontend.session.createStandardStateAwareTerminalSession
 import com.intellij.terminal.frontend.session.createTerminalSession
+import com.intellij.terminal.frontend.session.persistentSessions.TerminalPersistentSessionsPolicy
 import com.intellij.terminal.frontend.session.startStandardTerminalSession
 import com.intellij.terminal.frontend.session.startTerminalProcess
+import com.intellij.terminal.frontend.session.toDto
+import com.intellij.terminal.frontend.view.impl.initialGridGeometry
+import com.intellij.testFramework.replaceService
+import com.intellij.util.AwaitCancellationAndInvoke
 import com.intellij.util.PathUtil
 import com.intellij.util.asDisposable
+import com.intellij.util.awaitCancellationAndInvoke
 import com.jediterm.core.util.TermSize
 import com.jediterm.terminal.TtyConnector
 import com.pty4j.windows.conpty.WinConPtyProcess
@@ -30,9 +41,11 @@ import kotlinx.coroutines.launch
 import org.assertj.core.api.Assertions.assertThat
 import org.jetbrains.plugins.terminal.JBTerminalSystemSettingsProvider
 import org.jetbrains.plugins.terminal.ShellStartupOptions
+import org.jetbrains.plugins.terminal.TerminalEelProcessConnector
 import org.jetbrains.plugins.terminal.TerminalEmulatorType
 import org.jetbrains.plugins.terminal.TerminalEngine
 import org.jetbrains.plugins.terminal.TerminalOptionsProvider
+import org.jetbrains.plugins.terminal.TerminalProcessHolder
 import org.jetbrains.plugins.terminal.runner.LocalShellIntegrationInjector
 import org.jetbrains.plugins.terminal.runner.LocalTerminalStartCommandBuilder
 import org.jetbrains.plugins.terminal.session.impl.TerminalContentUpdatedEvent
@@ -44,7 +57,6 @@ import org.jetbrains.plugins.terminal.session.impl.TerminalStartupOptionsImpl
 import org.jetbrains.plugins.terminal.session.impl.TerminalStateChangedEvent
 import org.jetbrains.plugins.terminal.session.impl.dto.toState
 import org.jetbrains.plugins.terminal.startup.TerminalProcessType
-import org.jetbrains.plugins.terminal.util.ShellEelProcess
 import org.jetbrains.plugins.terminal.view.impl.MutableTerminalOutputModel
 import org.jetbrains.plugins.terminal.view.impl.updateContent
 import org.junit.Assert
@@ -55,9 +67,10 @@ import java.nio.file.Path
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
+@OptIn(AwaitCancellationAndInvoke::class)
 object TerminalSessionTestUtil {
   /** Starts the same terminal session used in production */
-  fun startTestTerminalSession(
+  suspend fun startTestTerminalSession(
     project: Project,
     shellPath: String,
     workingDirectory: String?,
@@ -81,7 +94,7 @@ object TerminalSessionTestUtil {
    * Prefer low-level session in exceptional cases only when you need to test the exact sequences of events.
    * Use production session (specify `false`) in all other cases.
    */
-  fun startTestTerminalSession(
+  suspend fun startTestTerminalSession(
     project: Project,
     options: ShellStartupOptions,
     isLowLevelSession: Boolean,
@@ -97,15 +110,23 @@ object TerminalSessionTestUtil {
       .build()
 
     return if (isLowLevelSession) {
-      val (ttyConnector, configuredOptions) = startTerminalProcess(project, allOptions)
-      val session = createTerminalSession(project, ttyConnector, configuredOptions, JBTerminalSystemSettingsProvider(), coroutineScope)
-      TestTerminalSessionResult(session, ttyConnector)
+      val (connector, configuredOptions) = startTerminalProcess(project, allOptions)
+      // The test owns the process, as TerminalSessionsManager does in production.
+      coroutineScope.awaitCancellationAndInvoke { connector.close() }
+      val session = createTerminalSession(
+        project = project,
+        connector = connector,
+        options = configuredOptions,
+        settings = JBTerminalSystemSettingsProvider(),
+        coroutineScope = coroutineScope
+      )
+      TestTerminalSessionResult(session, connector.ttyConnector)
     }
     else {
       val manager = TerminalSessionsManager.getInstance(project)
       val sessionStartResult = manager.startSession(allOptions, coroutineScope)
       val session = manager.getSession(sessionStartResult.sessionId)!!
-      TestTerminalSessionResult(session, sessionStartResult.ttyConnector)
+      TestTerminalSessionResult(session, (sessionStartResult.processConnector as TerminalEelProcessConnector).ttyConnector)
     }
   }
 
@@ -133,6 +154,11 @@ object TerminalSessionTestUtil {
    * cases, and always when driving a real view (see `TerminalViewFixture`).
    *
    * [envVariables] is the environment of the process that the session reports to have started.
+   *
+   * [initialGridGeometry] is the grid geometry the session starts with.
+   *
+   * [processType] is the type of the process that the session reports to have started.
+   * The process starts in the user home directory.
    */
   fun createLoopbackTerminalSession(
     project: Project,
@@ -140,18 +166,28 @@ object TerminalSessionTestUtil {
     emulatorType: TerminalEmulatorType? = null,
     isLowLevelSession: Boolean = false,
     envVariables: Map<String, String> = emptyMap(),
+    initialGridGeometry: TerminalGridGeometry = DEFAULT_GRID_GEOMETRY,
+    processType: TerminalProcessType = TerminalProcessType.SHELL,
   ): Pair<TerminalSession, LoopbackTtyConnector> {
     val connector = LoopbackTtyConnector()
     val workingDirectory = System.getProperty("user.home")
     val options = ShellStartupOptions.Builder()
-      .initialTermSize(TermSize(80, 24))
-      .processType(TerminalProcessType.SHELL)
-      .workingDirectory(workingDirectory)
+      .initialGridGeometry(initialGridGeometry.toDto())
+      .processType(processType)
+      .setFinalWorkingDirectoryEelPath(Path.of(workingDirectory).asEelPath())
       .emulatorType(emulatorType)
       .envVariables(envVariables)
       .build()
+    // The test owns the connector. Its close ends the read of the session, so the session scope completes.
+    coroutineScope.awaitCancellationAndInvoke { connector.close() }
     val delegateScope = coroutineScope.childScope("original session")
-    val delegate = createTerminalSession(project, connector, options, JBTerminalSystemSettingsProvider(), delegateScope)
+    val delegate = createTerminalSession(
+      project = project,
+      connector = TerminalEelProcessConnector(connector, LoopbackProcessInfo(connector)),
+      options = options,
+      settings = JBTerminalSystemSettingsProvider(),
+      coroutineScope = delegateScope
+    )
     if (isLowLevelSession) {
       return delegate to connector
     }
@@ -159,12 +195,15 @@ object TerminalSessionTestUtil {
       shellCommand = listOf("/bin/bash"),
       workingDirectory = workingDirectory,
       envVariables = emptyMap(),
-      processType = TerminalProcessType.SHELL,
+      processType = processType,
       pid = null,
     )
     val session = createStandardStateAwareTerminalSession(delegate, startupOptions, coroutineScope)
     return session to connector
   }
+
+  /** The geometry of [createLoopbackTerminalSession]: an 80x24 grid without a cell pixel size. */
+  val DEFAULT_GRID_GEOMETRY: TerminalGridGeometry = TerminalGridGeometry(TerminalSize(80, 24))
 
   suspend fun TerminalSession.awaitOutputEvent(targetEvent: TerminalOutputEvent) {
     return coroutineScope {
@@ -220,19 +259,31 @@ object TerminalSessionTestUtil {
    * Windows: let's restrict different Windows PTY-emulators to
    * require the bundled ConPTY library only.
    */
-  fun assumeTestableProcess(shellEelProcess: ShellEelProcess) {
-    val descriptor = shellEelProcess.eelApi.descriptor
+  fun assumeTestableProcess(processHolder: TerminalProcessHolder) {
+    val descriptor = processHolder.eelApi.descriptor
     Assumptions.assumeFalse(
       descriptor.osFamily.isWindows && descriptor != LocalEelDescriptor,
       "Remote Windows may not support shell integration (latest ConPTY is required)"
     )
-    val javaProcess = shellEelProcess.ptyProcess
+    val javaProcess = processHolder.ptyProcess
     if (javaProcess is WinPtyProcess || javaProcess is CygwinPtyProcess) {
       Assert.fail("Shell integration on Windows requires ConPTY, but ${javaProcess::class.java} was supplied")
     }
     if (javaProcess is WinConPtyProcess) {
       Assumptions.assumeTrue(javaProcess.isBundledConPtyLibrary, "Shell integration on Windows requires latest version of ConPTY")
     }
+  }
+
+  /**
+   * Replaces [TerminalPersistentSessionsPolicy] until [disposable] ends, so that tabs and starts get persistent sessions in monolith.
+   * With [forNewSessions] false, the backend runs the stored sessions, but the policy does not use them, as after a turned-off registry key.
+   */
+  fun allowPersistentSessions(disposable: Disposable, forNewSessions: Boolean = true) {
+    val policy = object : TerminalPersistentSessionsPolicy {
+      override fun shouldUsePersistentSessions(emulatorType: TerminalEmulatorType?): Boolean = forNewSessions
+      override fun canReachPersistentSessions(): Boolean = true
+    }
+    ApplicationManager.getApplication().replaceService(TerminalPersistentSessionsPolicy::class.java, policy, disposable)
   }
 
   val ENTER_BYTES: ByteArray = byteArrayOf(Ascii.CR)

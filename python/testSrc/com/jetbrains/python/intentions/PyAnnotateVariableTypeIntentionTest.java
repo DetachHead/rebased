@@ -5,6 +5,7 @@ import com.jetbrains.python.allure.Components;
 import com.jetbrains.python.allure.Layers;
 import com.jetbrains.python.allure.Subsystems;
 import com.intellij.codeInsight.intention.IntentionAction;
+import com.intellij.idea.TestFor;
 import com.jetbrains.python.PyPsiBundle;
 import com.jetbrains.python.psi.LanguageLevel;
 import org.jetbrains.annotations.NotNull;
@@ -42,6 +43,16 @@ public class PyAnnotateVariableTypeIntentionTest extends PyIntentionTestCase {
   }
 
   public void testNotSuggestedForNonlocalTarget() {
+    doNegativeTest();
+  }
+
+  @TestFor(issues = "PY-89517")
+  public void testNotSuggestedForEnumMember() {
+    doNegativeTest();
+  }
+
+  @TestFor(issues = "PY-89517")
+  public void testNotSuggestedForEnumMemberDefinition() {
     doNegativeTest();
   }
 
@@ -227,15 +238,15 @@ public class PyAnnotateVariableTypeIntentionTest extends PyIntentionTestCase {
   }
 
   public void testAnnotationNotPossibleForStructuralType() {
-    doAnnotationTest();
+    doNotPossibleAnnotationTest("{foo}");
   }
 
   public void testAnnotationNotPossibleForNestedStructuralType() {
-    doAnnotationTest();
+    doNotPossibleAnnotationTest("{foo}");
   }
 
   public void testAnnotationNotPossibleForStructuralTypeInCallable() {
-    doAnnotationTest();
+    doNotPossibleAnnotationTest("{foo}");
   }
 
   public void testAnnotationCallableType() {
@@ -353,6 +364,17 @@ public class PyAnnotateVariableTypeIntentionTest extends PyIntentionTestCase {
 
   private void doTypeCommentTest() {
     doTest(LanguageLevel.PYTHON27);
+  }
+
+  /** The intention reports that it cannot express {@code type} and leaves the file as it is. */
+  private void doNotPossibleAnnotationTest(@NotNull String type) {
+    runWithLanguageLevel(LanguageLevel.getLatest(), () -> {
+      myFixture.configureByFile(getTestName(true) + ".py");
+      final IntentionAction action = myFixture.findSingleIntention(PyPsiBundle.message("INTN.NAME.add.type.hint.for.variable"));
+      final String expectedMessage = PyPsiBundle.message("INTN.add.type.hint.for.variable.PEP484.incompatible.type", type);
+      assertThrows(() -> myFixture.launchAction(action), Throwable.class, message -> assertEquals(expectedMessage, message));
+      myFixture.checkResultByFile(getTestName(true) + "_after.py", true);
+    });
   }
 
   private void doNegativeTest() {

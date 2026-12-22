@@ -10,6 +10,7 @@ import com.intellij.internal.statistic.eventLog.events.EventFields.Boolean
 import com.intellij.internal.statistic.eventLog.events.EventFields.Int
 import com.intellij.internal.statistic.eventLog.events.EventFields.Long
 import com.intellij.internal.statistic.eventLog.events.EventFields.String
+import com.intellij.internal.statistic.eventLog.events.EventPair
 import com.intellij.internal.statistic.service.fus.collectors.ApplicationUsagesCollector
 import com.intellij.internal.statistic.utils.StatisticsUtil
 import com.intellij.openapi.application.PathManager
@@ -17,8 +18,11 @@ import com.intellij.openapi.util.SystemInfo
 import com.intellij.openapi.util.Version
 import com.intellij.util.currentJavaVersion
 import com.intellij.util.system.CpuArch
+import com.intellij.util.system.GraphicsCardInfo
+import com.intellij.util.system.GraphicsCards
 import com.intellij.util.system.LowLevelLocalMachineAccess
 import com.intellij.util.system.MacHardwareInfo
+import com.intellij.util.system.MemoryModules
 import com.intellij.util.ui.UIUtil
 import com.jetbrains.JBR
 import com.sun.management.OperatingSystemMXBean
@@ -33,12 +37,29 @@ import kotlin.math.roundToInt
 @ApiStatus.Internal
 @OptIn(LowLevelLocalMachineAccess::class)
 class SystemRuntimeCollector : ApplicationUsagesCollector() {
-  private val GROUP = EventLogGroup("system.runtime", 25)
+  private val GROUP = EventLogGroup("system.runtime", 27)
 
   private val COLLECTORS = listOf("Serial", "Parallel", "CMS", "G1", "Z", "Shenandoah", "Epsilon", "Other")
   private val ARCHITECTURES = listOf("x86", "x86_64", "arm64", "other", "unknown")
   private val VENDORS = listOf("JetBrains", "Apple", "Oracle", "Sun", "IBM", "Azul", "Other")
   private val VM_OPTIONS = listOf("Xmx", "Xms", "SoftRefLRUPolicyMSPerMB", "ReservedCodeCacheSize")
+
+  /**
+   * The megabyte steps of the `-Xmx` and `-Xms` options.
+   * The list holds the default of a product and the popular manual values.
+   * It goes up to 128 GB, because a workstation of this size runs an IDE today.
+   */
+  private val HEAP_STEPS = longArrayOf(
+    64, 128, 192, 256, 384, 512, 750, 1000, 1024, 1500, 2000, 2048, 2500, 3000, 4000, 4096, 5000, 6000, 8000, 8192,
+    10000, 12000, 12288, 16000, 16384, 20000, 24000, 24576, 32000, 32768, 40000, 49152, 64000, 65536, 98304, 131072,
+  )
+
+  /** The megabyte steps of the `-XX:ReservedCodeCacheSize` option. */
+  private val CODE_CACHE_STEPS = longArrayOf(64, 128, 240, 256, 300, 400, 500, 512, 600, 800, 1000, 1024, 2048)
+
+  /** The millisecond steps of the `-XX:SoftRefLRUPolicyMSPerMB` option. The value is a time, not a memory size. */
+  private val SOFT_REF_STEPS = longArrayOf(1, 10, 25, 50, 100, 200, 500, 1000, 2000, 5000, 10000)
+
   private val SYSTEM_PROPERTIES = listOf("splash", "nosplash", "ide.native.launcher")
   private val RENDERING_PIPELINES = listOf("Metal", "Vulkan", "Other")
   @Suppress("SpellCheckingInspection")
@@ -49,10 +70,25 @@ class SystemRuntimeCollector : ApplicationUsagesCollector() {
     "cores",
     EventFields.BoundedInt("value", (IntArray(20) { 1 shl it } + intArrayOf(6, 10, 12, 14, 20, 24, 28, 48, 192)).sortedArray())
   )
-  private val MEMORY_SIZE = GROUP.registerEvent(
-    "memory.size",
-    EventFields.BoundedInt("gigabytes", (IntArray(20) { 1 shl it } + intArrayOf(12, 24, 36, 48, 96, 192)).sortedArray())
+  private val MEMORY_GIGABYTES = EventFields.BoundedInt(
+    "gigabytes",
+    (IntArray(9) { 1 shl it } + intArrayOf(12, 24, 36, 48, 96, 192)).sortedArray()
   )
+  private val MEMORY_TYPE = String("type", HardwareMetrics.MEMORY_TYPES)
+  private val MEMORY_SPEED = EventFields.BoundedLong(
+    "speed_mts",
+    longArrayOf(1866, 2133, 2400, 2666, 3200, 3600, 4266, 4800, 5200, 5600, 6000, 6400, 7200, 8000, 8533)
+  )
+  private val MEMORY_SIZE = GROUP.registerVarargEvent("memory.size", MEMORY_GIGABYTES, MEMORY_TYPE, MEMORY_SPEED)
+
+  private val GPU_INDEX = Int("gpu_index")
+  private val GPU_VENDOR = String("vendor", HardwareMetrics.GPU_VENDORS)
+  private val GPU_TYPE = String("type", HardwareMetrics.GPU_TYPES)
+  private val GPU_VRAM = EventFields.BoundedLong(
+    "vram_mb",
+    longArrayOf(2048, 4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65536, 98304, 131072)
+  )
+  private val GPU = GROUP.registerVarargEvent("gpu", GPU_INDEX, GPU_VENDOR, GPU_TYPE, GPU_VRAM)
 
   private val SWAP_SIZE = GROUP.registerEvent("swap.size", Int("gigabytes"))
   private val DISK_SIZE = GROUP.registerEvent("disk.size", Int("index_partition_size"), Int("index_partition_free"))
@@ -76,8 +112,12 @@ class SystemRuntimeCollector : ApplicationUsagesCollector() {
     val physicalMemoryData = getPhysicalMemoryAndSwapSize()
     if (physicalMemoryData != null) {
       val (physicalMemory, swapSize) = physicalMemoryData
-      result += MEMORY_SIZE.metric(physicalMemory)
+      result += getMemoryMetric(physicalMemory)
       result += SWAP_SIZE.metric(swapSize)
+    }
+
+    GraphicsCards.list().forEachIndexed { index, card ->
+      result += getGpuMetric(index, card)
     }
 
     val indexVolumeData = getIndexVolumeSizeAndFreeSpace()
@@ -115,6 +155,25 @@ class SystemRuntimeCollector : ApplicationUsagesCollector() {
     }
 
     return result
+  }
+
+  private fun getMemoryMetric(gigabytes: Int): MetricEvent {
+    val modules = MemoryModules.list()
+    val data = mutableListOf<EventPair<*>>(MEMORY_GIGABYTES.with(gigabytes), MEMORY_TYPE.with(HardwareMetrics.memoryType(modules)))
+    HardwareMetrics.memorySpeedMts(modules)?.let { data += MEMORY_SPEED.with(it) }
+    return MEMORY_SIZE.metric(data)
+  }
+
+  private fun getGpuMetric(index: Int, card: GraphicsCardInfo): MetricEvent {
+    val data = mutableListOf<EventPair<*>>(
+      GPU_INDEX.with(index),
+      GPU_VENDOR.with(HardwareMetrics.gpuVendor(card.vendor)),
+      GPU_TYPE.with(HardwareMetrics.gpuType(card)),
+    )
+    if (card.vramBytes > 0) {
+      data += GPU_VRAM.with(card.vramBytes shr 20)
+    }
+    return GPU.metric(data)
   }
 
   private fun getPhysicalMemoryAndSwapSize(): Pair<Int, Int>? {
@@ -172,21 +231,29 @@ class SystemRuntimeCollector : ApplicationUsagesCollector() {
     else -> "Other"
   }
 
+  /**
+   * Reports an option value as the nearest step at or below it.
+   * A value below the first step gives 0, and a value above the last step gives the last step.
+   * A step list holds the popular values, so a usual configuration reports its exact value.
+   * An unusual value goes down to a step, because an exact value is close to a machine fingerprint.
+   */
+  private fun roundDownToStep(value: Long, steps: LongArray): Long = steps.findLast { it <= value } ?: 0
+
   private fun collectJvmOptions(): Map<String, Long> =
     ManagementFactory.getRuntimeMXBean().inputArguments.asSequence()
       .mapNotNull { arg ->
         try {
-          fun parse(arg: String, start: Int) = VMOptions.parseMemoryOption(arg.substring(start)) shr 20
-          fun roundDown(value: Long, vararg steps: Long) = steps.findLast { it <= value } ?: 0
+          fun megabytes(start: Int) = VMOptions.parseMemoryOption(arg.substring(start)) shr 20
           when {
-            arg.startsWith("-Xms") -> "Xms" to roundDown(parse(arg, 4), 64, 128, 256, 512)
-            arg.startsWith("-Xmx") -> "Xmx" to roundDown(parse(arg, 4), 512, 750, 1000, 1024, 1500, 2000, 2048, 3000, 4000, 4096, 6000, 8000)
-            arg.startsWith("-XX:SoftRefLRUPolicyMSPerMB=") -> "SoftRefLRUPolicyMSPerMB" to roundDown(parse(arg, 28), 50, 100)
-            arg.startsWith("-XX:ReservedCodeCacheSize=") -> "ReservedCodeCacheSize" to roundDown(parse(arg, 26), 240, 300, 400, 500)
+            arg.startsWith("-Xms") -> "Xms" to roundDownToStep(megabytes(4), HEAP_STEPS)
+            arg.startsWith("-Xmx") -> "Xmx" to roundDownToStep(megabytes(4), HEAP_STEPS)
+            // the value is a time in milliseconds, so it keeps its unit
+            arg.startsWith("-XX:SoftRefLRUPolicyMSPerMB=") -> "SoftRefLRUPolicyMSPerMB" to roundDownToStep(arg.substring(28).toLong(), SOFT_REF_STEPS)
+            arg.startsWith("-XX:ReservedCodeCacheSize=") -> "ReservedCodeCacheSize" to roundDownToStep(megabytes(26), CODE_CACHE_STEPS)
             else -> null
           }
         }
-        catch (_: IllegalArgumentException) {
+        catch (_: IllegalArgumentException) {  // also a NumberFormatException of a bad option value
           null
         }
       }

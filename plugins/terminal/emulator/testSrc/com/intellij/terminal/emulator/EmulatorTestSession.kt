@@ -3,6 +3,7 @@ package com.intellij.terminal.emulator
 
 import org.assertj.core.api.Assertions.assertThat
 import java.nio.charset.StandardCharsets
+import java.util.Base64
 
 /**
  * Runs [block] against a fresh [EmulatorTestSession] of the given size, closing it afterward. Lets a
@@ -16,8 +17,15 @@ import java.nio.charset.StandardCharsets
  * }
  * ```
  */
-internal fun session(width: Int, height: Int, maxScrollbackBytes: Int = 1024 * 1024, block: (EmulatorTestSession) -> Unit) {
-  EmulatorTestSession(width, height, maxScrollbackBytes).use(block)
+internal fun session(
+  initialColumns: Int,
+  initialRows: Int,
+  initialCellPixelSize: CellPixelSize = CellPixelSize.UNKNOWN,
+  maxScrollbackBytes: Int = 1024 * 1024,
+  block: (EmulatorTestSession) -> Unit,
+) {
+  val geometry = TerminalGridGeometry(TerminalSize(initialColumns, initialRows), initialCellPixelSize)
+  EmulatorTestSession(geometry, maxScrollbackBytes).use(block)
 }
 
 /**
@@ -25,9 +33,10 @@ internal fun session(width: Int, height: Int, maxScrollbackBytes: Int = 1024 * 1
  * the resulting screen + scrollback back through the public emulator API only. The high-level methods
  * mirror the VT operations to keep tests readable.
  */
-internal class EmulatorTestSession(width: Int, height: Int, maxScrollbackBytes: Int) : AutoCloseable {
+internal class EmulatorTestSession(val emulator: TerminalEmulator) : AutoCloseable {
 
-  val emulator: TerminalEmulator = createTerminalEmulator(TerminalSize(width, height), maxScrollbackBytes)
+  constructor(initialGridGeometry: TerminalGridGeometry, maxScrollbackBytes: Int) :
+    this(createTerminalEmulator(initialGridGeometry, maxScrollbackBytes))
 
   // Records everything the terminal writes back to the host (query replies such as DSR / DA, OSC
   // reports, etc.), decoded as UTF-8, so tests can assert them via assertResponses().
@@ -35,6 +44,12 @@ internal class EmulatorTestSession(width: Int, height: Int, maxScrollbackBytes: 
 
   // Counts BEL (0x07) rings delivered via [TerminalListener.onBell]; asserted via assertBellCount().
   private var bellCount = 0
+
+  // Records the clipboard writes delivered via [TerminalListener.onClipboardWrite]; asserted via assertClipboardWrites().
+  private val clipboardWrites = ArrayList<TerminalClipboardWrite>()
+
+  /** The answer of this session to each clipboard write. */
+  var clipboardWriteResult: TerminalClipboardWriteResult = TerminalClipboardWriteResult.ACCEPTED
 
   // A second view of the screen + scrollback rebuilt ONLY from the emulator's incremental API, validated
   // against the naive full read in every assert so each assertion also checks the change-tracking contract.
@@ -48,6 +63,11 @@ internal class EmulatorTestSession(width: Int, height: Int, maxScrollbackBytes: 
 
       override fun onBell() {
         bellCount++
+      }
+
+      override fun onClipboardWrite(write: TerminalClipboardWrite): TerminalClipboardWriteResult {
+        clipboardWrites.add(write)
+        return clipboardWriteResult
       }
     }
 
@@ -105,12 +125,12 @@ internal class EmulatorTestSession(width: Int, height: Int, maxScrollbackBytes: 
 
   fun useAlternateBuffer(enabled: Boolean) = emulator.write(csi("?1049${if (enabled) "h" else "l"}"))
 
-  fun resize(columns: Int, rows: Int) {
+  fun resize(columns: Int, rows: Int, cellSize: CellPixelSize = CellPixelSize.UNKNOWN) {
     incrementalBuffer.onResize()
     // A resize always reflows into a full rebuild, so approve it here — resize tests need no explicit
     // expectFullRebuild() before the following assertion.
     incrementalBuffer.expectFullRebuild()
-    emulator.resize(TerminalSize(columns, rows))
+    emulator.resize(TerminalGridGeometry(TerminalSize(columns, rows), cellSize))
   }
 
   /**
@@ -219,7 +239,7 @@ internal class EmulatorTestSession(width: Int, height: Int, maxScrollbackBytes: 
   val backgroundColor: TerminalColor.Rgb? get() = emulator.backgroundColor
   fun setDefaultForegroundColor(color: TerminalColor.Rgb): Unit = emulator.setDefaultForegroundColor(color)
   fun setDefaultBackgroundColor(color: TerminalColor.Rgb): Unit = emulator.setDefaultBackgroundColor(color)
-  fun setColorScheme(scheme: ColorScheme): Unit = emulator.setColorScheme(scheme)
+  fun setColorScheme(scheme: ColorScheme, sendReport: Boolean = true): Unit = emulator.setColorScheme(scheme, sendReport)
   val usingAlternateScreen: Boolean get() = emulator.usingAlternateScreen
   val bracketedPaste: Boolean get() = emulator.bracketedPaste
   val synchronizedOutput: Boolean get() = emulator.synchronizedOutput
@@ -239,6 +259,12 @@ internal class EmulatorTestSession(width: Int, height: Int, maxScrollbackBytes: 
     assertThat(bellCount).isEqualTo(expected)
   }
 
+  /** Asserts that the clipboard writes recorded so far equal [expectedWrites], in order. */
+  fun assertClipboardWrites(vararg expectedWrites: TerminalClipboardWrite) {
+    // Compares pairs: `TerminalClipboardWrite.toString` omits the text, and a failure must show it.
+    assertThat(clipboardWrites.map { it.location to it.text }).isEqualTo(expectedWrites.map { it.location to it.text })
+  }
+
   var customCommandListener: TerminalCustomCommandListener?
     get() = emulator.customCommandListener
     set(value) {
@@ -247,6 +273,10 @@ internal class EmulatorTestSession(width: Int, height: Int, maxScrollbackBytes: 
 
   /** Consumes and returns the screen damage since the previous call. */
   fun takeChanges(): ScreenChange = emulator.takeChanges()
+
+  /** A new session over the emulator that the snapshot of this one restores. The caller closes it. */
+  fun restore(cellSize: CellPixelSize = CellPixelSize.UNKNOWN): EmulatorTestSession =
+    EmulatorTestSession(restoreTerminalEmulator(checkNotNull(emulator.encodeSnapshot()), cellSize))
 
   fun assertCursorPosition(expectedOneBasedX: Int, expectedOneBasedY: Int) {
     val cursor = emulator.cursor
@@ -290,10 +320,16 @@ internal fun csi(body: String): String = "$ESC_STR[$body"
 /** Wraps [body] in a DCS (Device Control String, `ESC P`) sequence closed by ST. */
 internal fun dcs(body: String): String = "${ESC_STR}P$body${OscTerminator.ST.sequence}"
 
+/** Wraps [body] in an APC (Application Program Command, `ESC _`) sequence closed by ST. */
+internal fun apc(body: String): String = "${ESC_STR}_$body${OscTerminator.ST.sequence}"
+
 /** Wraps [body] in an OSC (Operating System Command, `ESC ]`) sequence closed by [terminator]. */
 internal fun osc(body: String, terminator: OscTerminator = OscTerminator.BELL): String {
   return "$ESC_STR]$body${terminator.sequence}"
 }
+
+/** The base64 form of the UTF-8 bytes of [text], as the payload of an OSC 52. */
+internal fun base64(text: String): String = Base64.getEncoder().encodeToString(text.encodeToByteArray())
 
 // ---- grid rendering helpers (used by the session above and by cell-level tests) ----
 

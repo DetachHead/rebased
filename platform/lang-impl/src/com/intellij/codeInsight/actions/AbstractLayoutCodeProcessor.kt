@@ -275,6 +275,15 @@ abstract class AbstractLayoutCodeProcessor private constructor(
     runUnderDefaultWriteCommandAction(myProject, commandName, groupId, processAllFilesAsSingleUndoStep, modifyTask)
   }
 
+  /**
+   * Called after [runTask] returns and the awaited [com.intellij.formatting.service.AsyncDocumentFormattingService] tasks finish.
+   * Override it to inspect the document state that an async formatting service produced.
+   */
+  @ApiStatus.Internal
+  @ApiStatus.OverrideOnly
+  protected open fun afterTaskCompleted() {
+  }
+
   open fun run() {
     if (target is SingleFileTarget) {
       PsiUtilCore.ensureValid(target.psiFile)
@@ -447,6 +456,12 @@ abstract class AbstractLayoutCodeProcessor private constructor(
   private inner class ProcessingTask(val progressIndicator: ProgressIndicator) {
     private val processors = getAllProcessors()
 
+    /**
+     * The undo group id of this run. The undo manager holds a group id only weakly,
+     * so this field keeps the same string alive until the last file is processed.
+     */
+    private val undoGroupId: String = this@AbstractLayoutCodeProcessor.toString()
+
     /** @return Presentable file path or `null` if the processing of this file should be skipped */
     @RequiresReadLock(generateAssertion = false /* IJPL-115548 */)
     private fun shouldProcessFile(file: VirtualFile): @NlsSafe String? {
@@ -473,9 +488,9 @@ abstract class AbstractLayoutCodeProcessor private constructor(
       // Using the same groupId for *all* processed files makes this a single undoable action for all processed files.
       // See docs for #setProcessAllFilesAsSingleUndoRedoCommand(boolean)
       val groupId: String = if (processAllFilesAsSingleUndoStep)
-        this@AbstractLayoutCodeProcessor.toString()
+        undoGroupId
       else
-        this@AbstractLayoutCodeProcessor.toString() + file.hashCode()
+        undoGroupId + file.hashCode()
       for (processor in processors) {
         val writeTask: FutureTask<Boolean>?
         if (processor.needsReadActionToPrepareTask()) {
@@ -501,6 +516,7 @@ abstract class AbstractLayoutCodeProcessor private constructor(
             AbstractLayoutCodeProcessorWriteInterceptor.getInstance().runFileWrite(writeTask, myProject, stageCommandName)
           }
         }
+        processor.afterTaskCompleted()
 
         if (!shouldContinue(writeTask, file)) {
           return false
@@ -612,16 +628,18 @@ abstract class AbstractLayoutCodeProcessor private constructor(
       return !(formattingService is CoreFormattingService && LanguageFormatting.INSTANCE.forContext(psiFile) == null)
     }
 
-    private fun withStructuredAsyncDocumentFormattingIfNotEdt(block: () -> Unit) {
+    @JvmStatic
+    @ApiStatus.Internal
+    protected fun withStructuredAsyncDocumentFormattingIfNotEdt(block: Runnable) {
       if (!application.isDispatchThread && isWaitForAsyncDocumentFormattingTasks()) {
         runBlockingMaybeCancellable {
           structuredAsyncDocumentFormattingScope {
-            coroutineToIndicator { block () }
+            coroutineToIndicator { block.run() }
           }
         }
       }
       else {
-        block()
+        block.run()
       }
     }
 

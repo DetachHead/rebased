@@ -1,8 +1,14 @@
-// Copyright 2000-2025 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
+// Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.intellij.ide.browsers.actions;
 
+import com.intellij.concurrency.ConcurrentCollectionFactory;
 import com.intellij.icons.AllIcons;
 import com.intellij.ide.IdeBundle;
+import com.intellij.ide.browsers.EditorTabWebBrowser;
+import com.intellij.ide.browsers.EditorTabWebBrowserProvider;
+import com.intellij.ide.browsers.KnownBrowser;
+import com.intellij.ide.browsers.SystemDefaultBrowser;
+import com.intellij.ide.browsers.SystemDefaultBrowserDetector;
 import com.intellij.ide.browsers.WebBrowser;
 import com.intellij.ide.browsers.WebBrowserManager;
 import com.intellij.ide.browsers.WebBrowserXmlService;
@@ -15,6 +21,7 @@ import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.CommonDataKeys;
 import com.intellij.openapi.actionSystem.Presentation;
+import com.intellij.openapi.actionSystem.Separator;
 import com.intellij.openapi.diff.impl.DiffUtil;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.fileTypes.LanguageFileType;
@@ -24,20 +31,22 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.registry.Registry;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiFile;
-import com.intellij.psi.util.CachedValue;
-import com.intellij.psi.util.CachedValueProvider;
-import com.intellij.util.CachedValueImpl;
+import com.intellij.util.containers.HashingStrategy;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ConcurrentMap;
 
 @ApiStatus.Internal
 public abstract class OpenInBrowserBaseGroupAction extends ActionGroup implements DumbAware {
   private static final String OPEN_HTML_IN_EMBEDDED_BROWSER_ACTION_ID = "OpenHtmlInEmbeddedBrowser";
 
-  private CachedValue<AnAction[]> myChildren;
+  private final ConcurrentMap<WebBrowser, AnAction> myBrowserActions =
+    ConcurrentCollectionFactory.createConcurrentWeakKeyWeakValueMap(HashingStrategy.canonical());
+  private final AnAction mySystemDefaultBrowserAction = new OpenInSystemDefaultBrowserAction();
 
   protected OpenInBrowserBaseGroupAction(boolean popup) {
     Presentation p = getTemplatePresentation();
@@ -56,42 +65,30 @@ public abstract class OpenInBrowserBaseGroupAction extends ActionGroup implement
 
   @Override
   public AnAction @NotNull [] getChildren(@Nullable AnActionEvent e) {
-    CachedValue<AnAction[]> children = myChildren;
-    if (children == null) {
-      children = new CachedValueImpl<>(() -> {
-        AnAction[] actions = computeChildren();
-        return CachedValueProvider.Result.create(actions, WebBrowserManager.getInstance());
-      });
-      myChildren = children;
-    }
-    return children.getValue();
-  }
-
-  private AnAction @NotNull [] computeChildren() {
+    List<EditorTabWebBrowser> providedBrowsers = EditorTabWebBrowserProvider.getAvailableBrowsers();
     List<WebBrowser> browsers = WebBrowserManager.getInstance().getBrowsers();
-    boolean addDefaultBrowser = isPopup();
-    AnAction localBrowserAction = getLocalBrowserAction();
-    boolean hasLocalBrowser = localBrowserAction != null;
-    int offset = 0;
-    if (addDefaultBrowser) offset++;
-    if (hasLocalBrowser) offset++;
-    AnAction[] actions = new AnAction[browsers.size() + offset];
-
-    if (hasLocalBrowser) {
-      actions[0] = localBrowserAction;
+    List<AnAction> actions = new ArrayList<>(providedBrowsers.size() + browsers.size() + 3);
+    for (EditorTabWebBrowser browser : providedBrowsers) {
+      actions.add(myBrowserActions.computeIfAbsent(browser, __ -> new OpenInProvidedBrowserAction(browser)));
     }
-
-    if (addDefaultBrowser) {
-      OpenFileInDefaultBrowserAction defaultBrowserAction = new OpenFileInDefaultBrowserAction();
-      defaultBrowserAction.getTemplatePresentation().setText(IdeBundle.messagePointer("default"));
-      defaultBrowserAction.getTemplatePresentation().setIconSupplier(() -> AllIcons.Nodes.PpWeb);
-      actions[hasLocalBrowser ? 1 : 0] = defaultBrowserAction;
+    AnAction localBrowserAction = providedBrowsers.isEmpty() ? getLocalBrowserAction() : null;
+    if (localBrowserAction != null) {
+      actions.add(localBrowserAction);
     }
-
-    for (int i = 0, size = browsers.size(); i < size; i++) {
-      actions[i + offset] = new BaseOpenInBrowserAction(browsers.get(i));
+    // the browsers in the IDE come before the external browsers; the action system hides a separator at the edge
+    actions.add(Separator.getInstance());
+    KnownBrowser systemDefaultBrowser = null;
+    if (usesSystemDefaultBrowser()) {
+      actions.add(mySystemDefaultBrowserAction);
+      systemDefaultBrowser = SystemDefaultBrowserDetector.getInstance().getKnownBrowser();
     }
-    return actions;
+    for (WebBrowser browser : browsers) {
+      if (systemDefaultBrowser != null && SystemDefaultBrowserDetector.opensSameAs(browser, systemDefaultBrowser)) {
+        continue;
+      }
+      actions.add(myBrowserActions.computeIfAbsent(browser, BaseOpenInBrowserAction::new));
+    }
+    return actions.toArray(EMPTY_ARRAY);
   }
 
   @Override
@@ -101,6 +98,27 @@ public abstract class OpenInBrowserBaseGroupAction extends ActionGroup implement
 
   public static boolean hasLocalBrowser() {
     return getLocalBrowserAction() != null;
+  }
+
+  /**
+   * Returns {@code true} when the group has an action to show.
+   * Such an action opens an {@link EditorTabWebBrowser}, the local browser, the system default browser, or an active browser.
+   */
+  public static boolean hasBrowserActions() {
+    return !EditorTabWebBrowserProvider.getAvailableBrowsers().isEmpty() ||
+           hasLocalBrowser() ||
+           usesSystemDefaultBrowser() ||
+           !WebBrowserManager.getInstance().getActiveBrowsers().isEmpty();
+  }
+
+  /**
+   * Returns {@code true} when the default browser of the IDE is {@link SystemDefaultBrowser}.
+   * That browser is not in the browser list, so the group adds an action for it.
+   * The group then hides a browser of the list that opens a page in the same way, see {@link SystemDefaultBrowserDetector#opensSameAs}.
+   * For any other default browser, the group already has the action of that browser.
+   */
+  private static boolean usesSystemDefaultBrowser() {
+    return OpenFileInDefaultBrowserActionKt.findUsingBrowser() == null;
   }
 
   private static @Nullable AnAction getLocalBrowserAction() {
@@ -139,7 +157,7 @@ public abstract class OpenInBrowserBaseGroupAction extends ActionGroup implement
               ? browserManager.isShowBrowserHoverXml()
               : browserManager.isShowBrowserHover();
       boolean enabled = needShowOnHover &&
-                        (!browserManager.getActiveBrowsers().isEmpty() || hasLocalBrowser())
+                        hasBrowserActions()
                         && editor != null && !DiffUtil.isDiffEditor(editor);
       e.getPresentation().setEnabledAndVisible(enabled);
     }

@@ -11,6 +11,9 @@ import com.intellij.ide.plugins.PluginEnabledState
 import com.intellij.ide.plugins.PluginManagerConfigurable
 import com.intellij.ide.plugins.PluginsGroupType
 import com.intellij.ide.plugins.getUiInspectorContextFor
+import com.intellij.ide.plugins.marketplace.statistics.PluginManagerUsageCollector
+import com.intellij.ide.plugins.marketplace.statistics.enums.PluginManagerButtonType
+import com.intellij.ide.plugins.marketplace.statistics.enums.PluginManagerSide
 import com.intellij.internal.inspector.PropertyBean
 import com.intellij.internal.inspector.UiInspectorContextProvider
 import com.intellij.internal.inspector.UiInspectorUtil
@@ -58,6 +61,7 @@ import com.intellij.util.ui.JBInsets
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.JBValue
 import com.intellij.util.ui.UIUtil
+import com.intellij.util.ui.accessibility.AccessibleContextUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import org.jetbrains.annotations.ApiStatus
@@ -272,10 +276,13 @@ class ListPluginComponent private constructor(
 
   @JvmField
   var myInstallButton: InstallButton? = null
+  private var myInstallButtonType = PluginManagerButtonType.DEFAULT
 
   @JvmField
   var myUpdateButton: JButton? = null
   private var myEnableDisableButton: JToggleButton? = null
+  private var myHasErrors = false
+  private var myExpectedExplanations: List<@Nls String> = emptyList()
   private var myChooseUpdateButton: JCheckBox? = null
   private var myAlignButton: JComponent? = null
   private var myMetricsPanel: JPanel? = null
@@ -288,6 +295,7 @@ class ListPluginComponent private constructor(
   private var myErrorPanel: JPanel? = null
   private var myErrorComponent: ErrorComponent? = null
   private var myUnknownUpdateSourceWarningPane: JTextComponent? = null
+  private var myIsUpdateSourceUnknown = false
   private var myIndicator: ProgressIndicatorEx? = null
   private var myIndicatorReadOnly = false
   private var myEventHandler: EventHandler? = null
@@ -321,7 +329,7 @@ class ListPluginComponent private constructor(
     myLayout.setIconComponent(myIconComponent)
 
     myNameComponent.setText(myRenderKey.name)
-    myLayout.setNameComponent(RelativeFont.BOLD.install(myNameComponent))
+    myLayout.setNameComponent(myNameComponent)
 
     createTag()
 
@@ -339,6 +347,7 @@ class ListPluginComponent private constructor(
     }
     else {
       updateErrors(listModel.errors.getOrDefault(pluginId, Collections.emptyList()))
+      updateExpectedExplanations(listModel.expectedExplanations[pluginId].orEmpty())
     }
 
     createUnknownUpdateSourceWarningPanel(listModel.updateSources[pluginId], pluginInstallationState)
@@ -457,12 +466,7 @@ class ListPluginComponent private constructor(
         myLayout.addButtonComponent(myInstallButton!!)
 
         myInstallButton!!.addActionListener {
-          val operationUi = myOperationUi.captureContext(myInstallButton!!)
-          PluginModelAsyncOperationsExecutor.performAutoInstall(myOperationLauncher,
-                                                                myModelFacade,
-                                                                myPlugin,
-                                                                myCustomizer,
-                                                                operationUi)
+          installPlugin(myInstallButtonType)
         }
         myInstallButton!!.setEnabled(showInstall, IdeBundle.message("plugin.status.installed"))
 
@@ -546,6 +550,27 @@ class ListPluginComponent private constructor(
     }
     catch (e: Exception) {
       LOG.error("Error while customizing create buttons", e)
+    }
+  }
+
+  private fun installPlugin(buttonType: PluginManagerButtonType) {
+    val operationUi = myOperationUi.captureContext(myInstallButton!!)
+    if (myCustomizer == null) {
+      PluginManagerUsageCollector.pluginInstallButtonClicked(myPlugin.pluginId, PluginManagerSide.FRONTEND, buttonType)
+    }
+    PluginModelAsyncOperationsExecutor.performAutoInstall(
+      myOperationLauncher, myModelFacade, myPlugin, myCustomizer, operationUi,
+    )
+  }
+
+  private fun clickInstallButton(buttonType: PluginManagerButtonType) {
+    val previousButtonType = myInstallButtonType
+    myInstallButtonType = buttonType
+    try {
+      myInstallButton!!.doClick()
+    }
+    finally {
+      myInstallButtonType = previousButtonType
     }
   }
 
@@ -857,7 +882,8 @@ class ListPluginComponent private constructor(
     if (calcColor && (!myMarketplace || myInstalledDescriptorForMarketplace != null)) {
       val plugin = getDescriptorForActions()
       val disabled =
-        myModelFacade.isUninstalled(plugin.pluginId) || !myModelFacade.isPluginInstallingOrUpdating(myPlugin) && !isEnabledState()
+        myModelFacade.isUninstalled(plugin.pluginId) || myExpectedExplanations.isNotEmpty() ||
+        !myModelFacade.isPluginInstallingOrUpdating(myPlugin) && !isEnabledState()
       if (disabled) {
         nameForeground = DisabledColor
         otherForeground = DisabledColor
@@ -884,6 +910,7 @@ class ListPluginComponent private constructor(
   fun updateErrors(errors: List<out HtmlChunk>) {
     val plugin = getDescriptorForActions()
     val hasErrors = errors.isNotEmpty() && !myIsNotFreeInFreeMode
+    myHasErrors = hasErrors
     updateIcon(hasErrors, myModelFacade.isUninstalled(plugin.pluginId) || !isEnabledState() || !myIsAvailable)
 
     if (myAlignButton != null) {
@@ -924,6 +951,20 @@ class ListPluginComponent private constructor(
     }
   }
 
+  internal fun updateExpectedExplanations(explanations: List<@Nls String>) {
+    myExpectedExplanations = if (myIsNotFreeInFreeMode) emptyList() else explanations.toList()
+    val description = myExpectedExplanations.takeIf { it.isNotEmpty() }?.let {
+      AccessibleContextUtil.joinAccessibleStrings(" ", *it.toTypedArray())
+    }
+    myEnableDisableButton?.accessibleContext?.accessibleDescription = description
+    updateIcon(myHasErrors, myModelFacade.isUninstalled(getDescriptorForActions().pluginId) || !isEnabledState() || !myIsAvailable)
+    updateColors(mySelection)
+    revalidate()
+    repaint()
+  }
+
+  internal fun getExpectedExplanations(): List<@Nls String> = myExpectedExplanations
+
   private fun createUnknownUpdateSourceWarningPanel(
     pluginUpdateSource: PluginUpdateSource?,
     installationState: PluginInstallationState?,
@@ -950,11 +991,23 @@ class ListPluginComponent private constructor(
   }
 
   internal fun updateUnknownUpdateSourceWarning(isUnknown: Boolean) {
+    myIsUpdateSourceUnknown = isUnknown
+    updateUnknownUpdateSourceWarning(
+      isMissingUpdateSourceWarningEnabled = UiPluginManager.getInstance().isMissingUpdateSourceWarningEnabled(),
+      isPluginUpdateAllowed = myModelFacade.isPluginUpdateAllowed(myPlugin.pluginId),
+    )
+  }
+
+  internal fun updateUnknownUpdateSourceWarning(
+    isMissingUpdateSourceWarningEnabled: Boolean,
+    isPluginUpdateAllowed: Boolean,
+  ) {
     val isVisible = when {
-      !UiPluginManager.getInstance().isMissingUpdateSourceWarningEnabled() -> false
-      !isUnknown -> false
+      !isMissingUpdateSourceWarningEnabled -> false
+      !myIsUpdateSourceUnknown -> false
       !myPlugin.isUpdateable -> false
       myMarketplace && myInstalledDescriptorForMarketplace == null -> false
+      !isPluginUpdateAllowed -> false
       else -> true
     }
     myUnknownUpdateSourceWarningPane?.isVisible = isVisible
@@ -968,10 +1021,12 @@ class ListPluginComponent private constructor(
     val plugin = getDescriptorForActions()
     if (myOnlyUpdateMode) {
       updateErrors(emptyList())
+      updateExpectedExplanations(emptyList())
     }
     else {
-      PluginModelAsyncOperationsExecutor.updateErrors(myUiCoroutineScope, myModelFacade.getModel().sessionId, plugin.pluginId) { res ->
-        updateErrors(res)
+      PluginModelAsyncOperationsExecutor.updateLoadingProblems(myUiCoroutineScope, myModelFacade.getModel().sessionId, plugin.pluginId) { res ->
+        updateErrors(MyPluginModel.getErrors(res))
+        updateExpectedExplanations(MyPluginModel.getExpectedExplanations(res))
       }
     }
   }
@@ -990,7 +1045,7 @@ class ListPluginComponent private constructor(
   }
 
   private fun updateIcon(errors: Boolean, disabled: Boolean) {
-    myIconComponent.icon = scalePluginIcon(myModelFacade.getIcon(myPlugin, false, errors, disabled))
+    myIconComponent.icon = scalePluginIcon(myModelFacade.getIcon(myPlugin, false, errors, disabled || myExpectedExplanations.isNotEmpty()))
   }
 
   private fun scalePluginIcon(icon: Icon): Icon {
@@ -1057,28 +1112,34 @@ class ListPluginComponent private constructor(
         enableRestart()
       }
       else {
-        if (myInstallButton != null) {
-          myInstallButton!!.setEnabled(false, IdeBundle.message("plugin.status.installed"))
-          if (myInstallButton!!.isVisible) {
+        val installButton = myInstallButton
+        val unifiedMarketplace = myMarketplace && myUseUnifiedRowLayout
+        if (installButton != null) {
+          installButton.setEnabled(false, IdeBundle.message("plugin.status.installed"))
+          if (installButton.isVisible && (installedPlugin != null || !unifiedMarketplace)) {
             myInstalledDescriptorForMarketplace = installedPlugin
-            if (myInstalledDescriptorForMarketplace != null) {
+            if (installedPlugin != null) {
               if (myMarketplace) {
-                myInstallButton!!.isVisible = false
-                myEnableDisableButton!!.isVisible = true
-                setVersionLabelState(myVersion!!,
-                                     myInstalledDescriptorForMarketplace!!.version,
-                                     myInstalledDescriptorForMarketplace!!.isBundledUpdate)
+                setVersionLabelState(myVersion!!, installedPlugin.version, installedPlugin.isBundledUpdate)
                 myVersion!!.isVisible = true
-                updateEnabledStateUI()
-                fullRepaint()
+                if (!unifiedMarketplace) {
+                  installButton.isVisible = false
+                  myEnableDisableButton!!.isVisible = true
+                  updateEnabledStateUI()
+                  fullRepaint()
+                  return
+                }
               }
               else {
-                myPlugin = myInstalledDescriptorForMarketplace!!
+                myPlugin = installedPlugin
                 myInstalledDescriptorForMarketplace = null
                 updateButtons(installedPlugin, PluginInstallationState(true, PluginStatus.INSTALLED_WITHOUT_RESTART))
+                return
               }
-              return
             }
+          }
+          if (unifiedMarketplace) {
+            installButton.isVisible = myUpdateButton?.isVisible != true && !isRestartEnabled()
           }
         }
         if (myUpdateButton != null) {
@@ -1092,6 +1153,7 @@ class ListPluginComponent private constructor(
         if (myEnableDisableButton != null) {
           myLayout.removeButtonComponent(myEnableDisableButton!!)
           myEnableDisableButton = null
+          updateExpectedExplanations(emptyList())
 
           if (myAlignButton != null) {
             myAlignButton!!.isVisible = true
@@ -1318,7 +1380,11 @@ class ListPluginComponent private constructor(
       }
 
       if (installCount == size) {
-        group.add(ButtonAnAction(*installButtons.requireNoNulls()))
+        // Report context menu and Enter activations with different button types. Keep the button listeners through doClick().
+        group.add(DumbAwareAction.create(installButtons[0]!!.text) { event ->
+          val buttonType = if (event.isFromContextMenu) PluginManagerButtonType.CONTEXT_MENU else PluginManagerButtonType.DEFAULT
+          selection.forEach { component -> component.clickInstallButton(buttonType) }
+        }.apply { shortcutSet = CommonShortcuts.ENTER })
         return
       }
       if (installedCount != size) {
@@ -1621,6 +1687,12 @@ class ListPluginComponent private constructor(
     override fun getUiInspectorContext(): List<PropertyBean> {
       return getUiInspectorContextFor(myPlugin)
     }
+  }
+
+  private fun applyRowButtonBorder(component: JComponent) {
+    if (!myUseSecondaryButtons || component !is JButton || component.getClientProperty("JButton.borderColor") != null) return
+    val borderColor = UIManager.getColor("Plugins.List.Button.borderColor") ?: return
+    component.putClientProperty("JButton.borderColor", borderColor)
   }
 
   private inner class BaselineLayout : AbstractLayoutManager() {
@@ -1975,6 +2047,7 @@ class ListPluginComponent private constructor(
     }
 
     fun addButtonComponent(component: JComponent, index: Int) {
+      applyRowButtonBorder(component)
       if (myButtonComponents.isEmpty() || index == -1) {
         myButtonComponents.add(component)
       }
@@ -2095,6 +2168,8 @@ class ListPluginComponent private constructor(
         val key = if (myEnableDisableButton!!.isSelected) "plugins.configurable.enabled" else "plugins.configurable.disabled"
         description.add(IdeBundle.message(key))
       }
+
+      myExpectedExplanations.forEach(description::add)
 
       if (isNotNullAndVisible(myInstallButton)) {
         val isDefaultText = IdeBundle.message("action.AnActionButton.text.install") == myInstallButton!!.text

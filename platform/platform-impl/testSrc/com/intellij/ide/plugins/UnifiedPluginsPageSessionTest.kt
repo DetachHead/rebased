@@ -1,6 +1,8 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.intellij.ide.plugins
 
+import com.intellij.icons.AllIcons
+import com.intellij.ide.IdeBundle
 import com.intellij.ide.plugins.api.PluginDto
 import com.intellij.ide.plugins.marketplace.statistics.UnifiedPluginSearchStatistics
 import com.intellij.ide.plugins.marketplace.statistics.enums.PluginManagerOpenSourceEnum
@@ -8,14 +10,26 @@ import com.intellij.ide.plugins.marketplace.statistics.enums.UnifiedPluginSearch
 import com.intellij.ide.plugins.marketplace.statistics.enums.UnifiedPluginSearchQueryShape
 import com.intellij.ide.plugins.marketplace.statistics.enums.UnifiedPluginSearchSection
 import com.intellij.ide.plugins.marketplace.statistics.enums.UnifiedPluginSearchSourceKind
+import com.intellij.ide.plugins.marketplace.utils.MarketplaceCustomizationService
 import com.intellij.ide.plugins.newui.CustomPluginRepository
 import com.intellij.ide.plugins.newui.CustomPluginRepositoryLoadResult
+import com.intellij.ide.plugins.newui.DefaultUiPluginManagerController
 import com.intellij.ide.plugins.newui.EventHandler.SelectionType
 import com.intellij.ide.plugins.newui.LegacyPluginUiHost
 import com.intellij.ide.plugins.newui.ListPluginComponent
+import com.intellij.ide.plugins.newui.PluginInstallationState
+import com.intellij.ide.plugins.newui.PluginManagerSession
+import com.intellij.ide.plugins.newui.PluginManagerSessionService
+import com.intellij.ide.plugins.newui.PluginOperationContext
+import com.intellij.ide.plugins.newui.PluginOperationKind
+import com.intellij.ide.plugins.newui.PluginOperationTerminalResult
 import com.intellij.ide.plugins.newui.PluginSource
+import com.intellij.ide.plugins.newui.PluginStatus
 import com.intellij.ide.plugins.newui.PluginUiModel
+import com.intellij.ide.plugins.newui.PluginUpdateSourceState
 import com.intellij.ide.plugins.newui.PluginUpdatesEvent
+import com.intellij.ide.plugins.newui.UiPluginManagerController
+import com.intellij.ide.plugins.newui.UpdateButton
 import com.intellij.ide.plugins.unified.UnifiedPluginInternalGroup
 import com.intellij.ide.plugins.unified.UnifiedPluginInventory
 import com.intellij.ide.plugins.unified.UnifiedPluginInventoryItem
@@ -29,12 +43,15 @@ import com.intellij.ide.plugins.unified.UnifiedPluginRepositoryDataProvider
 import com.intellij.ide.plugins.unified.UnifiedPluginUpdateAllCallback
 import com.intellij.ide.plugins.unified.UnifiedPluginUpdateAllExecutor
 import com.intellij.ide.plugins.unified.UnifiedPluginUpdateAllRequest
+import com.intellij.ide.plugins.unified.UnifiedPluginsPageActions
 import com.intellij.ide.plugins.unified.buildLocalSnapshot
 import com.intellij.ide.plugins.unified.buildMarketplaceSnapshot
+import com.intellij.ide.setToolTipText
 import com.intellij.ide.ui.LafManager
 import com.intellij.internal.statistic.FUCollectorTestCase
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.ActionGroup
+import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.DataContext
 import com.intellij.openapi.actionSystem.DataKey
 import com.intellij.openapi.actionSystem.DataMap
@@ -44,26 +61,37 @@ import com.intellij.openapi.actionSystem.DataSnapshotProvider
 import com.intellij.openapi.actionSystem.PlatformDataKeys
 import com.intellij.openapi.actionSystem.UiDataProvider
 import com.intellij.openapi.actionSystem.impl.ActionButton
+import com.intellij.openapi.application.ApplicationListener
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.EDT
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.application.UiWithModelAccess
+import com.intellij.openapi.application.impl.ApplicationInfoImpl.DEFAULT_PLUGINS_HOST
 import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.options.Configurable
 import com.intellij.openapi.options.newEditor.SpotlightPainter
+import com.intellij.openapi.ui.Messages
+import com.intellij.openapi.ui.TestDialog
+import com.intellij.openapi.ui.TestDialogManager
+import com.intellij.openapi.updateSettings.impl.PluginUpdateSourceService
+import com.intellij.openapi.updateSettings.impl.PluginUpdateSourceServiceImpl
 import com.intellij.openapi.util.ActionCallback
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.ExpirableRunnable
 import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.openapi.wm.IdeFocusManager
 import com.intellij.openapi.wm.IdeFrame
+import com.intellij.testFramework.ExtensionTestUtil
 import com.intellij.testFramework.TestActionEvent
 import com.intellij.testFramework.common.timeoutRunBlocking
+import com.intellij.testFramework.common.waitUntilAssertSucceeds
+import com.intellij.testFramework.junit5.RegistryKey
 import com.intellij.testFramework.junit5.TestApplication
 import com.intellij.testFramework.junit5.TestDisposable
 import com.intellij.testFramework.replaceService
-import com.intellij.ui.AnimatedIcon
 import com.intellij.ui.ComponentUtil
 import com.intellij.ui.SearchTextField
+import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.SearchFieldWithExtension
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.withForcedRespectIsShowingClientProperty
@@ -71,11 +99,16 @@ import com.intellij.util.ui.withShowingChanged
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.assertj.core.api.Assertions.assertThat
@@ -88,9 +121,12 @@ import java.awt.Dimension
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import java.awt.Window
+import java.awt.event.KeyEvent
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.swing.JButton
 import javax.swing.JComponent
+import javax.swing.JLabel
 import javax.swing.JPanel
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -98,6 +134,7 @@ import kotlin.time.Duration.Companion.seconds
 
 @TestApplication
 @Timeout(30)
+@RegistryKey(key = "platform.limit.plugin.update.source.by.configured.one", value = "false")
 internal class UnifiedPluginsPageSessionTest {
   companion object {
     @JvmStatic
@@ -141,6 +178,51 @@ internal class UnifiedPluginsPageSessionTest {
         Disposer.dispose(session)
       }
     }
+
+  @Test
+  fun `settings menu offers Check for Updates after automatic updates`(@TestDisposable disposable: Disposable): Unit = uiTest {
+    val policy = object : PluginManagementPolicy by PluginManagementPolicy.getInstance() {
+      override fun isAvailable(): Boolean = true
+      override fun isPluginAutoUpdateAllowed(): Boolean = true
+    }
+    ExtensionTestUtil.maskExtensions(PluginManagementPolicy.EP, listOf(policy), disposable)
+    val host = LegacyPluginUiHost(parentScope = this, operationScope = this)
+    try {
+      var checks = 0
+      val actions = UnifiedPluginsPageActions(
+        parentComponent = JPanel(),
+        pageScope = this,
+        host = host,
+        customizer = null,
+        onRefreshRequested = { error("Unexpected page refresh") },
+        onCheckForUpdatesRequested = { checks++ },
+        installedPlugins = { emptyList() },
+        onPluginInstalledFromDisk = { error("Unexpected disk installation") },
+      )
+      val children = actions.group.getChildren(TestActionEvent.createTestEvent())
+      val automaticUpdates = children.indexOfFirst {
+        it.templatePresentation.text == IdeBundle.message("updates.plugins.autoupdate.settings.action")
+      }
+      assertThat(automaticUpdates).isZero()
+      val check = children[automaticUpdates + 1]
+      assertThat(check.templatePresentation.text).isEqualTo(IdeBundle.message("plugins.configurable.check.for.updates.action"))
+      check.actionPerformed(TestActionEvent.createTestEvent(check))
+      assertThat(checks).isEqualTo(1)
+    }
+    finally {
+      host.dispose(closeSession = true)
+    }
+  }
+
+  @Test
+  fun `disk install selects the new plugin before Apply`() = uiTest {
+    assertDiskInstallRevealsPlugin(searchQuery = null, pluginId = "disk.install.selection")
+  }
+
+  @Test
+  fun `disk install clears the search and selects the new plugin`() = uiTest {
+    assertDiskInstallRevealsPlugin(searchQuery = "Existing", pluginId = "disk.install.search")
+  }
 
   @Test
   fun `stale Settings clear does not replace Marketplace navigation`(): Unit =
@@ -345,6 +427,123 @@ internal class UnifiedPluginsPageSessionTest {
     }
 
   @Test
+  fun `session reports filter selection removal and sort changes`(): Unit =
+    uiTest {
+      val searches = mutableListOf<Pair<UnifiedPluginSearchStatistics, Int>>()
+      val session = createSession(
+        searchQuery = "Plugin",
+        unifiedSearchLogger = { statistics, searchIndex -> searches.add(statistics to searchIndex) },
+      )
+      try {
+        waitForSearchCount(searches, 1)
+        val disabled = filterActions(session).takeLast(5)[2]
+
+        disabled.actionPerformed(TestActionEvent.createTestEvent(disabled))
+        waitForSearchCount(searches, 2)
+
+        assertThat(searches.last().first.queryShape).isEqualTo(UnifiedPluginSearchQueryShape.TEXT_AND_CONTROLS)
+        assertThat(searches.last().first.filterKinds).containsExactly(UnifiedPluginSearchFilterKind.DISABLED)
+
+        disabled.actionPerformed(TestActionEvent.createTestEvent(disabled))
+        waitForSearchCount(searches, 3)
+
+        assertThat(searches.last().first.queryShape).isEqualTo(UnifiedPluginSearchQueryShape.TEXT_ONLY)
+        assertThat(searches.last().first.filterKinds).isEmpty()
+
+        val header = session.getCenterComponent(Configurable.TopComponentController.EMPTY)
+        val searchComponent = componentsOfType(header, SearchFieldWithExtension::class.java).single()
+        val sortGroup = componentsOfType(searchComponent, ActionButton::class.java).first().action as ActionGroup
+        val name = sortGroup.getChildren(TestActionEvent.createTestEvent())[3]
+
+        name.actionPerformed(TestActionEvent.createTestEvent(name))
+        waitForSearchCount(searches, 4)
+
+        assertThat(searches.last().first.sort).isEqualTo(MarketplaceTabSearchSortByOptions.NAME)
+
+        name.actionPerformed(TestActionEvent.createTestEvent(name))
+        session.enableSearch("Plugin /tag:Private")!!.run()
+        waitForSearchCount(searches, 5)
+
+        assertThat(searches.map { it.second }).containsExactly(0, 1, 2, 3, 4)
+        assertThat(searches.last().first.filterKinds).containsExactly(UnifiedPluginSearchFilterKind.TAG)
+      }
+      finally {
+        Disposer.dispose(session)
+      }
+    }
+
+  @Test
+  fun `session reports each installed menu filter with and without text`(): Unit =
+    uiTest {
+      val kinds = listOf(
+        UnifiedPluginSearchFilterKind.OUTDATED,
+        UnifiedPluginSearchFilterKind.ENABLED,
+        UnifiedPluginSearchFilterKind.DISABLED,
+        UnifiedPluginSearchFilterKind.INVALID,
+        UnifiedPluginSearchFilterKind.UPDATED_BUNDLED,
+      )
+      for (text in listOf("", "Plugin")) {
+        val searches = mutableListOf<Pair<UnifiedPluginSearchStatistics, Int>>()
+        val session = createSession(
+          searchQuery = text,
+          unifiedSearchLogger = { statistics, searchIndex -> searches.add(statistics to searchIndex) },
+        )
+        try {
+          var searchCount = if (text.isEmpty()) 0 else 1
+          if (searchCount != 0) waitForSearchCount(searches, searchCount)
+          for ((index, kind) in kinds.withIndex()) {
+            val action = filterActions(session).takeLast(kinds.size)[index]
+            action.actionPerformed(TestActionEvent.createTestEvent(action))
+            waitForSearchCount(searches, ++searchCount)
+
+            val statistics = searches.last().first
+            assertThat(statistics.filterKinds).containsExactly(kind)
+            val shape = if (text.isEmpty()) UnifiedPluginSearchQueryShape.CONTROLS_ONLY else UnifiedPluginSearchQueryShape.TEXT_AND_CONTROLS
+            assertThat(statistics.queryShape).isEqualTo(shape)
+          }
+          assertThat(searches.map { it.second }).containsExactlyElementsOf(0 until searchCount)
+        }
+        finally {
+          Disposer.dispose(session)
+        }
+      }
+    }
+
+  @Test
+  fun `session reports only the latest menu query after pending sources settle`(): Unit =
+    uiTest {
+      val searches = mutableListOf<Pair<UnifiedPluginSearchStatistics, Int>>()
+      val repositoryResult = CompletableDeferred<List<PluginUiModel>>()
+      val repository = CustomPluginRepository("private.repository", PluginSource.LOCAL)
+      val session = createSession(
+        searchQuery = "Plugin",
+        repositoryProvider = DeferredRepositoryDataProvider(listOf(repository), mapOf(repository.id to repositoryResult)),
+        unifiedSearchLogger = { statistics, searchIndex -> searches.add(statistics to searchIndex) },
+      )
+      try {
+        val installedActions = filterActions(session).takeLast(5)
+        val disabled = installedActions[2]
+        val enabled = installedActions[1]
+
+        disabled.actionPerformed(TestActionEvent.createTestEvent(disabled))
+        enabled.actionPerformed(TestActionEvent.createTestEvent(enabled))
+
+        assertThat(searches).isEmpty()
+        repositoryResult.complete(emptyList())
+        waitForSearchCount(searches, 1)
+
+        assertThat(searches.single().second).isEqualTo(2)
+        assertThat(searches.single().first.queryShape).isEqualTo(UnifiedPluginSearchQueryShape.TEXT_AND_CONTROLS)
+        assertThat(searches.single().first.sourceKinds).containsExactly(UnifiedPluginSearchSourceKind.LOCAL)
+        waitForSearchQuery(searchField(session), "Plugin /enabled")
+      }
+      finally {
+        repositoryResult.complete(emptyList())
+        Disposer.dispose(session)
+      }
+    }
+
+  @Test
   fun `session started identifies the unified page`(@TestDisposable disposable: Disposable): Unit =
     uiTest {
       lateinit var session: UnifiedPluginsPageSession
@@ -369,7 +568,7 @@ internal class UnifiedPluginsPageSessionTest {
         val updateAllButton = updateAllButton(header)
         updateAllButton.isVisible = true
         updateAllButton.text = "Update All"
-        val settingsToolbar = header.components.single { it !== searchComponent && it !is JButton }
+        val settingsToolbar = header.components.single { it !== searchComponent && it !is JButton && it !is JLabel }
         val layout = header.layout as GridBagLayout
         val searchConstraints = layout.getConstraints(searchComponent)
         val updateAllConstraints = layout.getConstraints(updateAllButton)
@@ -397,6 +596,140 @@ internal class UnifiedPluginsPageSessionTest {
     }
 
   @Test
+  fun `operation status uses only free header space`(): Unit = uiTest {
+    val session = createSession(null)
+    try {
+      val header = session.getCenterComponent(Configurable.TopComponentController.EMPTY)
+      val search = componentsOfType(header, SearchFieldWithExtension::class.java).single()
+      val status = header.components.filterIsInstance<JLabel>().single()
+      val preferredSize = header.preferredSize
+      val minimumSize = header.minimumSize
+
+      status.text = "Installing a plugin with a long name"
+      status.setToolTipText(HtmlChunk.html().addText(status.text))
+      status.isVisible = true
+      assertThat(header.preferredSize).isEqualTo(preferredSize)
+      assertThat(header.minimumSize).isEqualTo(minimumSize)
+
+      header.setSize(preferredSize.width + JBUI.scale(40), preferredSize.height)
+      header.doLayout()
+      assertThat(search.width).isEqualTo(search.preferredSize.width)
+      assertThat(status.width).isPositive().isLessThan(status.preferredSize.width)
+      assertThat(status.x + status.width).isLessThanOrEqualTo(header.width)
+      assertThat(status.getToolTipText(null)).isEqualTo(status.toolTipText)
+    }
+    finally {
+      Disposer.dispose(session)
+    }
+  }
+
+  @Test
+  fun `pending restart shares the header slot with active progress`(): Unit = uiTest {
+    val existing = inventoryItem("restart.existing", "Existing Plugin")
+    val provider = FixedLocalDataProvider(UnifiedPluginInventory(listOf(existing), emptyList()))
+    val checkingForUpdates = MutableStateFlow(false)
+    val session = createSession(null, provider, updateCheckInProgress = checkingForUpdates)
+    try {
+      val header = session.getCenterComponent(Configurable.TopComponentController.EMPTY)
+      val restart = restartButton(header)
+      val status = header.components.filterIsInstance<JLabel>().single()
+      assertThat(restart.isVisible).isFalse()
+      assertThat(restart.icon).isSameAs(AllIcons.Actions.Restart)
+      val layout = header.layout as GridBagLayout
+      assertThat(layout.getConstraints(restart).gridx).isEqualTo(layout.getConstraints(status).gridx)
+      val checkingText = IdeBundle.message("plugins.configurable.operation.checking.updates")
+      checkingForUpdates.value = true
+      waitUntilAssertSucceeds {
+        assertThat(status.isVisible).isTrue()
+        assertThat(status.text).isEqualTo(checkingText)
+      }
+
+      val content = session.getComponent()
+      waitForPluginIds(content, setOf(existing.model.pluginId.idString))
+      val model = componentsOfType(content, ListPluginComponent::class.java).single().getModelFacade().getModel()
+      val plugin = PluginDto("New Plugin", PluginId.getId("restart.install"))
+      val install = PluginOperationContext.create(plugin.pluginId, PluginSource.LOCAL, PluginOperationKind.INSTALL)
+      model.operationStarted(install, plugin)
+      waitUntilAssertSucceeds {
+        assertThat(status.text).isEqualTo(IdeBundle.message("plugins.configurable.operation.installing.plugin", plugin.name))
+      }
+      model.operationTargetFinished(install, PluginSource.LOCAL, PluginOperationTerminalResult.SUCCEEDED, restartRequired = true)
+      model.operationFinished(install)
+      waitForButton(restart, "Restart IDE", enabled = true)
+
+      val update = PluginOperationContext.create(existing.model.pluginId, PluginSource.LOCAL, PluginOperationKind.UPDATE)
+      model.operationStarted(update, existing.model)
+      waitUntilAssertSucceeds {
+        assertThat(status.isVisible).isTrue()
+        assertThat(status.text).isEqualTo(IdeBundle.message("plugins.configurable.operation.updating.plugin", existing.model.name))
+        assertThat(restart.isVisible).isFalse()
+      }
+
+      session.enableSearch("No matching plugin")!!.run()
+      model.operationTargetFinished(update, PluginSource.LOCAL, PluginOperationTerminalResult.SUCCEEDED)
+      model.operationFinished(update)
+      waitForButton(restart, "Restart IDE", enabled = true)
+      assertThat(status.isVisible).isFalse()
+
+      session.reset()
+      waitUntilAssertSucceeds {
+        assertThat(restart.isVisible).isFalse()
+        assertThat(status.isVisible).isTrue()
+        assertThat(status.text).isEqualTo(checkingText)
+      }
+      checkingForUpdates.value = false
+      waitUntilAssertSucceeds { assertThat(status.isVisible).isFalse() }
+    }
+    finally {
+      Disposer.dispose(session)
+    }
+  }
+
+  @Test
+  fun `uninstall progress stays in the header across search changes`(): Unit = uiTest {
+    val plugin = inventoryItem("uninstall.plugin", "Uninstall Plugin")
+    val provider = FixedLocalDataProvider(UnifiedPluginInventory(listOf(plugin), emptyList()))
+    val checkingForUpdates = MutableStateFlow(true)
+    val session = createSession(null, provider, updateCheckInProgress = checkingForUpdates)
+    try {
+      val header = session.getCenterComponent(Configurable.TopComponentController.EMPTY)
+      val status = header.components.filterIsInstance<JLabel>().single()
+      val content = session.getComponent()
+      waitForPluginIds(content, setOf(plugin.model.pluginId.idString))
+      val model = componentsOfType(content, ListPluginComponent::class.java).single().getModelFacade().getModel()
+      val result = CompletableDeferred<Boolean>()
+      val controller = object : UiPluginManagerController by DefaultUiPluginManagerController {
+        override suspend fun performUninstall(sessionId: String, pluginId: PluginId): Boolean = result.await()
+      }
+      val uninstall = async { model.uninstallAndUpdateUi(plugin.model, controller) }
+      try {
+        val uninstalling = IdeBundle.message("plugins.configurable.operation.uninstalling.plugin", plugin.model.name)
+        waitUntilAssertSucceeds {
+          assertThat(status.isVisible).isTrue()
+          assertThat(status.text).isEqualTo(uninstalling)
+        }
+        session.enableSearch("No matching plugin")!!.run()
+        waitForPluginIds(content, emptySet())
+        assertThat(status.text).isEqualTo(uninstalling)
+
+        result.complete(false)
+        uninstall.await()
+        waitUntilAssertSucceeds {
+          assertThat(status.text).isEqualTo(IdeBundle.message("plugins.configurable.operation.checking.updates"))
+        }
+        checkingForUpdates.value = false
+        waitUntilAssertSucceeds { assertThat(status.isVisible).isFalse() }
+      }
+      finally {
+        uninstall.cancel()
+      }
+    }
+    finally {
+      Disposer.dispose(session)
+    }
+  }
+
+  @Test
   fun `search keeps its maximum with internal controls and shrinks for header actions`(): Unit =
     uiTest {
       val session = createSession(null)
@@ -405,7 +738,7 @@ internal class UnifiedPluginsPageSessionTest {
         val searchComponent = componentsOfType(header, SearchFieldWithExtension::class.java).single()
         updateAllButton(header).apply {
           isVisible = true
-          text = "Updating 13/35..."
+          text = "Update All"
         }
 
         waitForSearchControlCount(searchComponent, 1)
@@ -425,9 +758,10 @@ internal class UnifiedPluginsPageSessionTest {
     }
 
   @Test
-  fun `Update All button counts prepared executor targets`(): Unit =
+  fun `Update All uses the header status for batch progress`(): Unit =
     uiTest {
       val updates = MutableSharedFlow<PluginUpdatesEvent>(replay = 1)
+      val checkingForUpdates = MutableStateFlow(false)
       val executor = RecordingUpdateAllExecutor()
       val first = PluginDto("First", PluginId.getId("first"))
       val second = PluginDto("Second", PluginId.getId("second"))
@@ -441,33 +775,328 @@ internal class UnifiedPluginsPageSessionTest {
             inventoryItem("disabled", "Disabled"),
           ),
           bundledPlugins = emptyList(),
-        )
+        ),
+        enabledStates = mapOf(disabled.pluginId to false),
       )
       val session = createSession(
         searchQuery = null,
         provider = provider,
         pluginUpdates = updates,
         updateAllExecutor = executor,
+        updateCheckInProgress = checkingForUpdates,
       )
       try {
         val header = session.getCenterComponent(Configurable.TopComponentController.EMPTY)
         val button = updateAllButton(header)
+        val status = header.components.filterIsInstance<JLabel>().single()
         assertThat(button.isVisible).isFalse()
 
         updates.emit(PluginUpdatesEvent(listOf(first, second), listOf(disabled), listOf(pluginNod)))
         waitForButton(button, "Update All", enabled = true)
-        assertThat(button.icon).isNull()
+        checkingForUpdates.value = true
+        waitUntilAssertSucceeds {
+          assertThat(status.isVisible).isTrue()
+          assertThat(status.text).isEqualTo(IdeBundle.message("plugins.configurable.operation.checking.updates"))
+          assertThat(button.isVisible).isFalse()
+        }
+        checkingForUpdates.value = false
+        waitForButton(button, "Update All", enabled = true)
         button.doClick()
-        waitForButton(button, "Updating 0/2...", enabled = false)
-        assertThat(button.icon).isSameAs(AnimatedIcon.Default.INSTANCE)
+        waitUntilAssertSucceeds {
+          assertThat(status.isVisible).isTrue()
+          assertThat(status.text).isEqualTo(IdeBundle.message("plugins.configurable.operation.updating.plugins", 0, 2))
+          assertThat(button.isVisible).isFalse()
+          assertThat(componentsOfType(session.getComponent(), ListPluginComponent::class.java)).hasSize(3)
+        }
         assertThat(executor.requests.single().updates).containsExactly(first, second)
 
         updates.emit(PluginUpdatesEvent(listOf(second), emptyList(), emptyList()))
         delay(50.milliseconds)
-        assertThat(button.text).isEqualTo("Updating 0/2...")
+        assertThat(status.text).isEqualTo(IdeBundle.message("plugins.configurable.operation.updating.plugins", 0, 2))
         executor.callbacks.single().prepared(first.pluginId, restartRequired = false)
-        waitForButton(button, "Updating 1/2...", enabled = false)
+        waitUntilAssertSucceeds {
+          assertThat(status.text).isEqualTo(IdeBundle.message("plugins.configurable.operation.updating.plugins", 1, 2))
+          assertThat(button.isVisible).isFalse()
+        }
         executor.callbacks.single().prepared(second.pluginId, restartRequired = false)
+        waitForButton(button, "Updated", enabled = false)
+        waitUntilAssertSucceeds { assertThat(status.isVisible).isFalse() }
+      }
+      finally {
+        Disposer.dispose(session)
+      }
+    }
+
+  @Test
+  fun `Update All excludes prepared and applied individual updates`(): Unit = uiTest {
+    val first = PluginDto("First", PluginId.getId("manual.first"))
+    val second = PluginDto("Second", PluginId.getId("manual.second"))
+    val applied = PluginDto("Applied", PluginId.getId("manual.applied"))
+    val candidates = listOf(first, second, applied)
+    val updates = flowOf(PluginUpdatesEvent(candidates, emptyList(), emptyList()))
+    val provider = FixedLocalDataProvider(
+      UnifiedPluginInventory(candidates.map { inventoryItem(it.pluginId.idString, checkNotNull(it.name)) }, emptyList()),
+      installationStates = mapOf(applied.pluginId to PluginInstallationState(true, PluginStatus.UPDATED)),
+    )
+    val executor = RecordingUpdateAllExecutor()
+    val session = createSession(null, provider, pluginUpdates = updates, updateAllExecutor = executor)
+    try {
+      val content = session.getComponent()
+      val header = session.getCenterComponent(Configurable.TopComponentController.EMPTY)
+      val button = updateAllButton(header)
+      val status = header.components.filterIsInstance<JLabel>().single()
+      waitForPluginIds(content, candidates.map { it.pluginId.idString }.toSet())
+      val model = componentsOfType(content, ListPluginComponent::class.java).first().getModelFacade().getModel()
+
+      suspend fun prepareUpdate(update: PluginDto) {
+        val operation = PluginOperationContext.create(update.pluginId, PluginSource.LOCAL, PluginOperationKind.UPDATE)
+        model.operationStarted(operation, update)
+        waitUntilAssertSucceeds { assertThat(status.isVisible).isTrue() }
+        model.operationTargetFinished(operation, PluginSource.LOCAL, PluginOperationTerminalResult.SUCCEEDED)
+        model.operationFinished(operation)
+        waitUntilAssertSucceeds { assertThat(status.isVisible).isFalse() }
+      }
+
+      waitForButton(button, "Update All", enabled = true)
+      prepareUpdate(first)
+      waitForButton(button, "Update All", enabled = true)
+      prepareUpdate(second)
+      waitUntilAssertSucceeds { assertThat(button.isVisible).isFalse() }
+
+      session.reset()
+      waitForButton(button, "Update All", enabled = true)
+      prepareUpdate(first)
+      waitForButton(button, "Update All", enabled = true)
+      button.doClick()
+      assertThat(executor.requests.single().updates).containsExactly(second)
+    }
+    finally {
+      Disposer.dispose(session)
+    }
+  }
+
+  @Test
+  fun `Update All excludes uninstalled plugins with cached updates`(): Unit = uiTest {
+    val pendingRemoval = inventoryItem("pending.removal", "Pending Removal").apply { model.isDeleted = true }
+    val removed = inventoryItem("removed.plugin", "Removed Plugin")
+    val installed = inventoryItem("installed.plugin", "Installed Plugin")
+    val plugins = listOf(pendingRemoval, removed, installed)
+    val updates = plugins.map { PluginDto(it.model.name, it.model.pluginId) }
+    val provider = FixedLocalDataProvider(
+      UnifiedPluginInventory(plugins, emptyList()),
+      installationStates = mapOf(removed.model.pluginId to PluginInstallationState(false, PluginStatus.UNINSTALLED_WITHOUT_RESTART)),
+    )
+    val executor = RecordingUpdateAllExecutor()
+    val session = createSession(null, provider, pluginUpdates = flowOf(PluginUpdatesEvent(updates, emptyList(), emptyList())),
+                                updateAllExecutor = executor)
+    try {
+      val button = updateAllButton(session.getCenterComponent(Configurable.TopComponentController.EMPTY))
+      waitForButton(button, "Update All", enabled = true)
+      button.doClick()
+      assertThat(executor.requests.single().pluginIds).containsExactly(installed.model.pluginId)
+    }
+    finally {
+      Disposer.dispose(session)
+    }
+  }
+
+  @Test
+  fun `Update All follows session enablement with cached disabled updates`(): Unit =
+    uiTest {
+      val update = PluginDto("Plugin Update", PluginId.getId("disabled.update.plugin"))
+      val enabledStates = hashMapOf(update.pluginId to false)
+      val provider = FixedLocalDataProvider(
+        inventory = UnifiedPluginInventory(listOf(inventoryItem(update.pluginId.idString, "Installed Plugin")), emptyList()),
+        enabledStates = enabledStates,
+      )
+      val executor = RecordingUpdateAllExecutor()
+      val updates = MutableSharedFlow<PluginUpdatesEvent>(replay = 1)
+      updates.emit(PluginUpdatesEvent(emptyList(), listOf(update), emptyList()))
+      val session = createSession(null, provider, pluginUpdates = updates, updateAllExecutor = executor)
+      try {
+        val button = updateAllButton(session.getCenterComponent(Configurable.TopComponentController.EMPTY))
+        waitForPluginIds(session.getComponent(), setOf(update.pluginId.idString))
+        assertThat(button.isVisible).isFalse()
+
+        for (enabled in listOf(true, false, true)) {
+          enabledStates[update.pluginId] = enabled
+          session.refresh()
+          waitUntilAssertSucceeds {
+            assertThat(button.isVisible).isEqualTo(enabled)
+          }
+        }
+        button.doClick()
+
+        assertThat(executor.requests.single().updates).containsExactly(update)
+        executor.callbacks.single().prepared(update.pluginId, restartRequired = false)
+        waitForButton(button, "Updated", enabled = false)
+      }
+      finally {
+        Disposer.dispose(session)
+      }
+    }
+
+  @Test
+  fun `pending source changes suppress row details and Update All availability`(@TestDisposable disposable: Disposable): Unit =
+    uiTest {
+      val sources = PluginUpdateSourceServiceImpl()
+      ApplicationManager.getApplication().replaceService(PluginUpdateSourceService::class.java, sources, disposable)
+      val update = PluginDto("Plugin Update", PluginId.getId("pending.source.plugin"))
+      val updates = MutableSharedFlow<PluginUpdatesEvent>(replay = 1)
+      updates.emit(PluginUpdatesEvent(listOf(update), emptyList(), emptyList()))
+      val provider = FixedLocalDataProvider(
+        UnifiedPluginInventory(listOf(inventoryItem(update.pluginId.idString, "Installed Plugin")), emptyList()),
+      )
+      val session = createSession(null, provider, pluginUpdates = updates)
+      try {
+        val content = session.getComponent()
+        val button = updateAllButton(session.getCenterComponent(Configurable.TopComponentController.EMPTY))
+        waitForPluginIds(content, setOf(update.pluginId.idString))
+        session.select(listOf(update.pluginId))
+        waitForButton(button, "Update All", enabled = true)
+        val facade = componentsOfType(content, ListPluginComponent::class.java).single().getModelFacade()
+        facade.getModel().waitForSessionInitialization()
+        val pluginSession = checkNotNull(PluginManagerSessionService.getInstance().getSession(facade.getModel().sessionId))
+        val sourceA = sources.createCustomRepositoryPluginUpdateSourceId("https://example.com/a.xml")
+        val sourceB = sources.createCustomRepositoryPluginUpdateSourceId("https://example.com/b.xml")
+        pluginSession.pluginUpdateSourceStates[update.pluginId] = PluginUpdateSourceState(sourceA)
+
+        suspend fun assertAvailability(available: Boolean) {
+          waitUntilAssertSucceeds {
+            val row = componentsOfType(content, ListPluginComponent::class.java).single()
+            assertThat(row.myUpdateButton?.isVisible == true).isEqualTo(available)
+            assertThat(row.getUpdateActionDescriptors() != null).isEqualTo(available)
+            val detailsButtons = componentsOfType(content, UpdateButton::class.java).filter { it !== row.myUpdateButton }
+            assertThat(detailsButtons).isNotEmpty()
+            assertThat(detailsButtons.any { it.isVisible }).isEqualTo(available)
+            assertThat(button.isVisible).isEqualTo(available)
+          }
+        }
+
+        assertAvailability(true)
+        facade.setPendingPluginUpdateSourceInSession(update.pluginId, sourceB)
+        assertAvailability(false)
+        facade.setPendingPluginUpdateSourceInSession(update.pluginId, sourceA)
+        assertAvailability(true)
+        facade.setPendingPluginUpdateSourceInSession(update.pluginId, sourceB)
+        assertAvailability(false)
+        facade.getModel().clear(null)
+        assertAvailability(true)
+
+        session.openInstalledTab("/outdated")
+        waitForPluginIds(content, setOf(update.pluginId.idString))
+        facade.setPendingPluginUpdateSourceInSession(update.pluginId, sourceB)
+        waitForPluginIds(content, emptySet())
+        val refreshedUpdate = PluginDto("Plugin Update", update.pluginId).apply { version = "2.0" }
+        updates.emit(PluginUpdatesEvent(listOf(refreshedUpdate), emptyList(), emptyList()))
+        facade.getModel().applyAsync(null)
+        waitForPluginIds(content, setOf(update.pluginId.idString))
+        waitUntilAssertSucceeds {
+          val row = componentsOfType(content, ListPluginComponent::class.java).single()
+          assertThat(row.getUpdatePluginDescriptor()?.version).isEqualTo("2.0")
+          assertThat(facade.getPendingPluginUpdateSource(update.pluginId)).isEqualTo(sourceB)
+        }
+      }
+      finally {
+        Disposer.dispose(session)
+      }
+    }
+
+  @Test
+  @RegistryKey(key = "platform.enable.plugin.update.source.feature", value = "true")
+  @RegistryKey(key = "platform.limit.plugin.update.source.by.configured.one", value = "true")
+  @RegistryKey(key = "platform.disable.plugin.update.sources.ui.and.filtering.for.internal.users", value = "false")
+  fun `Apply keeps updates from the previous source hidden`(@TestDisposable disposable: Disposable): Unit =
+    uiTest {
+      val sources = PluginUpdateSourceServiceImpl()
+      ApplicationManager.getApplication().replaceService(PluginUpdateSourceService::class.java, sources, disposable)
+      val pluginId = PluginId.getId("applied.source.plugin")
+      val repositoryA = "http://127.0.0.1:8765/updatePlugins.xml"
+      val repositoryB = "http://127.0.0.1:8766/updatePlugins.xml"
+      val sourceA = sources.createCustomRepositoryPluginUpdateSourceId(repositoryA)
+      val sourceB = sources.createCustomRepositoryPluginUpdateSourceId(repositoryB)
+      val updateA = PluginDto("Plugin Update", pluginId).apply {
+        version = "1.1"
+        repositoryName = repositoryA
+      }
+      val updateB = PluginDto("Plugin Update", pluginId).apply {
+        version = "2.1"
+        repositoryName = repositoryB
+      }
+      sources.setPluginUpdateSourceId(pluginId, sourceB)
+      val updates = MutableSharedFlow<PluginUpdatesEvent>(replay = 1)
+      updates.emit(PluginUpdatesEvent(listOf(updateB), emptyList(), emptyList()))
+      val provider = FixedLocalDataProvider(
+        UnifiedPluginInventory(listOf(inventoryItem(pluginId.idString, "Installed Plugin")), emptyList()),
+      )
+      val session = createSession(null, provider, pluginUpdates = updates)
+      try {
+        val content = session.getComponent()
+        val button = updateAllButton(session.getCenterComponent(Configurable.TopComponentController.EMPTY))
+        waitForPluginIds(content, setOf(pluginId.idString))
+        waitForButton(button, "Update All", enabled = true)
+        val facade = componentsOfType(content, ListPluginComponent::class.java).single().getModelFacade()
+        facade.getModel().waitForSessionInitialization()
+        val pluginSession = checkNotNull(PluginManagerSessionService.getInstance().getSession(facade.getModel().sessionId))
+        pluginSession.pluginUpdateSourceStates[pluginId] = PluginUpdateSourceState(sourceB)
+
+        for ((source, update) in listOf(sourceA to updateA, sourceB to updateB)) {
+          facade.setPendingPluginUpdateSourceInSession(pluginId, source)
+          waitUntilAssertSucceeds { assertThat(button.isVisible).isFalse() }
+          facade.getModel().applyAsync(null)
+
+          assertThat(sources.getPluginUpdateSourceId(pluginId)).isEqualTo(source)
+          assertThat(facade.getModel().updateSourceFilter.filter(updates).first().all).isEmpty()
+          waitUntilAssertSucceeds {
+            val row = componentsOfType(content, ListPluginComponent::class.java).single()
+            assertThat(row.getUpdateActionDescriptors()).isNull()
+            assertThat(button.isVisible).isFalse()
+          }
+
+          updates.emit(PluginUpdatesEvent(listOf(update), emptyList(), emptyList()))
+          waitForButton(button, "Update All", enabled = true)
+          waitUntilAssertSucceeds {
+            val row = componentsOfType(content, ListPluginComponent::class.java).single()
+            assertThat(row.getUpdatePluginDescriptor()?.version).isEqualTo(update.version)
+            assertThat(row.getUpdatePluginDescriptor()?.repositoryName).isEqualTo(update.repositoryName)
+          }
+        }
+      }
+      finally {
+        Disposer.dispose(session)
+      }
+    }
+
+  @Test
+  fun `Update All excludes plugins with pending source changes`(): Unit =
+    uiTest {
+      val changed = PluginDto("Changed Plugin", PluginId.getId("changed.source.plugin"))
+      val unchanged = PluginDto("Unchanged Plugin", PluginId.getId("unchanged.source.plugin"))
+      val updates = MutableSharedFlow<PluginUpdatesEvent>(replay = 1)
+      updates.emit(PluginUpdatesEvent(listOf(changed, unchanged), emptyList(), emptyList()))
+      val provider = FixedLocalDataProvider(UnifiedPluginInventory(
+        listOf(inventoryItem(changed.pluginId.idString, "Changed Plugin"), inventoryItem(unchanged.pluginId.idString, "Unchanged Plugin")),
+        emptyList(),
+      ))
+      val executor = RecordingUpdateAllExecutor()
+      val session = createSession(null, provider, pluginUpdates = updates, updateAllExecutor = executor)
+      try {
+        val content = session.getComponent()
+        val button = updateAllButton(session.getCenterComponent(Configurable.TopComponentController.EMPTY))
+        waitForPluginIds(content, setOf(changed.pluginId.idString, unchanged.pluginId.idString))
+        val row = componentsOfType(content, ListPluginComponent::class.java).single { it.getPluginModel().pluginId == changed.pluginId }
+        val facade = row.getModelFacade()
+        val source = PluginUpdateSourceServiceImpl().createCustomRepositoryPluginUpdateSourceId("https://example.com/plugins.xml")
+        facade.setPendingPluginUpdateSourceInSession(changed.pluginId, source)
+        waitUntilAssertSucceeds {
+          assertThat(componentsOfType(content, ListPluginComponent::class.java)
+                       .single { it.getPluginModel().pluginId == changed.pluginId }.getUpdateActionDescriptors()).isNull()
+        }
+        waitForButton(button, "Update All", enabled = true)
+        button.doClick()
+        waitUntilAssertSucceeds { assertThat(button.isVisible).isFalse() }
+        assertThat(executor.requests.single().updates).containsExactly(unchanged)
+        executor.callbacks.single().prepared(unchanged.pluginId, restartRequired = false)
         waitForButton(button, "Updated", enabled = false)
       }
       finally {
@@ -504,6 +1133,89 @@ internal class UnifiedPluginsPageSessionTest {
         Disposer.dispose(session)
       }
     }
+
+  @Test
+  fun `header Restart applies the session before restart`(@TestDisposable disposable: Disposable) {
+    withForcedRespectIsShowingClientProperty {
+      checkHeaderRestart(confirmRestart = true, disposable)
+    }
+  }
+
+  @Test
+  fun `declining header Restart keeps the session`(@TestDisposable disposable: Disposable) {
+    withForcedRespectIsShowingClientProperty {
+      checkHeaderRestart(confirmRestart = false, disposable)
+    }
+  }
+
+  private fun checkHeaderRestart(
+    confirmRestart: Boolean,
+    disposable: Disposable,
+  ): Unit = timeoutRunBlocking {
+    val updates = MutableSharedFlow<PluginUpdatesEvent>(replay = 1)
+    val executor = RecordingUpdateAllExecutor()
+    val pluginSessionReady = CompletableDeferred<PluginManagerSession>()
+    val dialogShown = CompletableDeferred<Unit>()
+    val appliedAtRestart = CompletableDeferred<Boolean>()
+    val sessions = PluginManagerSessionService.getInstance()
+    val application = ApplicationManager.getApplication()
+    TestDialogManager.setTestDialog(TestDialog {
+      dialogShown.complete(Unit)
+      if (confirmRestart) Messages.YES else Messages.NO
+    }, disposable)
+    val session = withContext(Dispatchers.EDT) {
+      createSession(
+        searchQuery = null,
+        provider = FixedLocalDataProvider(UnifiedPluginInventory(
+          installedPlugins = listOf(inventoryItem("dynamic", "Dynamic"), inventoryItem("restart", "Restart")),
+          bundledPlugins = emptyList(),
+        )),
+        pluginUpdates = updates,
+        updateAllExecutor = executor,
+        sessionInitializationReadiness = { host ->
+          host.awaitSessionInitialization()
+          pluginSessionReady.complete(checkNotNull(sessions.getSession(host.sessionId)))
+        },
+      )
+    }
+    try {
+      val pluginSession = pluginSessionReady.await()
+      application.addApplicationListener(object : ApplicationListener {
+        override fun canRestartApplication(): Boolean {
+          appliedAtRestart.complete(pluginSession.isUiDisposedWithApply)
+          return false
+        }
+      }, disposable)
+      withContext(Dispatchers.EDT) {
+        val header = session.getCenterComponent(Configurable.TopComponentController.EMPTY)
+        val button = updateAllButton(header)
+        val restart = restartButton(header)
+        val dynamicUpdate = PluginDto("Dynamic", PluginId.getId("dynamic"))
+        val restartUpdate = PluginDto("Restart", PluginId.getId("restart"))
+        updates.emit(PluginUpdatesEvent(listOf(dynamicUpdate, restartUpdate), emptyList(), emptyList()))
+        waitForButton(button, "Update All", enabled = true)
+        button.doClick()
+        waitUntilAssertSucceeds { assertThat(button.isVisible).isFalse() }
+        executor.callbacks.single().prepared(dynamicUpdate.pluginId, restartRequired = false)
+        executor.callbacks.single().prepared(restartUpdate.pluginId, restartRequired = true)
+        waitForButton(restart, "Restart IDE", enabled = true)
+        assertThat(button.isVisible).isFalse()
+        restart.doClick()
+      }
+      dialogShown.await()
+      if (confirmRestart) {
+        assertThat(appliedAtRestart.await()).isTrue()
+      }
+      assertThat(pluginSession.isUiDisposedWithApply).isEqualTo(confirmRestart)
+      assertThat(sessions.getSession(pluginSession.sessionId)).isSameAs(pluginSession)
+      assertThat(application.isDisposed).isFalse()
+    }
+    finally {
+      withContext(Dispatchers.EDT) {
+        Disposer.dispose(session)
+      }
+    }
+  }
 
   @Test
   fun `unmodified lifecycle calls and repeated disposal are safe`(): Unit =
@@ -799,7 +1511,88 @@ internal class UnifiedPluginsPageSessionTest {
     }
 
   @Test
-  fun `session renders and filters ordered repository rows`(): Unit =
+  fun `Suggested links to the default Marketplace and hides the link for an override`(@TestDisposable disposable: Disposable): Unit =
+    uiTest {
+      val marketplaceUrl = AtomicReference("$DEFAULT_PLUGINS_HOST/")
+      setMarketplaceUrl(disposable, marketplaceUrl::get)
+
+      val suggested = PluginDto("Suggested Plugin", PluginId.getId("suggested.plugin"))
+      val session = createSession(null, marketplaceProvider = FixedMarketplaceDataProvider(suggested = listOf(suggested)))
+      try {
+        val content = session.getComponent()
+        val linkText = IdeBundle.message("plugins.configurable.more.on.marketplace")
+        waitUntilAssertSucceeds {
+          assertThat(componentsOfType(content, ActionLink::class.java).filter { it.text == linkText && it.parent.isVisible }).hasSize(1)
+        }
+
+        marketplaceUrl.set("$DEFAULT_PLUGINS_HOST/custom")
+        withShowingChanged { content.parent.remove(content) }
+        yield()
+        showComponent(content)
+
+        waitUntilAssertSucceeds {
+          assertThat(componentsOfType(content, ActionLink::class.java)).noneMatch { it.text == linkText && it.parent.isVisible }
+        }
+      }
+      finally {
+        Disposer.dispose(session)
+      }
+    }
+
+  @Test
+  fun `arrows move between Suggested rows the Marketplace link and the next section`(@TestDisposable disposable: Disposable): Unit =
+    uiTest {
+      setMarketplaceUrl(disposable) { DEFAULT_PLUGINS_HOST }
+      val suggested = PluginDto("Suggested Plugin", PluginId.getId("suggested.plugin"))
+      val repositoryPlugin = PluginDto("Repository Plugin", PluginId.getId("repository.plugin"))
+      val repository = CustomPluginRepository("repository", PluginSource.LOCAL)
+      val session = createSession(
+        null,
+        marketplaceProvider = FixedMarketplaceDataProvider(suggested = listOf(suggested)),
+        repositoryProvider = FixedRepositoryDataProvider(listOf(repository), mapOf(repository.id to listOf(repositoryPlugin))),
+      )
+      try {
+        val content = session.getComponent()
+        val suggestedIds = setOf(suggested.pluginId.idString)
+        val repositoryIds = setOf(repositoryPlugin.pluginId.idString)
+        waitForPluginIds(content, suggestedIds + repositoryIds)
+
+        val linkText = IdeBundle.message("plugins.configurable.more.on.marketplace")
+        waitUntilAssertSucceeds {
+          assertThat(componentsOfType(content, ActionLink::class.java)).anyMatch { it.text == linkText && it.parent.isVisible }
+        }
+        val link = componentsOfType(content, ActionLink::class.java).single { it.text == linkText }
+        session.select(listOf(suggested.pluginId))
+        waitForSelectedPluginIds(content, suggestedIds)
+
+        fun pressArrow(component: Component, keyCode: Int) {
+          val event = KeyEvent(component, KeyEvent.KEY_PRESSED, 0, 0, keyCode, KeyEvent.CHAR_UNDEFINED)
+          component.keyListeners.forEach { it.keyPressed(event) }
+          assertThat(event.isConsumed).isTrue()
+        }
+
+        fun row(pluginId: PluginId): ListPluginComponent =
+          componentsOfType(content, ListPluginComponent::class.java).single { it.getPluginModel().pluginId == pluginId }
+
+        pressArrow(row(suggested.pluginId), KeyEvent.VK_DOWN)
+        waitForSelectedPluginIds(content, emptySet())
+        pressArrow(link, KeyEvent.VK_UP)
+        waitForSelectedPluginIds(content, suggestedIds)
+        pressArrow(row(suggested.pluginId), KeyEvent.VK_DOWN)
+        pressArrow(link, KeyEvent.VK_DOWN)
+        waitForSelectedPluginIds(content, repositoryIds)
+        pressArrow(row(repositoryPlugin.pluginId), KeyEvent.VK_UP)
+        waitForSelectedPluginIds(content, emptySet())
+        pressArrow(searchField(session).textEditor, KeyEvent.VK_DOWN)
+        waitForSelectedPluginIds(content, suggestedIds)
+      }
+      finally {
+        Disposer.dispose(session)
+      }
+    }
+
+  @Test
+  fun `session shows repository rows with and without a query`(): Unit =
     uiTest {
       val first = CustomPluginRepository("first", PluginSource.LOCAL)
       val second = CustomPluginRepository("second", PluginSource.LOCAL)
@@ -813,12 +1606,14 @@ internal class UnifiedPluginsPageSessionTest {
       val session = createSession(null, repositoryProvider = repositoryProvider)
       try {
         val content = session.getComponent()
-        session.enableSearch("Plugin")!!.run()
         waitForPluginIds(content, setOf("alpha.plugin", "beta.plugin"))
 
         session.enableSearch("Beta")!!.run()
-
         waitForPluginIds(content, setOf("beta.plugin"))
+
+        session.enableSearch("")!!.run()
+        waitForPluginIds(content, setOf("alpha.plugin", "beta.plugin"))
+
         assertThat(repositoryProvider.repositoryLoadCount).isEqualTo(2)
       }
       finally {
@@ -900,6 +1695,26 @@ internal class UnifiedPluginsPageSessionTest {
       }
     }
 
+  private suspend fun assertDiskInstallRevealsPlugin(searchQuery: String?, pluginId: String) {
+    val existing = inventoryItem("existing.plugin", "Existing Plugin")
+    val provider = FixedLocalDataProvider(UnifiedPluginInventory(listOf(existing), emptyList()))
+    val installed = inventoryItem(pluginId, "Disk Plugin").model
+    val session = createSession(searchQuery, provider)
+    try {
+      val content = session.getComponent()
+      waitForSelectedPluginIds(content, setOf(existing.model.pluginId.idString))
+      val center = session.getCenterComponent(Configurable.TopComponentController.EMPTY)
+      val install = checkNotNull(snapshot(center)[PluginManagerConfigurable.PLUGIN_INSTALL_CALLBACK_DATA_KEY])
+      install.accept(PluginInstallCallbackData(file = null, pluginDescriptor = installed.getDescriptor(), restartNeeded = true))
+
+      waitForSelectedPluginIds(content, setOf(pluginId))
+      assertThat(searchField(session).text).isEmpty()
+    }
+    finally {
+      Disposer.dispose(session)
+    }
+  }
+
   private fun uiTest(action: suspend CoroutineScope.() -> Unit) {
     withForcedRespectIsShowingClientProperty {
       timeoutRunBlocking(context = Dispatchers.UiWithModelAccess, action = action)
@@ -914,6 +1729,7 @@ internal class UnifiedPluginsPageSessionTest {
     pluginStatesReadiness: suspend () -> Unit = {},
     sessionInitializationReadiness: suspend (LegacyPluginUiHost) -> Unit = { it.awaitSessionInitialization() },
     pluginUpdates: Flow<PluginUpdatesEvent> = emptyFlow(),
+    updateCheckInProgress: Flow<Boolean> = flowOf(false),
     recalculatePluginUpdates: () -> Unit = {},
     internalGroupLoader: suspend () -> UnifiedPluginInternalGroup? = { null },
     internalLoadingDelay: Duration = 100.milliseconds,
@@ -929,6 +1745,7 @@ internal class UnifiedPluginsPageSessionTest {
       repositoryDataProviderFactory = { repositoryProvider },
       marketplaceDataProviderFactory = { _, _ -> marketplaceProvider },
       pluginUpdates = pluginUpdates,
+      updateCheckInProgress = updateCheckInProgress,
       recalculatePluginUpdates = recalculatePluginUpdates,
       customizer = null,
       pluginStatesReadiness = pluginStatesReadiness,
@@ -947,6 +1764,13 @@ internal class UnifiedPluginsPageSessionTest {
     val container = JPanel()
     ComponentUtil.forceMarkAsShowing(container, true)
     withShowingChanged { container.add(component) }
+  }
+
+  private fun setMarketplaceUrl(disposable: Disposable, url: () -> String) {
+    val customization = object : MarketplaceCustomizationService by MarketplaceCustomizationService.getInstance() {
+      override fun getPluginManagerUrl(): String = url()
+    }
+    ExtensionTestUtil.maskExtensions(MarketplaceCustomizationService.EP, listOf(customization), disposable)
   }
 
   private class SpotlightSearchCaller : SpotlightPainter(JPanel(), {}) {
@@ -1032,20 +1856,27 @@ internal class UnifiedPluginsPageSessionTest {
     ).single()
   }
 
+  private fun filterActions(session: UnifiedPluginsPageSession): Array<AnAction> {
+    val header = session.getCenterComponent(Configurable.TopComponentController.EMPTY)
+    val searchComponent = componentsOfType(header, SearchFieldWithExtension::class.java).single()
+    val filterGroup = componentsOfType(searchComponent, ActionButton::class.java).last().action as ActionGroup
+    return filterGroup.getChildren(TestActionEvent.createTestEvent())
+  }
+
   private fun visibleSearchControlCount(searchComponent: JComponent): Int {
     return componentsOfType(searchComponent, ActionButton::class.java).count(ActionButton::isVisible)
   }
 
   private fun assertAdaptiveSearchWidth(header: JComponent, searchComponent: JComponent) {
     val updateAllButton = updateAllButton(header).apply { isVisible = true }
-    val settingsToolbar = header.components.single { it !== searchComponent && it !is JButton }
+    val settingsToolbar = header.components.single { it !== searchComponent && it !is JButton && it !is JLabel }
     val layout = header.layout as GridBagLayout
     val searchConstraints = layout.getConstraints(searchComponent)
     val updateAllConstraints = layout.getConstraints(updateAllButton)
     val settingsConstraints = layout.getConstraints(settingsToolbar)
     val maximumWidth = JBUI.scale(340)
-    assertThat(updateAllConstraints.gridx).isEqualTo(searchConstraints.gridx + 1)
-    assertThat(settingsConstraints.gridx).isEqualTo(updateAllConstraints.gridx + 1)
+    assertThat(settingsConstraints.gridx).isEqualTo(searchConstraints.gridx + 1)
+    assertThat(updateAllConstraints.gridx).isEqualTo(settingsConstraints.gridx + 1)
     assertThat(searchConstraints.fill).isEqualTo(GridBagConstraints.HORIZONTAL)
     assertThat(searchComponent.minimumSize.width).isLessThan(maximumWidth)
     assertThat(searchComponent.preferredSize.width).isEqualTo(maximumWidth)
@@ -1062,7 +1893,7 @@ internal class UnifiedPluginsPageSessionTest {
     header.doLayout()
 
     assertThat(searchComponent.width).isLessThan(maximumWidth)
-    assertThat(settingsToolbar.bounds.x + settingsToolbar.width).isLessThanOrEqualTo(header.width)
+    assertThat(updateAllButton.x + updateAllButton.width).isLessThanOrEqualTo(header.width)
 
     val historyToolbar = JPanel().apply {
       preferredSize = Dimension(JBUI.scale(88), header.preferredSize.height)
@@ -1087,13 +1918,17 @@ internal class UnifiedPluginsPageSessionTest {
     header.doLayout()
 
     assertThat(searchComponent.width).isEqualTo(expectedNarrowSearchWidth)
-    assertThat(updateAllButton.x - searchComponent.run { x + width }).isEqualTo(JBUI.scale(4))
-    assertThat(settingsToolbar.x - updateAllButton.run { x + width }).isEqualTo(JBUI.scale(4))
-    assertThat(settingsToolbar.bounds.x + settingsToolbar.width).isLessThanOrEqualTo(header.width)
+    assertThat(settingsToolbar.x - searchComponent.run { x + width }).isEqualTo(JBUI.scale(4))
+    assertThat(updateAllButton.x - settingsToolbar.run { x + width }).isEqualTo(JBUI.scale(4))
+    assertThat(updateAllButton.x + updateAllButton.width).isLessThanOrEqualTo(header.width)
   }
 
   private fun updateAllButton(header: JComponent): JButton {
-    return header.components.single { it is JButton } as JButton
+    return header.components.filterIsInstance<JButton>().single { it.icon !== AllIcons.Actions.Restart }
+  }
+
+  private fun restartButton(header: JComponent): JButton {
+    return header.components.filterIsInstance<JButton>().single { it.icon === AllIcons.Actions.Restart }
   }
 
   private suspend fun waitForButton(button: JButton, text: String, enabled: Boolean) {
@@ -1133,6 +1968,8 @@ internal class UnifiedPluginsPageSessionTest {
     private val enrichmentReadiness: suspend () -> Unit = {},
     private val onEnrichmentRequested: () -> Unit = {},
     private val errors: Map<PluginId, List<HtmlChunk>> = emptyMap(),
+    private val enabledStates: Map<PluginId, Boolean> = emptyMap(),
+    private val installationStates: Map<PluginId, PluginInstallationState> = emptyMap(),
   ) : UnifiedPluginLocalDataProvider {
     override suspend fun loadInventory(): UnifiedPluginInventory {
       onInventoryLoaded()
@@ -1152,9 +1989,9 @@ internal class UnifiedPluginsPageSessionTest {
         inventory = inventory,
         updates = updates,
         contentRevision = contentRevision,
-        enabledStates = plugins.associate { it.model.pluginId to true },
+        enabledStates = plugins.associate { it.model.pluginId to (enabledStates[it.model.pluginId] ?: true) },
         errors = errors,
-        installationStates = emptyMap(),
+        installationStates = installationStates,
         restrictions = emptyMap(),
       )
     }

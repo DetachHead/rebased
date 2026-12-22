@@ -41,6 +41,7 @@ internal data class PluginItemState(
   val searchVendor: String? = null,
   val searchTags: Set<String> = emptySet(),
   val updateSourceId: PluginUpdateSource? = null,
+  val suggestedGroup: SuggestedPluginGroup = SuggestedPluginGroup.Project,
 ) {
   init {
     require(contentRevision >= 0) { "Plugin content revision must not be negative" }
@@ -49,6 +50,12 @@ internal data class PluginItemState(
     }
     require(rowInput == null || modelHandle != null) { "Plugin row input requires a model handle" }
   }
+}
+
+internal enum class SuggestedPluginGroup {
+  Project,
+  StaffPicks,
+  Marketplace,
 }
 
 internal enum class BundledPluginCategoryAction {
@@ -121,6 +128,8 @@ internal sealed interface PluginSectionStatus {
   data class Failed(val error: PluginSectionError) : PluginSectionStatus
 }
 
+internal data class SessionPluginInstallGroup(val mainPluginId: PluginId, val pluginIds: List<PluginId>)
+
 internal data class PluginSectionState(
   val id: PluginSectionId,
   val title: @Nls String? = null,
@@ -129,6 +138,8 @@ internal data class PluginSectionState(
   val expanded: Boolean = false,
   val categoryGroups: List<BundledPluginCategoryGroupState> = emptyList(),
   val collapsedItemLimit: Int = COLLAPSED_ITEM_LIMIT,
+  val sessionInstallGroups: List<SessionPluginInstallGroup> = emptyList(),
+  val recentInstallGroups: List<SessionPluginInstallGroup> = sessionInstallGroups,
 ) {
   init {
     require(collapsedItemLimit > 0) { "The collapsed item limit must be positive" }

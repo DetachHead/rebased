@@ -496,12 +496,12 @@ abstract class GradleNewProjectWizardStep<ParentStep>(parent: ParentStep) :
       if (autoSelectGradleVersion) {
         dontCheckDefaultProjectSettingsVersion()
       }
-    } ?: GradleVersion.current()
+    } ?: GradleJvmSupportMatrix.suggestRecommendedGradleVersionByIdea()
     return gradleVersion.version
   }
 
   protected open fun suggestGradleVersions(): List<String> {
-    return GradleJvmSupportMatrix.getAllSupportedGradleVersionsByIdea().filter {
+    return GradleJvmSupportMatrix.getSuggestedGradleVersions().filter {
       validateJdkCompatibility(it) && validateGradleVersion(it)
     }.map { it.version }
   }

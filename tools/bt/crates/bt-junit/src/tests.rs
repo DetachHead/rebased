@@ -36,6 +36,7 @@ fn a_complete_document_is_complete() {
     };
     assert_eq!((suite.tests, suite.failures, suite.time_seconds), (2, 1, 1.5));
     assert_eq!(suite.cases.len(), 2);
+    assert_eq!(suite.cases[0].suite_name, "A");
     assert_eq!(suite.cases[0].outcome, Outcome::Passed);
     assert_eq!(suite.cases[0].time_seconds, 0.5);
     let failed = &suite.cases[1];
@@ -99,7 +100,7 @@ fn an_empty_document_is_empty_and_not_malformed() {
     for blank in ["", "   ", "\n\t", "\u{feff}", "\u{feff}\u{feff}"] {
         let report = parse_report(blank);
         assert_eq!(report.integrity.status, IntegrityStatus::Empty, "{blank:?}");
-        assert!(report.suites.is_empty());
+        assert_eq!(report.suites, []);
     }
 }
 
@@ -199,14 +200,13 @@ fn parse_keeps_document_order() {
 }
 
 #[test]
-fn the_bucketing_stub_is_recognized() {
-    let stub = parse_report(r#"<testsuites><testsuite name="Bucketing" tests="0"/></testsuites>"#);
-    assert!(stub.suites[0].bucketing_stub, "the bucketing stub was not recognized");
-    let other = parse_report(r#"<testsuites><testsuite name="Bucketing" tests="1"/></testsuites>"#);
-    assert!(
-        !other.suites[0].bucketing_stub,
-        "a suite that ran something was called a bucketing stub"
-    );
+fn the_stub_of_a_shard_without_tests_is_recognized() {
+    for name in ["Bucketing", "Sharding"] {
+        let stub = parse_report(&format!(r#"<testsuites><testsuite name="{name}" tests="0"/></testsuites>"#));
+        assert!(stub.suites[0].empty_stub, "the {name} stub was not recognized");
+        let other = parse_report(&format!(r#"<testsuites><testsuite name="{name}" tests="1"/></testsuites>"#));
+        assert!(!other.suites[0].empty_stub, "a suite that ran something was called a {name} stub");
+    }
 }
 
 // A wrapper that reported 0 and no wrapper at all are different facts, and the second is the common one.
@@ -230,6 +230,19 @@ fn the_wrapper_exit_code_is_absent_until_a_wrapper_reports_one() {
         crashed.suites[0].cases[0].failure.as_ref().map(|failure| failure.kind),
         Some(FailureKind::Error)
     );
+}
+
+// The runner writes an empty classname for a failed container, `Class Configuration`. Its message can hold the words
+// of the wrapper, and the suite stays a suite of the runner.
+#[test]
+fn a_case_with_an_empty_classname_is_no_wrapper() {
+    let report = parse_report(concat!(
+        r#"<testsuites><testsuite name="p.A" tests="1">"#,
+        r#"<testcase name="Class Configuration" classname=""><error message="Process exited with error code 1"/></testcase>"#,
+        r#"</testsuite></testsuites>"#,
+    ));
+    assert_eq!(report.suites[0].wrapper_exit_code, None);
+    assert_eq!(report.suites[0].cases[0].outcome, Outcome::Failed);
 }
 
 #[test]
@@ -300,5 +313,77 @@ fn a_simple_class_name_pattern_accepts_any_package_and_nothing_longer() {
     }
     for unmatched in ["com.example.NotAirSmokeTest", "com.example.AirSmokeTestKt"] {
         assert!(!pattern.is_match(unmatched), "{unmatched}");
+    }
+}
+
+/// The document of a run whose runner threw on `--filter a.FooTest.testBar` before its first test, as Bazel wrote it.
+/// The digest said only `exited with error code 2`, and the cause was in the log.
+#[test]
+fn a_runner_that_threw_before_its_first_test_names_the_exception_of_its_log() {
+    let report = parse_report(concat!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+        "\n<testsuites>\n",
+        r#"  <testsuite name="community+/plugins/markdown/test/tests_test" tests="1" failures="0" errors="1">"#,
+        "\n",
+        r#"    <testcase name="community+/plugins/markdown/test/tests_test" classname="" status="run" duration="3" time="3"><error message="exited with error code 2"></error></testcase>"#,
+        "\n      <system-out>\nGenerated test.log (if the file is not UTF-8, then this may be unreadable):\n<![CDATA[",
+        "Running tests via com.intellij.tests.JUnit5BazelRunner\n",
+        "WARN - a.b.Plugin - java.lang.IllegalStateException: an earlier exception of the log\n",
+        "Test filter: a.FooTest.testBar\n",
+        "java.lang.IllegalArgumentException: Class name should start with uppercase letter: testBar\n",
+        "\tat com.intellij.tests.JUnit5BazelRunner.getClassNameFilter(JUnit5BazelRunner.java:649)\n",
+        "\tat com.intellij.tests.JUnit5BazelRunner.main(JUnit5BazelRunner.java:265)]]>\n",
+        "      </system-out>\n    </testsuite>\n</testsuites>",
+    ));
+    assert!(report.integrity.is_complete(), "{:?}", report.integrity);
+    let failure = report.suites[0].cases[0].failure.as_ref().expect("a failure");
+    assert_eq!(
+        failure.message.as_deref(),
+        Some(
+            "exited with error code 2; the runner threw java.lang.IllegalArgumentException: Class name should start with \
+             uppercase letter: testBar"
+        )
+    );
+    assert_eq!(
+        failure.detail,
+        "at com.intellij.tests.JUnit5BazelRunner.getClassNameFilter(JUnit5BazelRunner.java:649)\n\
+         at com.intellij.tests.JUnit5BazelRunner.main(JUnit5BazelRunner.java:265)"
+    );
+}
+
+#[test]
+fn a_failure_with_its_own_stack_keeps_it_and_a_log_without_an_exception_changes_nothing() {
+    let report = parse_report(concat!(
+        r#"<testsuites><testsuite name="t" tests="2">"#,
+        r#"<testcase name="t" classname=""><error message="exited with error code 1">at p.A.run</error></testcase>"#,
+        r#"<system-out><![CDATA[java.lang.IllegalStateException: not the cause]]></system-out>"#,
+        r#"</testsuite><testsuite name="u" tests="1">"#,
+        r#"<testcase name="u" classname=""><error message="exited with error code 1"/></testcase>"#,
+        r#"<system-out><![CDATA[the JVM ran out of disk]]></system-out>"#,
+        r#"</testsuite></testsuites>"#,
+    ));
+    let failure = |suite: usize| report.suites[suite].cases[0].failure.clone().expect("a failure");
+    assert_eq!(failure(0).message.as_deref(), Some("exited with error code 1"));
+    assert_eq!(failure(0).detail, "at p.A.run");
+    assert_eq!(failure(1).message.as_deref(), Some("exited with error code 1"));
+    assert_eq!(failure(1).detail, "");
+}
+
+#[test]
+fn an_exception_line_is_a_dotted_throwable_name() {
+    for line in [
+        "java.lang.IllegalArgumentException: text",
+        "java.lang.OutOfMemoryError",
+        "a.b.Outer$InnerException: x",
+    ] {
+        assert!(is_exception_line(line), "{line}");
+    }
+    for line in [
+        "IllegalArgumentException: text",
+        "WARN - a.b.Plugin - java.lang.X: y",
+        "a.b.NotACause: x",
+        "Test filter: a.FooTest",
+    ] {
+        assert!(!is_exception_line(line), "{line}");
     }
 }

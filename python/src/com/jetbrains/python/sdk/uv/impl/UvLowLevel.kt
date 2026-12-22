@@ -2,6 +2,7 @@
 package com.jetbrains.python.sdk.uv.impl
 
 import com.intellij.platform.eel.EelApi
+import com.intellij.platform.eel.provider.equalsMayBeUsingMachine
 import com.intellij.platform.eel.provider.getEelDescriptor
 import com.intellij.python.community.execService.Args
 import com.intellij.python.pyproject.PyDependencyGroup
@@ -40,7 +41,6 @@ import kotlin.io.path.pathString
 private const val NO_METADATA_MESSAGE = "does not contain a PEP 723 metadata tag"
 private const val OUTDATED_ENV_MESSAGE = "The environment is outdated"
 private const val SUPPORTED_SYNC_SCHEMA_VERSION = "preview"
-private val versionRegex = Regex("(\\d+\\.\\d+)\\.\\d+-.+\\s")
 
 private class UvLowLevelImpl<P : PathHolder>(
   private val cwd: Path?,
@@ -130,23 +130,16 @@ private class UvLowLevelImpl<P : PathHolder>(
   }
 
   override suspend fun listSupportedPythonVersions(versionRequest: String?): PyResult<List<Version>> {
-    val args = mutableListOf("python", "list")
+    val args = mutableListOf("python", "list", "--output-format", "json")
 
     if (versionRequest != null) {
       args += versionRequest
     }
 
     val out = uvCli.runUv(cwd, venvPath, false, *args.toTypedArray()).getOr { return it }
-    val matches = versionRegex.findAll(out)
 
     return PyResult.success(
-      matches.map {
-        Version.parse(
-          it.groupValues[1],
-          strict = false
-        )
-      }
-        .toSet()
+      PipParseUtils.parsePythonListResult(out)
         .toList()
         .sortedDescending()
     )
@@ -419,7 +412,7 @@ internal fun <P : PathHolder> createUvLowLevel(cwd: Path?, uvCli: UvCli<P>, venv
   UvLowLevelImpl(cwd, venvPath, uvCli, uvCli.fileSystem)
 
 internal suspend fun createUvLowLevelOnEel(eelApi: EelApi, cwd: Path? = null): PyResult<UvLowLevel<PathHolder.Eel>> {
-  check(cwd == null || cwd.getEelDescriptor() == eelApi.descriptor) { "$cwd is not on $eelApi" }
+  check(cwd == null || cwd.getEelDescriptor().equalsMayBeUsingMachine(eelApi.descriptor)) { "$cwd is not on $eelApi" }
   return validateAndCreateUvCli(null, EelFileSystem(eelApi)).mapSuccess { createUvLowLevel(cwd, it) }
 }
 

@@ -20,7 +20,8 @@ internal enum class GhosttyResult(val code: Int) {
   NO_VALUE(-4),
   IO_ERROR(-5),
   LIMIT_EXCEEDED(-6),
-  REJECTED(-7);
+  REJECTED(-7),
+  UNSUPPORTED(-8);
 
   companion object {
     /** Map a raw C result code; any unmodeled code is coerced to [INVALID_VALUE] (i.e. a failure). */
@@ -33,6 +34,7 @@ internal enum class GhosttyResult(val code: Int) {
       -5 -> IO_ERROR
       -6 -> LIMIT_EXCEEDED
       -7 -> REJECTED
+      -8 -> UNSUPPORTED
       else -> INVALID_VALUE
     }
   }
@@ -83,8 +85,8 @@ internal enum class GhosttyStyleColorTag(val code: Int) {
 }
 
 /**
- * `GhosttySgrUnderline` (sgr.h) — a cell's underline style, read from
- * `GhosttyStyle.underline` (style.h).
+ * `GhosttySgrUnderline` (sgr.h) — a cell's underline style, read from the
+ * [GhosttyStyleFlags.UNDERLINE_MASK] bits of `GhosttyStyle.flags` (style.h).
  */
 internal enum class GhosttySgrUnderline(val code: Int) {
   NONE(0),
@@ -114,6 +116,7 @@ internal enum class GhosttyTerminalData(val code: Int) {
   ROWS(2),
   CURSOR_X(3),
   CURSOR_Y(4),
+  /** Reads a `GhosttyTerminalScreen`, a C `int` enum. The value 1 is the alternate screen. */
   ACTIVE_SCREEN(6),
   CURSOR_VISIBLE(7),
   /** Reads a `uint8_t` bitmask of `GHOSTTY_KITTY_KEY_*`, the Kitty keyboard protocol flags in effect. */
@@ -174,18 +177,29 @@ internal enum class GhosttyRowData(val code: Int) {
 
 /** `GhosttyTerminalOption` (terminal.h) — key for `ghostty_terminal_set`. */
 internal enum class GhosttyTerminalOption(val code: Int) {
-  WRITE_PTY(1),
-  BELL(2),
-  COLOR_SCHEME(7),
-  COLOR_FOREGROUND(11),
-  COLOR_BACKGROUND(12),
-  COLOR_PALETTE(14),
-  DEFAULT_CURSOR_STYLE(22),
-  DEFAULT_CURSOR_BLINK(23),
-  SCROLLBACK_MAX_BYTES(27),
-  PROGRESS_REPORT(30),
-  TERMINFO_NAME(37),
-  RESIZE_PULL_SCROLLBACK(40),
+  WRITE_PTY(2),
+  BELL(3),
+  XTVERSION(5),
+  SIZE(7),
+  COLOR_SCHEME(8),
+  COLOR_FOREGROUND(12),
+  COLOR_BACKGROUND(13),
+  COLOR_PALETTE(15),
+  /** Takes a `uint64_t*`; zero disables the Kitty graphics protocol entirely. */
+  KITTY_IMAGE_STORAGE_LIMIT(16),
+  DEFAULT_CURSOR_STYLE(23),
+  DEFAULT_CURSOR_BLINK(24),
+  /** Takes a `bool*`; false disables the Glyph protocol entirely. */
+  GLYPH_PROTOCOL(25),
+  CLIPBOARD_WRITE(27),
+  SCROLLBACK_MAX_BYTES(28),
+  PROGRESS_REPORT(31),
+  /** Takes a `size_t*`; the largest unfinished input that a snapshot carries. Zero turns the tracking off. */
+  CONTINUATION_MAX_BYTES(32),
+  TERMINFO_NAME(38),
+  /** Takes a `size_t*`; the largest decoded size of one Kitty clipboard write (OSC 5522). */
+  CLIPBOARD_WRITE_MAX_BYTES(40),
+  RESIZE_PULL_SCROLLBACK(41),
 }
 
 /** `GhosttyTerminalProgressState` (terminal.h) — the state of an `OSC 9;4` progress report. */
@@ -198,8 +212,8 @@ internal enum class GhosttyTerminalProgressState(val code: Int) {
 
   companion object {
     /**
-     * Map a raw C progress-state code, or null for one this bridge does not model — i.e. a state added to
-     * the (pre-1.0) C API after this enum was written. Such a report is dropped rather than guessed at:
+     * Map a raw C progress-state code, or null for one this bridge does not model — i.e. a state that a
+     * later library version adds. Such a report is dropped rather than guessed at:
      * for an unknown state neither hiding nor showing progress is a safe default.
      */
     fun of(code: Int): GhosttyTerminalProgressState? = when (code) {
@@ -211,6 +225,33 @@ internal enum class GhosttyTerminalProgressState(val code: Int) {
       else -> null
     }
   }
+}
+
+/** `GhosttyClipboardLocation` (terminal.h) — the destination of a clipboard write. */
+internal enum class GhosttyClipboardLocation(val code: Int) {
+  STANDARD(0),
+  SELECTION(1),
+  PRIMARY(2);
+
+  companion object {
+    /** Maps a raw C code, or returns null for a location that a later library version adds. */
+    fun of(code: Int): GhosttyClipboardLocation? = when (code) {
+      0 -> STANDARD
+      1 -> SELECTION
+      2 -> PRIMARY
+      else -> null
+    }
+  }
+}
+
+/** `GhosttyClipboardWriteResult` (terminal.h) — the result in the reply to a clipboard write. */
+internal enum class GhosttyClipboardWriteResult(val code: Int) {
+  SUCCESS(0),
+  DENIED(1),
+  UNSUPPORTED(2),
+  BUSY(3),
+  INVALID_DATA(4),
+  IO_ERROR(5),
 }
 
 /**
@@ -237,17 +278,14 @@ internal enum class GhosttyRenderStateRowData(val code: Int) {
 
 /** `GhosttyRenderStateRowOption` (render.h) — key for `ghostty_render_state_row_set`. */
 internal enum class GhosttyRenderStateRowOption(val code: Int) {
-  DIRTY(0),
+  DIRTY(1),
 }
 
 /**
- * `GhosttyRenderStateCursorVisualStyle` (render.h) — the shape the renderer would draw the cursor.
- *
- * Also doubles as the input value for [GhosttyTerminalOption.DEFAULT_CURSOR_STYLE]
- * (`GhosttyTerminalCursorStyle`, terminal.h): the two C enums share this exact numeric layout, so
- * one Kotlin enum serves both the render-state read and the default-cursor-style write.
+ * `GhosttyCursorStyle` (types.h) — the shape of the cursor. It is the value of
+ * [GhosttyRenderStateData.CURSOR_VISUAL_STYLE] and the input of [GhosttyTerminalOption.DEFAULT_CURSOR_STYLE].
  */
-internal enum class GhosttyCursorVisualStyle(val code: Int) {
+internal enum class GhosttyCursorStyle(val code: Int) {
   BAR(0),
   BLOCK(1),
   UNDERLINE(2),
@@ -255,7 +293,7 @@ internal enum class GhosttyCursorVisualStyle(val code: Int) {
 
   companion object {
     /** Map a raw C visual-style code; any unmodeled code is coerced to [BLOCK]. */
-    fun of(code: Int): GhosttyCursorVisualStyle = when (code) {
+    fun of(code: Int): GhosttyCursorStyle = when (code) {
       0 -> BAR
       1 -> BLOCK
       2 -> UNDERLINE
@@ -267,7 +305,7 @@ internal enum class GhosttyCursorVisualStyle(val code: Int) {
 
 /** `GhosttyRenderStateOption` (render.h) — key for `ghostty_render_state_set`. */
 internal enum class GhosttyRenderStateOption(val code: Int) {
-  DIRTY(0),
+  DIRTY(1),
 }
 
 /** `GhosttyRenderStateDirty` (render.h) — global dirty level a render state reports after update. */
@@ -289,7 +327,7 @@ internal enum class GhosttyRenderStateDirty(val code: Int) {
 
 /** `GhosttySysOption` (sys.h) — key for `ghostty_sys_set`. */
 internal enum class GhosttySysOption(val code: Int) {
-  LOG(2),
+  LOG(3),
 }
 
 /** `GhosttySysLogLevel` (sys.h) — severity of a message delivered to the sys log callback. */
@@ -331,6 +369,23 @@ internal object GhosttyMods {
   const val NUM_LOCK: Int = 1 shl 5
 }
 
+/**
+ * `GhosttyStyleFlags` (style.h) bit values — the `uint16_t` attribute bits of `GhosttyStyle.flags`.
+ * Only the attributes that the bridge reads are listed.
+ */
+internal object GhosttyStyleFlags {
+  const val BOLD: Int = 1 shl 0
+  const val ITALIC: Int = 1 shl 1
+  const val FAINT: Int = 1 shl 2
+  const val BLINK: Int = 1 shl 3
+  const val INVERSE: Int = 1 shl 4
+  const val INVISIBLE: Int = 1 shl 5
+
+  /** The underline style ([GhosttySgrUnderline]) is the 3-bit field at this bit position. */
+  const val UNDERLINE_SHIFT: Int = 8
+  const val UNDERLINE_MASK: Int = 0x7 shl UNDERLINE_SHIFT
+}
+
 /** `GhosttyMouseAction` (mouse/event.h) — what happened to the mouse. */
 internal enum class GhosttyMouseAction(val code: Int) {
   PRESS(0),
@@ -348,17 +403,19 @@ internal enum class GhosttyMouseButton(val code: Int) {
   FIVE(5),
 }
 
-/** `GhosttyKeyEncoderOption` (key/encoder.h) — key for `ghostty_key_encoder_setopt`. */
+/** `GhosttyKeyEncoderOption` (key/encoder.h) — key for `ghostty_key_encoder_set`. */
 @Suppress("unused") // the complete option set is the API, referenced or not
 internal enum class GhosttyKeyEncoderOption(val code: Int) {
-  CURSOR_KEY_APPLICATION(0),
-  KEYPAD_KEY_APPLICATION(1),
-  IGNORE_KEYPAD_WITH_NUMLOCK(2),
-  ALT_ESC_PREFIX(3),
-  MODIFY_OTHER_KEYS_STATE_2(4),
-  KITTY_FLAGS(5),
-  MACOS_OPTION_AS_ALT(6),
-  BACKARROW_KEY_MODE(7),
+  /** Not a real option: `ghostty_key_encoder_set` rejects it. */
+  INVALID(0),
+  CURSOR_KEY_APPLICATION(1),
+  KEYPAD_KEY_APPLICATION(2),
+  IGNORE_KEYPAD_WITH_NUMLOCK(3),
+  ALT_ESC_PREFIX(4),
+  MODIFY_OTHER_KEYS_STATE_2(5),
+  KITTY_FLAGS(6),
+  MACOS_OPTION_AS_ALT(7),
+  BACKARROW_KEY_MODE(8),
 }
 
 /** `GhosttyOptionAsAlt` (key/encoder.h) — the C `int` value of [GhosttyKeyEncoderOption.MACOS_OPTION_AS_ALT]. */
@@ -369,13 +426,13 @@ internal enum class GhosttyOptionAsAlt(val code: Int) {
   RIGHT(3),
 }
 
-/** `GhosttyMouseEncoderOption` (mouse/encoder.h) — key for `ghostty_mouse_encoder_setopt`. */
+/** `GhosttyMouseEncoderOption` (mouse/encoder.h) — key for `ghostty_mouse_encoder_set`. */
 internal enum class GhosttyMouseEncoderOption(val code: Int) {
-  EVENT(0),
-  FORMAT(1),
-  SIZE(2),
-  ANY_BUTTON_PRESSED(3),
-  TRACK_LAST_CELL(4),
+  EVENT(1),
+  FORMAT(2),
+  SIZE(3),
+  ANY_BUTTON_PRESSED(4),
+  TRACK_LAST_CELL(5),
 }
 
 /**

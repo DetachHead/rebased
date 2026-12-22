@@ -6,6 +6,7 @@ language-server.*
 intellij.air.frontend.session.view.tests
 intellij.ant.jps.tests
 intellij.ant.tests
+intellij.builtInHelp.tests
 intellij.commander.tests
 intellij.completionMlRanking.tests
 intellij.completionMlRankingModels.tests
@@ -83,6 +84,7 @@ intellij.mermaid.tests
 intellij.notebooks.visualization.tests
 intellij.performanceTesting.tests
 intellij.performanceTesting.ui.tests
+intellij.platform.analysis.impl.tests
 intellij.platform.backend.observation.tests
 intellij.platform.buildScripts.productDsl.tests
 intellij.platform.buildScripts.runtimeModuleRepository.tests
@@ -115,6 +117,7 @@ intellij.platform.externalSystem.tests
 intellij.platform.icons.impl.intellij.tests
 intellij.platform.ide.concurrency.tests
 intellij.platform.ide.impl.tests
+intellij.platform.ide.initialConfigImport.tests
 intellij.platform.ide.nonModalWelcomeScreen.tests
 intellij.platform.ide.util.io.native.tests
 intellij.platform.ijent.tests
@@ -199,6 +202,7 @@ intellij.python.community.execService.tests
 intellij.python.community.junit5Tests.framework
 intellij.python.community.services.internal.impl.tests
 intellij.python.community.services.shared.tests
+intellij.python.devkit.tests
 intellij.python.mcp.tests
 intellij.python.processOutput.frontend.tests
 intellij.python.pyproject.tests

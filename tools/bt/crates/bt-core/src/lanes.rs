@@ -3,42 +3,44 @@
 //! The lane table is data, in a JSON file an area names in `bt.json`, because it has readers outside Rust: a
 //! product's own tests can compare it with the BUILD files. See [`Lanes`] for the shape.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::Path;
 
 use refusal::Refusal;
 use serde::{Deserialize, Deserializer};
 
-use crate::areas::Areas;
+use crate::accio::parse_files;
+use crate::areas::{Area, Areas};
+use crate::class_time_budget::ClassTimeBudget;
 use crate::exit::fail_infra;
-use crate::runtime::{Platform, Runtime, repo_file};
+use crate::modules::Layout;
+use crate::rule_calls::rule_calls;
+use crate::runtime::{Platform, Runtime, par_map, read_text, repo_file};
 use crate::selector::Resolution;
 
 /// One lane table, a flat object. Only `lanes` is required:
 ///
 /// - `lanes`: every lane in declared order, which is the order a caller sees in the "Known lanes" refusal. Each
-///   is a [`LaneSpec`]. An IDE-launching lane also carries its catalog name, its test label and its JUnit tag,
-///   which the Air UI-lane controller and its trace planner read instead of a table of their own.
-/// - `integrationCategoryTags`: what an integration target of the area *is*, and what a broad run excludes. The
-///   CI exclusion of the area should be this list, so it stays correct when a lane is added.
+///   is a [`LaneSpec`]. An IDE-launching lane also carries its catalog name and its test label, which the Air
+///   UI-lane controller and its trace planner read instead of a table of their own.
+/// - `tags`: every Bazel tag a test target of the area may carry, each a [`TagSpec`]. It is the one description of
+///   them. The area's own tests hold the BUILD files to it, and [`Lanes::parse`] refuses a table whose lanes and
+///   tags disagree. The categories with an exclusion reason, in table order, are what a lane with all of them
+///   excludes. A multi-target run that the caller spelled out excludes them except the `fast-lane` ones. The CI
+///   exclusion of the area should be the `ci` ones, so it stays correct when a lane is added. Adding a
+///   `dedicated-suite` category before its build configuration exists would leave the suite running nowhere.
 /// - `integrationRoot`: the target pattern prefix of the integration tree. A multi-target run the caller spelled
 ///   out inside it is asking for exactly those tests, so [`wildcard_guards`] keeps their tags.
-/// - `propertyTag`: marks the property-test targets. Neither a category nor an integration lane: it selects a lane
-///   of its own and, through `dedicatedSuiteTags`, keeps those targets out of the broad runs.
-/// - `dedicatedSuiteTags`: what a broad run skips because a suite of its own owns those targets: its own lane
-///   here, its own build configuration on CI. Adding a tag before its build configuration exists would leave the
-///   suite running nowhere.
-/// - `excludedTestLibs`: the `*_test_lib` library behind each target a broad run excludes, which a lane with
-///   `buildsExcludedTestLibs` compiles in a second spawn. The library and not the `*_test` rule: an IDE-launching
-///   rule declares the assembled dev distribution as `data`, and building the rule recomposes it. A tag filter
-///   cannot select a library, so the area's own test keeps this list equal to the tagged targets.
-/// - The suite catalog, all three or none ([`Catalog`]): `flowProfileDir`, where the flow catalog generator writes
+/// - The suite catalog, both or none ([`Catalog`]): `flowProfileDir`, where the flow catalog generator writes
 ///   one document per generated suite; `flowTextDir`, where the flow text generator writes one plain-text rendering
-///   per story flow; `authoredSuitesFile`, the committed copy of the authored suites.
-/// - `specDir` and `laneWideModules`: what the Air UI-lane controller joins a changed path through: where the
-///   specs live, and every JPS module that holds the lane harness, with the lanes it serves (`[]` is every lane).
-///   This crate reads neither.
+///   per story flow.
+/// - `specDir`, `laneWideModules`, `laneWidePaths` and `declarationReach`: what the Air UI-lane controller joins a
+///   changed path through. `specDir` is where the specs live. `laneWideModules` names every JPS module that holds the
+///   lane harness, with the lanes it serves (`[]` is every lane). `laneWidePaths` names every harness file or
+///   directory that no module of the area holds, by its repo-relative path, in the same shape. `declarationReach`
+///   names the harness modules whose Kotlin sources the controller joins by declaration, each a [`DeclarationReach`].
+///   This crate reads none of them.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Lanes {
@@ -47,30 +49,42 @@ pub struct Lanes {
     #[serde(default)]
     flow_text_dir: Option<String>,
     #[serde(default)]
-    authored_suites_file: Option<String>,
-    #[serde(default)]
     spec_dir: Option<String>,
     #[serde(default)]
     integration_root: Option<String>,
     #[serde(default)]
-    integration_category_tags: Vec<String>,
-    #[serde(default)]
-    property_tag: Option<String>,
-    #[serde(default)]
-    dedicated_suite_tags: Vec<String>,
-    #[serde(default)]
-    excluded_test_libs: Vec<String>,
+    tags: Vec<TagSpec>,
     #[serde(default)]
     lane_wide_modules: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    lane_wide_paths: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    declaration_reach: BTreeMap<String, DeclarationReach>,
     lanes: Vec<LaneSpec>,
 }
 
-/// The suite catalog of a lane table: the three paths the suite join reads, all repo-relative.
+/// A harness module whose Kotlin sources the Air UI-lane controller joins by declaration: a changed declaration reaches
+/// the suites whose requests reach it, and only a declaration that every suite reaches is lane-wide. All paths are
+/// repo-relative.
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeclarationReach {
+    /// The source directories of the module, and those of the modules that call into it inside the IDE.
+    pub sources: Vec<String>,
+    /// The module descriptors whose classes the IDE creates by itself, such as a service or an HTTP handler.
+    pub descriptors: Vec<String>,
+    /// The simple name of the sealed type of every request that the server decodes.
+    pub request_type: String,
+    /// The flow vocabulary file of the module, which the controller joins by its entries.
+    #[serde(default)]
+    pub vocabulary: Option<String>,
+}
+
+/// The suite catalog of a lane table: the two paths the suite join reads, both repo-relative.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Catalog<'a> {
     pub flow_profile_dir: &'a str,
     pub flow_text_dir: &'a str,
-    pub authored_suites_file: &'a str,
 }
 
 /// One lane: the targets it runs and the flags that are its definition.
@@ -85,14 +99,17 @@ pub struct LaneSpec {
     #[serde(rename = "target", deserialize_with = "one_or_many")]
     pub targets: Vec<String>,
     pub extra: Vec<String>,
-    /// The count this lane must run with when the throughput default is wrong for it. `None` is "no opinion",
-    /// which is different from 1.
+    /// The class-time guard for a full, unfiltered run of this lane.
+    #[serde(default)]
+    pub class_time_budget: Option<ClassTimeBudget>,
+    /// Whether the lane runs each target in one shard, whatever its `shard_count`: `"shards": 1` in the table. The
+    /// table takes no other count, because the `shard_count` of the `BUILD.bazel` of a target gives its shards.
     ///
     /// An IDE-launching lane is one execution slot: each shard is another test JVM and another IDE. Flow lanes
     /// rely on one shared IDE, while GUI-chat may also own the physical pointer. A VM lease serialises *callers*
     /// and cannot see a shard split inside one invocation, so these lanes pin one shard explicitly.
-    #[serde(default)]
-    pub shards: Option<u32>,
+    #[serde(default, rename = "shards", deserialize_with = "one_shard")]
+    pub unsharded: bool,
     /// The Bazel tag that marks this lane's one target, for an IDE-launching lane. The module holding a lane's
     /// test classes *is* the lane, so a lane tag plus `--test_tag_filters` is the whole mechanism, with no
     /// `JB_TEST_JUNIT5_FILTERS` anywhere.
@@ -101,17 +118,70 @@ pub struct LaneSpec {
     /// The flow catalog's name for this lane (`UI_REAL`), for an IDE-launching lane.
     #[serde(default)]
     pub catalog_lane: Option<String>,
+    /// The flow catalog's name for the suites of an explicit-only lane (`UI_PERF`). A suite document of this lane
+    /// belongs to the lane, and no changed path, flow or suite id reaches it (decision 2026-10-04-the-live-lane-runs-real-agents-in-a-linux-guest). A lane states this or
+    /// [`LaneSpec::catalog_lane`], never both.
+    #[serde(default)]
+    pub document_lane: Option<String>,
     /// The one test target of an IDE-launching lane, for a caller that has a resolved label and asks whose lane
     /// it is.
     #[serde(default)]
     pub test_label: Option<String>,
-    /// The JUnit tag an IDE-launching lane's suites carry, which is how a daemon that holds every lane's classpath
-    /// selects a lane. A Bazel run has no use for it, because the lane's Bazel tag already selects its one module.
-    #[serde(default)]
-    pub junit_tag: Option<String>,
-    /// Whether the lane compiles `excludedTestLibs` in a second spawn; see [`LaneSpec::build_only`].
+    /// Whether the lane compiles the libraries of the targets that it excludes in a second spawn; see
+    /// [`LaneSpec::build_only`].
     #[serde(default)]
     builds_excluded_test_libs: bool,
+}
+
+/// One Bazel tag of the area's test targets, as the lane table describes it.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TagSpec {
+    pub name: String,
+    pub axis: TagAxis,
+    /// Why a broad run excludes the targets that carry the tag, or `None` when it runs them. A category only: the
+    /// category of a lane tag carries the exclusion.
+    #[serde(default)]
+    pub excluded_from_broad_runs: Option<BroadRunExclusion>,
+    /// The category that every target of a lane tag also carries. A lane tag only.
+    #[serde(default)]
+    pub category: Option<String>,
+    /// One or two sentences for a reader of the table.
+    pub description: String,
+}
+
+/// The two axes of the tags. A target carries exactly one category, and a lane tag when an IDE-launching lane owns it.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum TagAxis {
+    /// What the target is, and whether a broad run excludes it.
+    Category,
+    /// Which IDE-launching lane the target is. The only thing a lane selects by.
+    Lane,
+}
+
+/// Why a broad run excludes a category.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum BroadRunExclusion {
+    /// The `testTagFilters` of the CI configurations name the tag. That configuration lives outside the repository,
+    /// so a target of the category cannot run on a CI agent of the main configuration.
+    Ci,
+    /// A lane and a CI configuration of its own run the targets.
+    DedicatedSuite,
+    /// Only the lanes that name the tag exclude the targets, for their cost. A multi-target run that the caller spelled
+    /// out and the CI configurations run them, so a directory selector still runs what the default loop leaves out.
+    FastLane,
+}
+
+/// The `shards` of a lane: only 1, which is an unsharded lane.
+fn one_shard<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    match u32::deserialize(deserializer)? {
+        1 => Ok(true),
+        shards => Err(serde::de::Error::custom(format!(
+            "a lane names {shards} shards; a lane names only 1, and the shard_count of the BUILD.bazel of a target gives its shards"
+        ))),
+    }
 }
 
 /// A string or an array of strings, as a list.
@@ -136,11 +206,104 @@ impl Lanes {
     /// Parses a lane table, and answers why it is not one otherwise.
     pub fn parse(text: &str) -> Result<Self, String> {
         let lanes: Self = serde_json::from_str(text).map_err(|error| error.to_string())?;
-        let catalog = [&lanes.flow_profile_dir, &lanes.flow_text_dir, &lanes.authored_suites_file];
-        if catalog.iter().any(|path| path.is_some()) && catalog.iter().any(|path| path.is_none()) {
-            return Err("a suite catalog names flowProfileDir, flowTextDir and authoredSuitesFile together".to_owned());
+        if lanes.flow_profile_dir.is_some() != lanes.flow_text_dir.is_some() {
+            return Err("a suite catalog names flowProfileDir and flowTextDir together".to_owned());
+        }
+        for lane in &lanes.lanes {
+            if let Some(budget) = &lane.class_time_budget {
+                budget.validate()?;
+            }
+        }
+        lanes.check_tags()?;
+        lanes.check_document_lanes()?;
+        if let Some(module) = lanes
+            .declaration_reach
+            .keys()
+            .find(|module| !lanes.lane_wide_modules.contains_key(*module))
+        {
+            return Err(format!(
+                "declarationReach names {module}, which laneWideModules does not name: the reach narrows a harness module"
+            ));
         }
         Ok(lanes)
+    }
+
+    /// Refuses a lane that is reached and explicit-only at once, a document lane of a lane that launches no IDE, and a
+    /// suite lane that two lanes name.
+    fn check_document_lanes(&self) -> Result<(), String> {
+        let mut named = BTreeSet::new();
+        for lane in &self.lanes {
+            if let Some(document_lane) = &lane.document_lane {
+                if lane.catalog_lane.is_some() {
+                    return Err(format!(
+                        "the lane {} states catalogLane and documentLane; a lane is reached or explicit-only, never both",
+                        lane.name
+                    ));
+                }
+                if lane.integration_tag.is_none() {
+                    return Err(format!(
+                        "the lane {} states the documentLane {document_lane} and launches no IDE",
+                        lane.name
+                    ));
+                }
+            }
+            for suite_lane in lane.catalog_lane.iter().chain(&lane.document_lane) {
+                if !named.insert(suite_lane.as_str()) {
+                    return Err(format!("two lanes name the suite lane {suite_lane}"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The tags and the lanes agree: each tag is described once, a lane tag names a described category and a lane
+    /// that selects by it, and a lane selects by a described lane tag.
+    fn check_tags(&self) -> Result<(), String> {
+        let mut names = BTreeSet::new();
+        for tag in &self.tags {
+            if !names.insert(tag.name.as_str()) {
+                return Err(format!("the tag {} is described twice", tag.name));
+            }
+            match tag.axis {
+                TagAxis::Category => {
+                    if tag.category.is_some() {
+                        return Err(format!("the category {} names a category of its own", tag.name));
+                    }
+                }
+                TagAxis::Lane => {
+                    let category = tag
+                        .category
+                        .as_deref()
+                        .ok_or_else(|| format!("the lane tag {} names no category", tag.name))?;
+                    if !self.category_tags().any(|spec| spec.name == category) {
+                        return Err(format!(
+                            "the lane tag {} names the category {category}, which the table does not describe",
+                            tag.name
+                        ));
+                    }
+                    if tag.excluded_from_broad_runs.is_some() {
+                        return Err(format!(
+                            "the lane tag {} carries an exclusion; its category {category} carries it",
+                            tag.name
+                        ));
+                    }
+                    if !self.lanes.iter().any(|lane| lane.integration_tag.as_deref() == Some(&tag.name)) {
+                        return Err(format!("the lane tag {} selects no lane", tag.name));
+                    }
+                }
+            }
+        }
+        for lane in &self.lanes {
+            if let Some(tag) = &lane.integration_tag
+                && !self.lane_tags().any(|spec| &spec.name == tag)
+            {
+                return Err(format!(
+                    "the lane {} selects by {tag}, which the table describes as no lane tag",
+                    lane.name
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Reads the lane table at a repo-relative path.
@@ -179,6 +342,14 @@ impl Lanes {
         self.lanes.iter().find(|lane| lane.catalog_lane.as_deref() == Some(catalog_lane))
     }
 
+    /// The lane of a suite document whose lane is `suite_lane`: a catalog lane, or the document lane of an
+    /// explicit-only lane.
+    pub fn by_suite_lane(&self, suite_lane: &str) -> Option<&LaneSpec> {
+        self.lanes
+            .iter()
+            .find(|lane| lane.catalog_lane.as_deref() == Some(suite_lane) || lane.document_lane.as_deref() == Some(suite_lane))
+    }
+
     /// Every catalog lane name, sorted.
     pub fn catalog_lane_names(&self) -> Vec<&str> {
         let mut names: Vec<&str> = self.lanes.iter().filter_map(|lane| lane.catalog_lane.as_deref()).collect();
@@ -191,7 +362,6 @@ impl Lanes {
         Some(Catalog {
             flow_profile_dir: self.flow_profile_dir.as_deref()?,
             flow_text_dir: self.flow_text_dir.as_deref()?,
-            authored_suites_file: self.authored_suites_file.as_deref()?,
         })
     }
 
@@ -203,20 +373,24 @@ impl Lanes {
         self.integration_root.as_deref()
     }
 
-    pub fn integration_category_tags(&self) -> &[String] {
-        &self.integration_category_tags
+    /// Every tag a test target of the area may carry, in table order.
+    pub fn tags(&self) -> &[TagSpec] {
+        &self.tags
     }
 
-    pub fn property_tag(&self) -> Option<&str> {
-        self.property_tag.as_deref()
+    /// The tag of this name, or `None` for one the table does not describe.
+    pub fn tag(&self, name: &str) -> Option<&TagSpec> {
+        self.tags.iter().find(|tag| tag.name == name)
     }
 
-    pub fn dedicated_suite_tags(&self) -> &[String] {
-        &self.dedicated_suite_tags
+    /// The category axis, in table order.
+    pub fn category_tags(&self) -> impl Iterator<Item = &TagSpec> {
+        self.tags.iter().filter(|tag| tag.axis == TagAxis::Category)
     }
 
-    pub fn excluded_test_libs(&self) -> &[String] {
-        &self.excluded_test_libs
+    /// The lane axis, in table order.
+    pub fn lane_tags(&self) -> impl Iterator<Item = &TagSpec> {
+        self.tags.iter().filter(|tag| tag.axis == TagAxis::Lane)
     }
 
     /// The lanes a harness module serves, `[]` meaning every lane, or `None` when the module is not the harness.
@@ -232,9 +406,46 @@ impl Lanes {
             .map(|(module, lanes)| (module.as_str(), lanes.as_slice()))
     }
 
-    /// The tags a broad local run excludes: the categories, then the dedicated suites.
-    fn broad_run_excluded_tags(&self) -> impl Iterator<Item = &String> {
-        self.integration_category_tags.iter().chain(&self.dedicated_suite_tags)
+    /// The harness directory that holds a repo-relative path, with the lanes it serves (`[]` meaning every lane), or
+    /// `None` when no harness directory holds the path. A directory holds itself and every path under it. When two
+    /// directories hold the path, the longer one answers.
+    pub fn lane_wide_path_lanes(&self, path: &str) -> Option<(&str, &[String])> {
+        self.lane_wide_paths()
+            .filter(|(directory, _)| {
+                path.strip_prefix(directory)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            })
+            .max_by_key(|(directory, _)| directory.len())
+    }
+
+    /// How the controller joins the Kotlin sources of a harness module by declaration, or `None` when every path of
+    /// the module is lane-wide.
+    pub fn declaration_reach(&self, module: &str) -> Option<&DeclarationReach> {
+        self.declaration_reach.get(module)
+    }
+
+    pub fn lane_wide_paths(&self) -> impl Iterator<Item = (&str, &[String])> {
+        self.lane_wide_paths
+            .iter()
+            .map(|(directory, lanes)| (directory.as_str(), lanes.as_slice()))
+    }
+
+    /// The tags a broad local run excludes: the categories with an exclusion reason, in table order.
+    pub fn broad_run_excluded_tags(&self) -> impl Iterator<Item = &String> {
+        self.category_tags()
+            .filter(|tag| tag.excluded_from_broad_runs.is_some())
+            .map(|tag| &tag.name)
+    }
+
+    /// The tags [`wildcard_guards`] excludes: the categories with an exclusion reason other than
+    /// [`BroadRunExclusion::FastLane`], in table order.
+    fn wildcard_excluded_tags(&self) -> impl Iterator<Item = &String> {
+        self.category_tags()
+            .filter(|tag| {
+                tag.excluded_from_broad_runs
+                    .is_some_and(|exclusion| exclusion != BroadRunExclusion::FastLane)
+            })
+            .map(|tag| &tag.name)
     }
 
     /// The one `--test_tag_filters` value a broad local run carries.
@@ -252,7 +463,8 @@ fn tag_exclusions<'t>(tags: impl Iterator<Item = &'t String>) -> String {
 }
 
 impl LaneSpec {
-    /// The labels of a second bazel spawn that compiles what this lane excludes from its run.
+    /// The labels of a second bazel spawn that compiles what this lane excludes from its run: the
+    /// [`excluded_test_libs`] of its area.
     ///
     /// `--build_tests_only` builds only the test targets bazel is going to run, so a `--test_tag_filters` exclusion
     /// drops those targets from the *build* as well. `--lane fast` therefore reported green while `ui_test` was
@@ -260,23 +472,23 @@ impl LaneSpec {
     ///
     /// Only a lane carries this. A wildcard pattern the caller spelled out gets [`wildcard_guards`], which exists
     /// to keep such a run safe rather than complete.
-    pub fn build_only<'l>(&self, lanes: &'l Lanes) -> &'l [String] {
+    pub fn build_only(&self, runtime: &dyn Runtime, area: &Area) -> Result<Vec<String>, Refusal> {
         if self.builds_excluded_test_libs {
-            lanes.excluded_test_libs()
+            excluded_test_libs(runtime, area)
         } else {
-            &[]
+            Ok(Vec::new())
         }
     }
 
     /// The argv of the lane's extra `bazel build`, or `None` when the lane needs none. The labels are the whole
     /// target list: the lane's own target is not appended, because a library is named outright and a wildcard
     /// would drag the test rules back in.
-    pub fn build_only_args(&self, lanes: &Lanes) -> Option<Vec<String>> {
-        let labels = self.build_only(lanes);
+    pub fn build_only_args(&self, runtime: &dyn Runtime, area: &Area) -> Result<Option<Vec<String>>, Refusal> {
+        let labels = self.build_only(runtime, area)?;
         if labels.is_empty() {
-            return None;
+            return Ok(None);
         }
-        Some(std::iter::once("build".to_owned()).chain(labels.iter().cloned()).collect())
+        Ok(Some(std::iter::once("build".to_owned()).chain(labels).collect()))
     }
 
     /// Whether the run can hit more than one test target: the lane names several, or a wildcard pattern.
@@ -285,12 +497,71 @@ impl LaneSpec {
     }
 }
 
+/// The `*_test_lib` library behind each target of the area that a broad run excludes, sorted: the libraries in the
+/// `runtime_deps` of every rule call whose `tags` hold a category of [`Lanes::broad_run_excluded_tags`].
+///
+/// The library and not the `*_test` rule: an IDE-launching rule declares the assembled dev distribution as `data`,
+/// and building the rule recomposes it. A tag filter cannot select a library, so bt reads the libraries from the text
+/// of each `BUILD.bazel` under the directory of the area ([`rule_calls`]). One `accio files` call lists the files.
+/// A rule call whose tags a macro adds is not read, and neither is a target that a `.bzl` macro declares.
+pub fn excluded_test_libs(runtime: &dyn Runtime, area: &Area) -> Result<Vec<String>, Refusal> {
+    let excluded: Vec<&String> = area.lanes().broad_run_excluded_tags().collect();
+    if excluded.is_empty() {
+        return Ok(Vec::new());
+    }
+    let scope = format!("{}/", area.dir());
+    let files = parse_files(&runtime.accio(&["files", BUILD_FILE, "--scope", &scope, "--limit", "100000"])?)?;
+    let files: Vec<&str> = files
+        .iter()
+        .filter_map(|file| build_file_dir(file).map(|_| file.as_str()))
+        .collect();
+    let texts = par_map(&files, |file| read_text(runtime, file));
+    let layout = Layout::detect(runtime);
+    let mut libraries = BTreeSet::new();
+    for (file, text) in files.iter().zip(texts) {
+        let text = text?;
+        let dir = build_file_dir(file).unwrap_or_default();
+        for call in rule_calls(&text) {
+            if !call.tags().iter().any(|tag| excluded.contains(&tag)) {
+                continue;
+            }
+            for dependency in call.strings("runtime_deps") {
+                if dependency.ends_with("_test_lib") {
+                    libraries.insert(absolute_label(layout, dir, &dependency));
+                }
+            }
+        }
+    }
+    Ok(libraries.into_iter().collect())
+}
+
+/// The name of a build file that [`excluded_test_libs`] reads.
+const BUILD_FILE: &str = "BUILD.bazel";
+
+/// The repo-relative directory of a `BUILD.bazel` path, or `None` for another file.
+fn build_file_dir(file: &str) -> Option<&str> {
+    if file == BUILD_FILE {
+        return Some("");
+    }
+    file.strip_suffix(BUILD_FILE)?.strip_suffix('/')
+}
+
+/// A label of a `BUILD.bazel` in the repo-relative directory `dir`, with its repository and its package: `:name` and
+/// `name` are targets of the package of `dir`.
+fn absolute_label(layout: Layout, dir: &str, label: &str) -> String {
+    if label.starts_with("//") || label.starts_with('@') {
+        return label.to_owned();
+    }
+    layout.label(dir, label.strip_prefix(':').unwrap_or(label))
+}
+
 /// What `--lane fast` adds, for a multi-target run the caller spelled out themselves.
 ///
 /// Without it a pattern over an area builds every non-test target in the subtree and then launches real IDEs
 /// through IDE Starter, which also wants the network: one keystroke from the safe command.
 ///
-/// Every area adds the tags its broad runs exclude, joined into one `--test_tag_filters`. A pattern rooted inside
+/// Every area adds the tags its broad runs exclude, joined into one `--test_tag_filters`. A `fast-lane` category is not
+/// one of them: a directory run is how a caller runs the targets that the fast lane leaves out. A pattern rooted inside
 /// an area's integration tree is asking for exactly those tests, so that area keeps its tags. Either way
 /// `-- --test_tag_filters=…` still wins, because passthrough args land last. An empty list is guarded, which is the
 /// safe reading.
@@ -305,7 +576,7 @@ pub fn wildcard_guards(areas: &Areas, labels: &[String]) -> Vec<String> {
         if in_integration {
             continue;
         }
-        for tag in lanes.broad_run_excluded_tags() {
+        for tag in lanes.wildcard_excluded_tags() {
             if !tags.contains(&tag) {
                 tags.push(tag);
             }
@@ -327,21 +598,26 @@ pub fn wildcard_guards(areas: &Areas, labels: &[String]) -> Vec<String> {
 /// line, so an argument holding `&|^` or a quote could break. Today's arguments are flag-like; a lane that ever
 /// passes such a value needs `CommandExt::raw_arg`.
 pub fn bazel_command(repo_root: &Path, platform: Platform, args: &[String]) -> Vec<OsString> {
+    let mut command = checkout_script_command(repo_root, platform, "bazel.cmd");
+    command.extend(args.iter().map(OsString::from));
+    command
+}
+
+/// The argv head that runs a `.cmd` script of the checkout, such as the bazel wrapper or the accio wrapper, through
+/// the shell of the platform: `/bin/sh`, or `cmd.exe /c` with `\` in the path of the script on Windows. `script` is
+/// relative to the checkout root, with `/` as its separator.
+pub fn checkout_script_command(repo_root: &Path, platform: Platform, script: &str) -> Vec<OsString> {
     let (head, separator): (&[&str], char) = match platform {
         Platform::Windows => (&["cmd.exe", "/c"], '\\'),
         Platform::Darwin | Platform::Linux => (&["/bin/sh"], '/'),
     };
-    let mut wrapper = repo_root.as_os_str().to_owned();
+    let mut path = repo_root.as_os_str().to_owned();
     let root = repo_root.to_string_lossy();
     if !root.ends_with(['/', '\\']) {
-        wrapper.push(separator.to_string());
+        path.push(separator.to_string());
     }
-    wrapper.push("bazel.cmd");
-    head.iter()
-        .map(OsString::from)
-        .chain(std::iter::once(wrapper))
-        .chain(args.iter().map(OsString::from))
-        .collect()
+    path.push(script.replace('/', &separator.to_string()));
+    head.iter().map(OsString::from).chain(std::iter::once(path)).collect()
 }
 
 /// Everything the argv builder needs, decided before bazel is spawned.
@@ -350,30 +626,16 @@ pub struct RunPlan {
     pub resolution: Resolution,
     /// The lane's own flags, or [`wildcard_guards`] for a multi-target run spelled out by hand.
     pub extra: Vec<String>,
-    pub shards: u32,
+    /// Whether the run turns sharding off, so each target runs in one shard. A run with a filter turns it off anyway.
+    pub unsharded: bool,
     pub bep_path: String,
     /// False when `bep_path` came from the caller's passthrough, and so is not ours to delete.
     pub owns_bep_file: bool,
     pub no_cache: bool,
     pub test_env: Vec<String>,
     pub passthrough: Vec<String>,
-}
-
-/// The shard count for a run.
-///
-/// Sharding splits one target across N test JVMs. Each JVM pays ~10 s to bootstrap the IntelliJ test framework
-/// before it runs anything, so shards are only worth buying where they are the sole source of parallelism.
-///
-/// A run covering many targets already saturates the machine across targets, and there the fixed cost dominates:
-/// measured on `--lane fast` (63 targets, 6221 tests, warm server, nothing to compile), forced=6 spends 3m24s
-/// against 1m55s for forced=2. Below 2 it regresses again, because the lane becomes bound by its heaviest target.
-pub fn default_shards(resolution: &Resolution, lane: Option<&LaneSpec>) -> u32 {
-    // A lane that names its own count owns the decision: for IDE-launching lanes the cost and isolation unit is
-    // the IDE, not JVM bootstrap, and the flow lanes rely on one shared instance.
-    if let Some(shards) = lane.and_then(|lane| lane.shards) {
-        return shards;
-    }
-    if resolution.multi_target { 2 } else { 6 }
+    /// Where bazel writes its profile, for a multi-target run.
+    pub profile: Option<String>,
 }
 
 pub const BEP_FLAG: &str = "--build_event_json_file";
@@ -406,19 +668,15 @@ pub fn bep_override(passthrough: &[String]) -> Option<String> {
 /// test.xml, so streaming whole logs into our pipe would only cost memory. The UI flags exist purely to keep
 /// bazel's progress chatter out of an agent's context.
 ///
-/// `--noincompatible_check_sharding_support` is for the `rust_clippy_test` targets of the vm-lane crates. Their
-/// runner reads the markers of clippy actions that ran at build time, and it never touches
-/// `TEST_SHARD_STATUS_FILE`. With the check on, a forced shard count fails every one of them with "Sharding
-/// requested, but the test runner did not advertise support" (measured 2026-09-29, 19 targets). With the check
-/// off, each shard reads the same markers, which costs nothing. The check is never reached under `streamed`
-/// output, which is why a plain `bazel test` of the same targets passes.
+/// A run without a filter passes no `--test_sharding_strategy`, so Bazel takes `explicit`: each target runs in the
+/// shards of its `shard_count`, and a target without it runs in one shard. A filter and an unsharded run pass
+/// `disabled`, which runs each target in one shard whatever its `shard_count`.
 pub fn build_bazel_args(plan: &RunPlan) -> Vec<String> {
     let resolution = &plan.resolution;
     let mut args: Vec<String> = [
         "test",
         "--test_output=summary",
         "--test_summary=terse",
-        "--noincompatible_check_sharding_support",
         "--noshow_progress",
         "--curses=no",
         "--color=no",
@@ -428,24 +686,22 @@ pub fn build_bazel_args(plan: &RunPlan) -> Vec<String> {
     .into();
     args.push(format!("{BEP_FLAG}={}", plan.bep_path));
 
-    // A filter pins one class, and one class cannot usefully be split across JVMs: `explicit` leaves the target's
-    // own declared sharding, which for a filtered run is none.
-    match &resolution.filter {
-        Some(filter) => {
-            args.push("--test_sharding_strategy=explicit".to_owned());
-            args.push(format!("--test_filter={filter}"));
-        }
-        None => args.push(format!("--test_sharding_strategy=forced={}", plan.shards)),
+    // A filter pins one class or one method, and the runner never splits a class across JVMs. `disabled` runs it in one
+    // JVM, also for a target that declares its own `shard_count`.
+    if resolution.filter.is_some() || plan.unsharded {
+        args.push("--test_sharding_strategy=disabled".to_owned());
+    }
+    // A package goes through `--test_filter` too, and it keeps the shards of the target. The runner applies the value
+    // on top of the `JB_TEST_JUNIT5_FILTERS` of a target, and the `env` of a target wins over a `--test_env`.
+    if let Some(filter) = resolution.filter.as_ref().or(resolution.include_package.as_ref()) {
+        args.push(format!("--test_filter={filter}"));
     }
     // One variable for every entry: a second `--test_env` of the same name would replace the first.
-    let junit_filters: Vec<String> = resolution
-        .include_package
-        .iter()
-        .map(|package| format!("include-package={package}"))
-        .chain(resolution.junit5_filters.iter().cloned())
-        .collect();
-    if !junit_filters.is_empty() {
-        args.push(format!("--test_env=JB_TEST_JUNIT5_FILTERS={}", junit_filters.join(";")));
+    if !resolution.junit5_filters.is_empty() {
+        args.push(format!("--test_env=JB_TEST_JUNIT5_FILTERS={}", resolution.junit5_filters.join(";")));
+    }
+    if let Some(profile) = &plan.profile {
+        args.push(format!("--profile={profile}"));
     }
     if plan.no_cache {
         args.push("--cache_test_results=no".to_owned());

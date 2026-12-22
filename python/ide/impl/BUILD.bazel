@@ -24,6 +24,7 @@ jvm_library(
     resource_strip_prefix = "resources",
     resources = glob(
         ["resources/**/*"],
+        exclude = ["resources/**/icon-robots.txt"],
     ),
     visibility = ["//visibility:public"],
     runtime_deps = ["//python/python-features-trainer:featuresTrainer"],
@@ -316,8 +317,8 @@ jvm_library(
         "//libraries/jetbrains/annotations:annotations_test_lib",
         "//python/python-pyproject:pyproject",
         "//python/python-pyproject:pyproject_test_lib",
-        "//python/python-hatch:hatch",
-        "//python/python-hatch:hatch_test_lib",
+        "//python/junit5Tests-framework:community-junit5Tests-framework",
+        "//python/junit5Tests-framework:community-junit5Tests-framework_test_lib",
         "//platform/testFramework/junit5",
         "//platform/testFramework/junit5:junit5_test_lib",
         "//libraries/junit6",
@@ -349,6 +350,12 @@ jvm_library(
         "//libraries/kotlinx/collections-immutable:libraries-kotlinx-collections-immutable_test_lib",
         "//platform/util/concurrency",
         "//platform/util/concurrency:concurrency_test_lib",
+        "//libraries/assertj-core",
+        "//libraries/assertj-core:assertj-core_test_lib",
+        "//platform/testFramework",
+        "//platform/testFramework:testFramework_test_lib",
+        "//platform/projectModel-impl",
+        "//platform/projectModel-impl:projectModel-impl_test_lib",
     ],
 )
 ### auto-generated section `build intellij.pycharm.community.ide.impl.tests` end

@@ -23,7 +23,10 @@ import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.roots.SourceFolder;
 import com.intellij.openapi.util.Comparing;
+import com.intellij.openapi.util.Key;
 import com.intellij.openapi.util.NlsSafe;
+import com.intellij.openapi.util.RecursionGuard;
+import com.intellij.openapi.util.RecursionManager;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.openapi.util.io.FileUtilRt;
 import com.intellij.openapi.util.io.NioFiles;
@@ -607,6 +610,35 @@ public final class PyUtil {
   }
 
   /**
+   * Same as {@link #getParameterizedCachedValue(PsiElement, Object, Function)}, but keeps no answer that a recursion
+   * guard cut short. The stamp is of the whole stack, so an outer guard counts as well.
+   * <p>
+   * Use it for an answer that a partial computation would make wrong, such as whether a class has a member. Do NOT use
+   * it where the entry of a computation in progress is what ends a cycle: {@code getAncestorTypesWithMetaClassInstances}
+   * recurses through {@code getMetaClassType} and terminates because its own entry appears, and with this it overflows
+   * the recursion guard instead. That is why {@link #getParameterizedCachedValue} keeps every answer.
+   */
+  @ApiStatus.Internal
+  public static @NotNull <T, P> T getParameterizedCachedValueOutsideRecursion(@NotNull PsiElement element,
+                                                                              @Nullable P param,
+                                                                              @NotNull Function<P, @NotNull T> f) {
+    final CachedValuesManager manager = CachedValuesManager.getManager(element.getProject());
+    final Map<Optional<P>, T> cache = CachedValuesManager.getCachedValue(element, manager.getKeyForClass(f.getClass()), () ->
+      CachedValueProvider.Result.create(Maps.newConcurrentMap(), PsiModificationTracker.MODIFICATION_COUNT));
+    final Optional<P> wrappedParam = Optional.ofNullable(param);
+    final T cached = cache.get(wrappedParam);
+    if (cached != null) {
+      return cached;
+    }
+    final RecursionGuard.StackStamp stamp = RecursionManager.markStack();
+    final T value = f.fun(param);
+    if (stamp.mayCacheNow()) {
+      cache.put(wrappedParam, value);
+    }
+    return value;
+  }
+
+  /**
    * Calculates and caches value based on param. Think about it as about map with param as key which flushes on each psi modification.
    * <p>
    * For nullable function see {@link #getNullableParameterizedCachedValue(PsiElement, Object, NullableFunction)}.
@@ -728,21 +760,42 @@ public final class PyUtil {
     return context.getReturnType(function);
   }
 
+  private static final Key<Boolean> ADDED_FRAGMENT_PARENTHESES = Key.create("PyUtil.ADDED_FRAGMENT_PARENTHESES");
+
   /**
    * Create a new expressions fragment from the given text, setting the specified element as its context,
    * and return the contained expression of the first expression statement in it.
+   * <p>
+   * The text can span several lines, e.g. a parameter annotation stored in a stub.
+   * In the source, the enclosing brackets make such line breaks legal.
+   * If the text contains a line break and does not parse as one expression statement,
+   * it is parsed again inside parentheses, and the expression inside them is returned.
+   * {@link #getFragmentContextAwareParent} skips these parentheses.
    *
    * @param expressionText text of the expression
-   * @param context        context element used to resolve symbols in the expression
+   * @param context        context element used to resolve symbols in the expression.
+   *                       A class means a text of the class header, such as a base or a keyword argument.
+   *                       Such a text resolves in the scope that holds the class, and it sees only the type parameters of the class.
+   *                       For a text of the class body, pass a member of the class.
    * @return instance of {@link PyExpression} as described
    * @see PyExpressionCodeFragment
    */
   public static @Nullable PyExpression createExpressionFromFragment(@NotNull String expressionText, @NotNull PsiElement context) {
-    final PyExpressionCodeFragmentImpl codeFragment =
-      new PyExpressionCodeFragmentImpl(context.getProject(), "dummy.py", expressionText, false);
-    codeFragment.setContext(context);
-    final PyExpressionStatement statement = as(codeFragment.getFirstChild(), PyExpressionStatement.class);
+    var statement = parseExpressionStatement(expressionText, context);
+    if (expressionText.indexOf('\n') >= 0 && (statement == null || PsiTreeUtil.skipWhitespacesAndCommentsForward(statement) != null) &&
+        parseExpressionStatement("(" + expressionText + "\n)", context) instanceof PyExpressionStatement wrapped &&
+        wrapped.getExpression() instanceof PyParenthesizedExpression parenthesized &&
+        parenthesized.getContainedExpression() instanceof PyExpression contained) {
+      parenthesized.putUserData(ADDED_FRAGMENT_PARENTHESES, Boolean.TRUE);
+      return contained;
+    }
     return statement != null ? statement.getExpression() : null;
+  }
+
+  private static @Nullable PyExpressionStatement parseExpressionStatement(@NotNull String text, @NotNull PsiElement context) {
+    var codeFragment = new PyExpressionCodeFragmentImpl(context.getProject(), "dummy.py", text, false);
+    codeFragment.setContext(context);
+    return codeFragment.getFirstChild() instanceof PyExpressionStatement statement ? statement : null;
   }
 
   /**
@@ -759,11 +812,16 @@ public final class PyUtil {
    * Returns the parent of the given element.
    * Supports parent boundary transition if the given element is inside a {@link PyExpressionCodeFragment}
    * created by {@link PyUtil#createExpressionFromFragment}.
+   * The parentheses that this method adds around a text with a line break are skipped too.
    */
   public static @Nullable PsiElement getFragmentContextAwareParent(@Nullable PsiElement element) {
     if (element == null) return null;
     var parent = getStubOrPsiParent(element);
     if (parent == null) return null;
+    if (parent instanceof PyParenthesizedExpression && parent.getUserData(ADDED_FRAGMENT_PARENTHESES) != null) {
+      parent = getStubOrPsiParent(parent);
+      if (parent == null) return null;
+    }
     if (parent instanceof PyExpressionStatement && getStubOrPsiParent(parent) instanceof PyExpressionCodeFragment fragment) {
       return fragment.getContext();
     }
@@ -1246,10 +1304,10 @@ public final class PyUtil {
                                                                      @NotNull TypeEvalContext context) {
     String className;
     if (location instanceof PyReferenceExpression re && isBoundMethodReference(callableType, re, context)) {
-      className = PyNames.TYPES_METHOD_TYPE;
+      className = LanguageLevel.forElement(location).isPython2() ? PyNames.FQN.UNBOUND_METHOD_TYPE : PyNames.FQN.METHOD_TYPE;
     }
     else {
-      className = PyNames.TYPES_FUNCTION_TYPE;
+      className = PyNames.FQN.FUNCTION_TYPE;
     }
     PyCallable callable = callableType.getCallable();
     PyClass cls = callable != null ? PyPsiFacade.getInstance(callable.getProject()).createClassByQName(className, callable) : null;
@@ -1259,29 +1317,41 @@ public final class PyUtil {
   private static boolean isBoundMethodReference(@NotNull PyCallableType callableType,
                                                 @NotNull PyReferenceExpression location,
                                                 @NotNull TypeEvalContext context) {
-    final PyFunction function = as(callableType.getCallable(), PyFunction.class);
-    final boolean isNonStaticMethod = function != null && function.getContainingClass() != null && function.getModifier() != STATICMETHOD;
-    if (isNonStaticMethod) {
-      // In Python 2 unbound methods have __method fake type
-      if (LanguageLevel.forElement(location).isPython2()) {
-        return true;
-      }
-      final PyExpression qualifier;
-      if (location.isQualified()) {
-        qualifier = location.getQualifier();
-      }
-      else {
-        final PyResolveContext resolveContext = PyResolveContext.defaultContext(context);
-        qualifier = ContainerUtil.getLastItem(location.followAssignmentsChain(resolveContext).getQualifiers());
-      }
-      if (qualifier != null) {
-        final PyType qualifierType = context.getType(qualifier);
-        if (PyTypeUtil.toStream(qualifierType).select(PyClassType.class).anyMatch(it -> !it.isDefinition())) {
-          return true;
-        }
-      }
+    // In Python 2 unbound methods have the same class as bound ones
+    if (LanguageLevel.forElement(location).isPython2()) {
+      final PyFunction function = as(callableType.getCallable(), PyFunction.class);
+      return function != null && function.getContainingClass() != null && function.getModifier() != STATICMETHOD;
     }
-    return false;
+    return getBoundMethodReceiver(callableType, location, context) != null;
+  }
+
+  /**
+   * Returns the qualifier through which the method reference {@code location} is bound: an instance of the class of a method,
+   * or the class or an instance of the class of a class method. Returns {@code null} if {@code location} refers to a function,
+   * a static method or a method accessed through its class, or if its qualifier is not of the class of the method.
+   */
+  @ApiStatus.Internal
+  public static @Nullable PyExpression getBoundMethodReceiver(@NotNull PyCallableType callableType,
+                                                              @NotNull PyReferenceExpression location,
+                                                              @NotNull TypeEvalContext context) {
+    final PyFunction function = as(callableType.getCallable(), PyFunction.class);
+    final PyClass containingClass = function != null ? function.getContainingClass() : null;
+    if (containingClass == null) return null;
+    final PyFunction.Modifier modifier = function.getModifier();
+    if (modifier == STATICMETHOD) return null;
+    final PyExpression qualifier;
+    if (location.isQualified()) {
+      qualifier = location.getQualifier();
+    }
+    else {
+      final PyResolveContext resolveContext = PyResolveContext.defaultContext(context);
+      qualifier = ContainerUtil.getLastItem(location.followAssignmentsChain(resolveContext).getQualifiers());
+    }
+    if (qualifier == null) return null;
+    final boolean isBound = PyTypeUtil.toStream(context.getType(qualifier))
+      .select(PyClassType.class)
+      .anyMatch(it -> (modifier == CLASSMETHOD || !it.isDefinition()) && it.getPyClass().isSubclass(containingClass, context));
+    return isBound ? qualifier : null;
   }
 
   public static final class MethodFlags {

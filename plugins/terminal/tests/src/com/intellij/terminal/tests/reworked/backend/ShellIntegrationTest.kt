@@ -15,8 +15,8 @@ import com.intellij.testFramework.ProjectRule
 import com.intellij.testFramework.RuleChain
 import com.intellij.testFramework.common.timeoutRunBlocking
 import com.jediterm.core.util.TermSize
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -24,8 +24,8 @@ import kotlinx.coroutines.launch
 import org.assertj.core.api.Assertions.assertThat
 import org.jetbrains.plugins.terminal.LocalTerminalCustomizer
 import org.jetbrains.plugins.terminal.ShellStartupOptions
+import org.jetbrains.plugins.terminal.session.ShellName
 import org.jetbrains.plugins.terminal.session.impl.TerminalAliasesReceivedEvent
-import org.jetbrains.plugins.terminal.session.impl.TerminalCloseEvent
 import org.jetbrains.plugins.terminal.session.impl.TerminalCommandFinishedEvent
 import org.jetbrains.plugins.terminal.session.impl.TerminalCommandHistoryPathReceivedEvent
 import org.jetbrains.plugins.terminal.session.impl.TerminalCommandStartedEvent
@@ -35,11 +35,12 @@ import org.jetbrains.plugins.terminal.session.impl.TerminalInputEvent
 import org.jetbrains.plugins.terminal.session.impl.TerminalOutputEvent
 import org.jetbrains.plugins.terminal.session.impl.TerminalPromptFinishedEvent
 import org.jetbrains.plugins.terminal.session.impl.TerminalPromptStartedEvent
-import org.jetbrains.plugins.terminal.session.impl.TerminalSessionTerminatedEvent
 import org.jetbrains.plugins.terminal.session.impl.TerminalShellIntegrationEvent
 import org.jetbrains.plugins.terminal.session.impl.TerminalWriteBytesEvent
 import org.jetbrains.plugins.terminal.session.impl.dto.toState
 import org.jetbrains.plugins.terminal.session.impl.dto.toStyleRange
+import org.jetbrains.plugins.terminal.startup.MutableShellExecOptions
+import org.jetbrains.plugins.terminal.startup.ShellExecOptionsCustomizer
 import org.junit.Assume
 import org.junit.Rule
 import org.junit.Test
@@ -48,6 +49,7 @@ import org.junit.runners.Parameterized
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.name
+import kotlin.io.path.nameWithoutExtension
 import kotlin.io.path.writeText
 import kotlin.reflect.KClass
 import kotlin.time.Duration.Companion.seconds
@@ -410,6 +412,79 @@ internal class ShellIntegrationTest(private val shellPath: Path) {
     Unit
   }
 
+  /** The line breaks inside the substitutions are shell syntax, like in the bash theme of devcontainers. */
+  @Test
+  fun `bash prompt with a multi-line command substitution`() = timeoutRunBlocking(30.seconds) {
+    Assume.assumeTrue(shellPath.name == "bash")
+
+    val rcFile = Files.createTempFile("terminal", ".rcfile")
+    rcFile.writeText("""
+      PS1='`\
+        if true; then echo -n "(bt) "; fi`$(if true; then
+        echo -n "(ds) "; fi)\$ '
+    """.trimIndent())
+    val initialCommand = TerminalSessionTestUtil.createShellCommand(shellPath.toString())
+    val options = ShellStartupOptions.Builder().shellCommand(initialCommand + listOf("--rcfile", rcFile.toString())).build()
+    val events = startSessionAndCollectOutputEvents(options) {}
+
+    assertThat(calculateResultingOutput(events))
+      .overridingErrorMessage { "Expected the prompt '(bt) (ds) $'.\n${dumpTerminalState(events)}" }
+      .contains("(bt) (ds) $")
+    Unit
+  }
+
+  /**
+   * A prompt function can write a part of the prompt directly to the console, as `Activate.ps1` of the Python venv module does.
+   * That text must follow the prompt started event. Otherwise, it becomes a part of the output of the previous command.
+   */
+  @Test
+  fun `PowerShell prompt text written with Write-Host follows the prompt started event`(): Unit = timeoutRunBlocking(30.seconds) {
+    Assume.assumeTrue(ShellName.isPowerShell(shellPath.toShellName()))
+
+    val prefix = "(my-venv)"
+    val promptScript = Files.createTempDirectory("powershell-prompt").resolve("my-prompt.ps1")
+    promptScript.writeText("function global:prompt { Write-Host -NoNewline '$prefix '; 'PS> ' }")
+    // The integration runs the script before it wraps the prompt function. The IDE activates a venv in the same way.
+    val customizer = object : ShellExecOptionsCustomizer {
+      override fun customizeExecOptions(project: Project, shellExecOptions: MutableShellExecOptions) {
+        shellExecOptions.shellIntegrationConfigurer!!.sourceShellScriptAtShellStartup(promptScript, emptyList())
+      }
+    }
+    ExtensionTestUtil.maskExtensions(ShellExecOptionsCustomizer.EP_NAME, listOf(customizer), disposableRule.disposable)
+
+    val events = startSessionAndCollectOutputEvents(isLowLevelSession = true) { input ->
+      input.send(TerminalWriteBytesEvent("echo foo".toByteArray() + ENTER_BYTES))
+    }
+
+    /** Gives the text that the terminal shows when each event of [eventClass] arrives. */
+    fun outputsAt(eventClass: Class<out TerminalOutputEvent>): List<String> {
+      return events.indices.filter { eventClass.isInstance(events[it]) }.map { index ->
+        calculateResultingOutput(events.take(index))
+      }
+    }
+
+    fun prefixCount(output: String): Int = Regex.fromLiteral(prefix).findAll(output).count()
+
+    val prefixCountsBeforePrompts = outputsAt(TerminalPromptStartedEvent::class.java).map { prefixCount(it) }
+    assertThat(prefixCountsBeforePrompts)
+      .overridingErrorMessage {
+        "Expected no prefix before the first prompt and one prefix before the second prompt, but was $prefixCountsBeforePrompts.\n" +
+        dumpTerminalState(events)
+      }
+      .isEqualTo(listOf(0, 1))
+    assertThat(prefixCount(calculateResultingOutput(events)))
+      .overridingErrorMessage { "Expected the prefix in both prompts.\n${dumpTerminalState(events)}" }
+      .isEqualTo(2)
+
+    // The prefix must be on the prompt line, not on a line above it. The prompt line is the last line with text.
+    val promptLines = outputsAt(TerminalPromptFinishedEvent::class.java).map { output ->
+      output.lines().last { it.isNotBlank() }.trimEnd()
+    }
+    assertThat(promptLines)
+      .overridingErrorMessage { "Expected the prefix and the prompt on one line in both prompts, but was $promptLines.\n${dumpTerminalState(events)}" }
+      .isEqualTo(listOf("$prefix PS>", "$prefix PS>"))
+  }
+
   private suspend fun startSessionAndCollectOutputEvents(
     options: ShellStartupOptions = ShellStartupOptions.Builder().build(),
     isLowLevelSession: Boolean = false,
@@ -427,11 +502,12 @@ internal class ShellIntegrationTest(private val shellPath: Path) {
 
       TerminalSessionTestUtil.assumeCommandBlockShellIntegration(allOptions.shellCommand!!)
 
+      val sessionScope = childScope("TerminalSession")
       val session = TerminalSessionTestUtil.startTestTerminalSession(
         projectRule.project,
         allOptions,
         isLowLevelSession,
-        childScope("TerminalSession"),
+        sessionScope,
       ).session
       val inputChannel = session.getInputChannel()
 
@@ -448,19 +524,18 @@ internal class ShellIntegrationTest(private val shellPath: Path) {
 
       block(inputChannel)
 
-      launch(start = CoroutineStart.UNDISPATCHED) {
-        // Block the coroutine scope completion until we receive the termination event.
-        session.awaitOutputEvent(TerminalSessionTerminatedEvent)
-        eventsCollectionJob.cancel()
-      }
-
       delay(1000) // Wait for the shell to handle input sent in `block`
 
-      inputChannel.send(TerminalCloseEvent())
+      // The coroutine scope completes after the end of the process.
+      sessionScope.cancel()
+      eventsCollectionJob.cancel()
 
       outputEvents
     }
   }
+
+  /** Gives the same name as [org.jetbrains.plugins.terminal.session.guessShellName]: the file name without the extension. */
+  private fun Path.toShellName(): ShellName = ShellName.of(nameWithoutExtension)
 
   private fun calculateResultingOutput(events: List<TerminalOutputEvent>): String {
     val outputModel = TerminalTestUtil.createOutputModel(maxLength = Int.MAX_VALUE)

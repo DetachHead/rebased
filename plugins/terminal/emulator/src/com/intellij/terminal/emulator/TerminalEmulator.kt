@@ -12,9 +12,10 @@ import org.jetbrains.annotations.ApiStatus
 // package is part of that API:
 //
 //   TerminalEmulator.kt      the interface below — the only entry point
-//   TerminalGrid.kt          the grid to read back: TerminalSize, Cell (+ CellStyle, CellWidth,
-//                            TerminalColor, Underline), TerminalRow and its StyledText projection
-//                            (+ StyleRange, HyperlinkRange)
+//   TerminalGrid.kt          the grid to read back: TerminalSize, CellPixelSize,
+//                            TerminalGridGeometry, Cell (+ CellStyle, CellWidth,
+//                            TerminalColor, Underline), TerminalRow and its StyledText
+//                            projection (+ StyleRange, HyperlinkRange)
 //   TerminalCursor.kt        Cursor, CursorShape
 //   TerminalMouseModes.kt    MouseProtocol, MouseEncoding
 //   TerminalKeyboardModes.kt KittyKeyboardFlag — the Kitty keyboard protocol flags
@@ -26,6 +27,8 @@ import org.jetbrains.annotations.ApiStatus
 //   TerminalColorScheme.kt   ColorScheme — dark or light, for the color scheme query (CSI ? 996 n)
 //   TerminalChangeTracking.kt ScreenChange, HistoryMark — what to repaint / append
 //   TerminalListener.kt      TerminalListener, TerminalCustomCommandListener — the push callbacks
+//   TerminalClipboard.kt     TerminalClipboardWrite (+ TerminalClipboardLocation,
+//                            TerminalClipboardWriteResult) — a clipboard write of the program
 //
 // Add a new concept as its own file rather than growing this one; keep this list in sync.
 
@@ -55,8 +58,16 @@ interface TerminalEmulator : AutoCloseable {
 
   fun write(text: String): Unit = write(text.encodeToByteArray())
 
-  /** Change the screen size; the primary screen reflows if wraparound is enabled. */
-  fun resize(size: TerminalSize)
+  /**
+   * Changes the grid size. The primary screen and its scrollback reflow if auto-wrap
+   * (DECAWM) is on. See also [setResizePullScrollback].
+   *
+   * If mode 2048 is on, each call sends the in-band size report of [geometry] through
+   * [TerminalListener.onRespondToHost], even when the geometry did not change.
+   * The replies to the `XTWINOPS` size queries (`CSI 14/16/18/19 t`) use the cell pixel
+   * size of the last `resize` call, or of the initial geometry before the first call.
+   */
+  fun resize(geometry: TerminalGridGeometry)
 
   /**
    * Sets whether [resize] may pull rows from scrollback back onto the screen. The default is `true`.
@@ -142,11 +153,12 @@ interface TerminalEmulator : AutoCloseable {
    * Sets whether the embedder colors are dark or light. The reply to the color scheme query (`CSI ? 996 n`) reports it.
    * Until the first call, the query gets no reply.
    *
-   * While the program enables the color scheme reports (mode 2031), each call also sends a report (`CSI ? 997 ; Ps n`)
+   * While the program enables the color scheme reports (mode 2031), each call with [sendReport] also sends a report (`CSI ? 997 ; Ps n`)
    * through [TerminalListener.onRespondToHost]. The report tells the program to query the embedder colors again.
    * So call this function for each change of the embedder colors, after the calls that set them.
+   * Set [sendReport] to false when the colors do not change, for example for an emulator from [restoreTerminalEmulator].
    */
-  fun setColorScheme(scheme: ColorScheme)
+  fun setColorScheme(scheme: ColorScheme, sendReport: Boolean = true)
 
   /**
    * The current RGB of palette slot [index] (`0..255`), reflecting any program `OSC 4` overrides (and
@@ -262,6 +274,33 @@ interface TerminalEmulator : AutoCloseable {
    * disable sniffing entirely. See [TerminalCustomCommandListener].
    */
   var customCommandListener: TerminalCustomCommandListener?
+
+  /**
+   * Encodes the state of the emulator into a snapshot. [restoreTerminalEmulator] decodes it into a new emulator.
+   *
+   * The snapshot keeps both screens with the history, the cursor and the saved cursor, the modes and the Kitty keyboard flags.
+   * It also keeps the title, the colors with the program overrides, the default cursor style and the scrollback limit.
+   * Input that the last [write] did not finish goes into the snapshot when `maxContinuationBytes` of [createTerminalEmulator] permits.
+   *
+   * A snapshot does not keep this state:
+   * - [listener] and [customCommandListener];
+   * - the color scheme of [setColorScheme];
+   * - [progress];
+   * - the cell pixel size, which [restoreTerminalEmulator] gets;
+   * - the value of [setResizePullScrollback];
+   * - the name of [setTerminfoName];
+   * - the value of [setOptionAsAlt].
+   *
+   * The snapshot format belongs to the engine build. So restore a snapshot only with the same build.
+   *
+   * Returns null if the last [write] did not finish an escape sequence or a UTF-8 character,
+   * and `maxContinuationBytes` is zero or less than the length of that input.
+   * Also if [customCommandListener] is set and the last [write] can end inside an OSC 1341 custom command.
+   * Then encode again after the next [write].
+   *
+   * @throws IllegalStateException if the engine fails the encode for another reason, for example out of memory.
+   */
+  fun encodeSnapshot(): ByteArray?
 
   /**
    * Releases the backend's resources (for the Ghostty backend, the native terminal and its FFM

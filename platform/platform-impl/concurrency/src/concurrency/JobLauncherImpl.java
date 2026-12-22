@@ -10,6 +10,7 @@ import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressIndicatorProvider;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.progress.impl.CoreProgressManager;
+import com.intellij.openapi.util.RecursionManager;
 import com.intellij.util.ObjectUtils;
 import com.intellij.util.Processor;
 import com.intellij.util.ThrowableConsumer;
@@ -106,6 +107,7 @@ public final class JobLauncherImpl extends JobLauncher {
     for (ApplierCompleter<T> completer : globalCompleters) {
       completer.fork();
     }
+    boolean allTasksFinished = false;
     try {
       runWhileForking.run();
 
@@ -118,7 +120,9 @@ public final class JobLauncherImpl extends JobLauncher {
         });
 
         // all work is done or distributed; wait for in-flight appliers and manifest exceptions
-        safeIterate(globalCompleters, thrown, completer -> {
+        // FJP can run a task of another computation on this thread during the wait.
+        // That task must not see the recursion guards of this computation.
+        RecursionManager.runInNewContext(() -> safeIterate(globalCompleters, thrown, completer -> {
           while (true) {
             // while waiting for completion, check for cancellation, except when some applier returned false and the wrapper was canceled because of that
             if (wrapper.isCanceled() && !(thrown.get() instanceof ApplierCompleter.ComputationAbortedException)) {
@@ -130,12 +134,13 @@ public final class JobLauncherImpl extends JobLauncher {
               break;
             }
           }
-        });
+        }));
       }
 
       if (thrown.get() != null) {
         throw thrown.get();
       }
+      allTasksFinished = true;
     }
     catch (ApplierCompleter.ComputationAbortedException e) {
       // one of the processors returned false
@@ -162,6 +167,12 @@ public final class JobLauncherImpl extends JobLauncher {
     }
     catch (Throwable e) {
       throw new RuntimeException(e);
+    }
+    finally {
+      if (!allTasksFinished) {
+        // tasks can still be in flight, and after this method returns the caller has no means to stop them
+        wrapper.cancel();
+      }
     }
     return ApplierCompleter.completeTaskWhichFailToAcquireReadAction(failedSubTasks);
   }

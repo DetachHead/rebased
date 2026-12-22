@@ -8,10 +8,12 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.Condition;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiFileSystemItem;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.psi.util.QualifiedName;
 import com.intellij.ui.IconManager;
+import com.intellij.ui.PlatformIcons;
 import com.intellij.util.ObjectUtils;
 import com.jetbrains.python.PyNames;
 import com.jetbrains.python.codeInsight.completion.PyClassInsertHandler;
@@ -50,6 +52,10 @@ public class CompletionVariantsProcessor extends VariantsProcessor {
 
   private final boolean mySuppressParentheses;
 
+  private @Nullable TypeEvalContext myCompletionTypeEvalContext;
+
+  private @Nullable TypeEvalContext myAnalysisTypeEvalContext;
+
   public CompletionVariantsProcessor(PsiElement context) {
     super(context);
     mySuppressParentheses = false;
@@ -73,9 +79,13 @@ public class CompletionVariantsProcessor extends VariantsProcessor {
 
   private @NotNull LookupElement setupItem(@NotNull LookupElementBuilder item) {
     final PsiElement element = item.getPsiElement();
+    // Only an unknown decorator can make the function a value
+    if (element instanceof PyFunction function && function.getDecoratorList() != null &&
+        PyKnownDecoratorUtil.hasUnknownDecorator(function, getAnalysisTypeEvalContext(function.getProject()))) {
+      item = item.withExpensiveRenderer(new PyDecoratedIntoValueRenderer(getOriginFile()));
+    }
     if (!myPlainNamesOnly && element != null) {
-      final Project project = element.getProject();
-      final TypeEvalContext context = TypeEvalContext.codeCompletion(project, myContext != null ? myContext.getContainingFile() : null);
+      final TypeEvalContext context = getCompletionTypeEvalContext(element.getProject());
 
       if (myContext != null && PyParameterizedTypeInsertHandler.isCompletingParameterizedType(element, myContext, context)) {
         item = item.withInsertHandler(PyParameterizedTypeInsertHandler.INSTANCE);
@@ -135,9 +145,32 @@ public class CompletionVariantsProcessor extends VariantsProcessor {
       }
     }
 
-    PyCompletionMlElementInfo info = PyCompletionMlElementInfo.Companion.fromElement(element);
-    item.putUserData(PyCompletionMlElementInfo.Companion.getKey(), info);
+    if (element != null) {
+      PyCompletionMlElementInfo info = PyCompletionMlElementInfo.Companion.fromElement(element);
+      item.putUserData(PyCompletionMlElementInfo.Companion.getKey(), info);
+    }
     return item;
+  }
+
+  private @NotNull TypeEvalContext getCompletionTypeEvalContext(@NotNull Project project) {
+    if (myCompletionTypeEvalContext == null) {
+      myCompletionTypeEvalContext = TypeEvalContext.codeCompletion(project, getOriginFile());
+    }
+    return myCompletionTypeEvalContext;
+  }
+
+  /**
+   * The context reads only the stubs of the other files. The completion context can load their trees.
+   */
+  private @NotNull TypeEvalContext getAnalysisTypeEvalContext(@NotNull Project project) {
+    if (myAnalysisTypeEvalContext == null) {
+      myAnalysisTypeEvalContext = TypeEvalContext.codeAnalysis(project, getOriginFile());
+    }
+    return myAnalysisTypeEvalContext;
+  }
+
+  private @Nullable PsiFile getOriginFile() {
+    return myContext != null ? myContext.getContainingFile() : null;
   }
 
   private static boolean isSingleArgDecoratorCall(@Nullable PsiElement elementInCall, @NotNull PyFunction callee) {
@@ -177,7 +210,7 @@ public class CompletionVariantsProcessor extends VariantsProcessor {
   protected void addImportedElement(@NotNull String name, @NotNull PyElement element) {
     Icon icon = element.getIcon(0);
     // things like PyTargetExpression cannot have a general icon, but here we only have variables
-    if (icon == null) icon = IconManager.getInstance().getPlatformIcon(com.intellij.ui.PlatformIcons.Variable);
+    if (icon == null) icon = IconManager.getInstance().getPlatformIcon(PlatformIcons.Variable);
     markAsProcessed(name);
     myVariants.put(name, setupItem(LookupElementBuilder.createWithSmartPointer(name, element).withIcon(icon)));
   }

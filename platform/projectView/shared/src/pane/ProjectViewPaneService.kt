@@ -4,7 +4,8 @@ package com.intellij.platform.projectView.pane
 
 import com.intellij.codeWithMe.ClientId
 import com.intellij.codeWithMe.asContextElement
-import com.intellij.diagnostic.rethrowControlFlowException
+import com.intellij.ide.projectView.impl.ProjectViewTransferableFileImpl
+import com.intellij.openapi.client.ClientSessionsManager
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.debug
 import com.intellij.openapi.diagnostic.logger
@@ -42,6 +43,7 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.annotations.ApiStatus
+import java.nio.file.Path
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.concurrent.atomics.AtomicReference
@@ -179,7 +181,7 @@ abstract class ProjectViewPaneServiceBase(
   }
 
   override suspend fun getPaneStateFlow(paneId: ProjectViewPaneId): Flow<ProjectViewPaneStateEvent>? {
-    return awaitManager(paneId)?.getPaneStateFlow()
+    return awaitManager(paneId)?.getPaneStateFlow(ClientId.current)
   }
   
   fun getPaneDescriptors(): List<ProjectViewPaneDescriptorImpl> {
@@ -214,6 +216,15 @@ abstract class ProjectViewPaneServiceBase(
     }
   }
 
+  /**
+   * Runs [code] while the pane [paneId] is active, the same as [findNodeForSelectIn] does for its pane.
+   * Returns `null` if there is no such pane.
+   */
+  suspend fun <T> withPaneActive(paneId: ProjectViewPaneId, code: suspend (ProjectViewPaneModel) -> T): T? {
+    val manager = awaitManager(paneId) ?: return null
+    return manager.withPaneActive { code(manager.pane) }
+  }
+
   suspend fun selectNode(nodePath: ProjectViewNodePath, options: ((SelectInProjectViewRequestBuilder) -> Unit)? = null) {
     val manager = managers.value?.get(nodePath.paneId) ?: return
     manager.withPaneActive { 
@@ -231,6 +242,10 @@ private class ProjectViewPaneManager(
     get() = descriptor.id
 
   private val subscriberCount = MutableStateFlow(0)
+  /** The client ID of the latest state subscriber, or `null` if the pane had no state subscribers yet. */
+  private val stateClientId = MutableStateFlow<ClientId?>(null)
+  /** The client ID of the running [ProjectViewPaneModel.manageState], or `null` if the pane is inactive. */
+  private val runningClientId = MutableStateFlow<ClientId?>(null)
   private val stateBuilder = ProjectViewPaneStateBuilderImpl(id)
   private val manageScopeDeferred = CompletableDeferred<CoroutineScope>()
 
@@ -242,18 +257,24 @@ private class ProjectViewPaneManager(
           .distinctUntilChanged() // leave only activate / deactivate events
           .debounce { isActive -> if (isActive) 0.seconds else 30.seconds }
           .distinctUntilChanged() // filter out quick reconnects
-          .collectLatest { isActive ->
-            if (isActive) {
+          .combine(stateClientId) { isActive, clientId -> if (isActive) clientId ?: ClientId.localId else null }
+          .distinctUntilChanged() // a new client ID restarts the active pane, as the previous client has disconnected
+          .collectLatest { clientId ->
+            if (clientId != null) {
               runSafelyCancellable(LOG, taskDescription = { "managing the state of the pane $id" }) {
                 try {
-                  LOG.debug { "The pane $id became active, managing its state..." }
-                  pane.manageState(stateBuilder)
+                  LOG.debug { "The pane $id became active for the client $clientId, managing its state..." }
+                  runningClientId.value = clientId
+                  withContext(clientId.asContextElement()) {
+                    pane.manageState(stateBuilder)
+                  }
                 }
                 finally {
                   LOG.debug { "The pane $id became inactive, clearing its state..." }
                   withContext(NonCancellable) {
                     stateBuilder.clear()
                   }
+                  runningClientId.value = null
                 }
               }
             }
@@ -301,8 +322,13 @@ private class ProjectViewPaneManager(
     }
   }
 
-  fun getPaneStateFlow(): Flow<ProjectViewPaneStateEvent> = flow {
+  fun getPaneStateFlow(clientId: ClientId): Flow<ProjectViewPaneStateEvent> = flow {
+    stateClientId.value = clientId
     withPaneActive {
+      // Wait for the restart under the new client ID, so that the subscriber doesn't get the state of the previous client.
+      // A subscriber that is replaced by a newer one doesn't wait, because the pane never runs under its client ID again.
+      combine(runningClientId, stateClientId) { running, latest -> running == clientId || latest != clientId }.first { it }
+      stateBuilder.awaitInitialized()
       stateBuilder.getStateFlow().collect(this)
     }
   }
@@ -323,7 +349,7 @@ private class ProjectViewPaneManager(
 
   private suspend fun processRequests(requestChannel: Channel<ProjectViewPaneRequest>) {
     for (request in requestChannel) {
-      try {
+      runSafelyCancellable(LOG, taskDescription = { "Processing a request for the pane $id: $request" }) {
         when (request) {
           is ProjectViewPaneLoadChildrenRequest -> pane.loadChildren(request.nodeId, ProjectViewPaneLoadChildrenOptionsImpl)
           is ProjectViewPaneSelectionChanged -> {
@@ -333,7 +359,10 @@ private class ProjectViewPaneManager(
               selectedCallback()
             }
           }
-          is ProjectViewPaneNavigateRequest -> pane.navigate(request.nodeId, ProjectViewPaneNavigateOptionsImpl(request.requestFocus))
+          is ProjectViewPaneNavigateRequest -> pane.navigate(
+            request.nodeIds,
+            ProjectViewPaneNavigateOptionsImpl(request.requestFocus, request.openInRightSplit),
+          )
           is ProjectViewPaneChangeOptionValueRequest -> pane.setOptionValue(request.option.fromDTO(), request.newValue)
           is ProjectViewPaneChangeSortKeyRequest -> pane.setSortKey(request.sortKey.toSettingValue())
           is ProjectViewPaneChangeFileNestingRequest -> pane.setFileNesting(
@@ -347,15 +376,9 @@ private class ProjectViewPaneManager(
           is ProjectViewPanePasteRequest -> pane.cutCopyPasteDeleteHandler.performPaste(request.nodeIds)
           is ProjectViewPaneDeleteRequest -> pane.cutCopyPasteDeleteHandler.performDelete(request.nodeIds)
           is ProjectViewPaneDnDRequest -> pane.dndHandler.performInternalDnD(request.sourceIDs, request.targetID, ProjectViewDnDOptionsImpl(request.action))
+          is ProjectViewPaneExternalDropRequest -> pane.dndHandler.receiveExternalDrop(request.files.toExternalFiles(), request.targetID, ProjectViewDnDOptionsImpl(request.action))
+          is ProjectViewPaneSendDropToClientRequest -> pane.dndHandler.sendDropToClient(request.nodeIds)
         }
-      }
-      catch (e: Exception) {
-        rethrowControlFlowException(e)
-        LOG.error(
-          "An error has occurred when processing a request for pane $id. " +
-          "The problematic request was $request",
-          e
-        )
       }
     }
   }
@@ -366,3 +389,23 @@ private class ProjectViewPaneManager(
 }
 
 private val LOG = logger<ProjectViewPaneServiceBase>()
+
+private fun List<ProjectViewExternalFileDTO>.toExternalFiles(): List<ProjectViewExternalFile> {
+  val isLocalClient = ClientSessionsManager.getAppSession(ClientId.current)?.isLocal == true
+  return mapNotNull { file ->
+    when (file) {
+      is ProjectViewExternalFileDTO.LocalPath -> {
+        if (isLocalClient) {
+          ProjectViewLocalExternalFile(Path.of(file.path))
+        }
+        else {
+          LOG.warn("A client that is not local dropped a backend path onto the Project View. The path is ignored: ${file.path}")
+          null
+        }
+      }
+      is ProjectViewExternalFileDTO.Transferable -> {
+        ProjectViewClientExternalFile(ProjectViewTransferableFileImpl(file.name, file.transferId))
+      }
+    }
+  }
+}

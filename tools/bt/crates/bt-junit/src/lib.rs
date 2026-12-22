@@ -64,6 +64,9 @@ pub struct CaseFailure {
 pub struct TestCase {
     pub class_name: String,
     pub name: String,
+    /// The name of the `<testsuite>` that holds the case. A case with no class name, such as `Class Configuration`,
+    /// has its class at the start of the suite name.
+    pub suite_name: String,
     pub outcome: Outcome,
     pub failure: Option<CaseFailure>,
     pub time_seconds: f64,
@@ -83,8 +86,9 @@ pub struct Suite {
     pub errors: u32,
     pub skipped: u32,
     pub cases: Vec<TestCase>,
-    /// The "all tests filtered out by bucketing" stub a non-matching shard writes.
-    pub bucketing_stub: bool,
+    /// The stub a shard without tests writes: `Bucketing` when bucketing filtered out all its tests, `Sharding` when
+    /// other shards run the tests of the target.
+    pub empty_stub: bool,
     /// Bazel's synthesized wrapper suite carries the runner's raw exit code. Exit code 0 from a wrapper that did
     /// report one is not the same as no wrapper suite at all, and the second is the common case.
     pub wrapper_exit_code: Option<i32>,
@@ -174,6 +178,9 @@ struct Scanner {
     suites: Vec<Suite>,
     current: Option<Suite>,
     pending: Option<TestCase>,
+    /// The open `<testcase>` has no `classname` attribute, as the case of Bazel's synthesized wrapper suite. A case of
+    /// the runner can have an empty one: `Class Configuration` names no class.
+    pending_without_class_attribute: bool,
     root_open: bool,
     root_closed: bool,
     malformed: Option<String>,
@@ -191,7 +198,7 @@ impl Scanner {
 
     fn finish_suite(&mut self) {
         if let Some(mut suite) = self.current.take() {
-            suite.bucketing_stub = suite.name == "Bucketing" && suite.tests == 0;
+            suite.empty_stub = matches!(suite.name.as_str(), "Bucketing" | "Sharding") && suite.tests == 0;
             self.suites.push(suite);
         }
     }
@@ -201,6 +208,40 @@ impl Scanner {
         if let Some(suite) = &mut self.current {
             suite.cases.push(case);
         }
+    }
+
+    /// Bazel writes `exited with error code N` with no stack when the runner stopped before it reported a test, and it
+    /// puts the log of the runner into `<system-out>`. The last exception of that log, with its frames, then becomes the
+    /// message and the detail of that case, so that the digest names the cause. `start` is the index of `<system-out`.
+    fn read_runner_crash(&mut self, xml: &str, start: usize) {
+        if self.crashed_case().is_none() {
+            return;
+        }
+        let Some(tag_end) = find_tag_end(xml, start).filter(|tag_end| !xml[..*tag_end].ends_with('/')) else {
+            return;
+        };
+        let output = element_text(xml, tag_end + 1, "system-out").content;
+        let Some((exception, frames)) = last_exception(&output) else {
+            return;
+        };
+        if let Some(failure) = self.crashed_case().and_then(|case| case.failure.as_mut()) {
+            let message = failure.message.take().unwrap_or_default();
+            failure.message = Some(format!("{message}; the runner threw {exception}"));
+            failure.detail = frames;
+        }
+    }
+
+    /// The case whose failure is only Bazel's `exited with error code N`: the open case, or a case of the open suite.
+    fn crashed_case(&mut self) -> Option<&mut TestCase> {
+        let is_crash = |case: &TestCase| {
+            case.failure
+                .as_ref()
+                .is_some_and(|failure| failure.detail.trim().is_empty() && failure.message.as_deref().and_then(wrapper_exit_code).is_some())
+        };
+        if self.pending.as_ref().is_some_and(is_crash) {
+            return self.pending.as_mut();
+        }
+        self.current.as_mut()?.cases.iter_mut().find(|case| is_crash(case))
     }
 
     fn finish_pending(&mut self) {
@@ -310,6 +351,9 @@ fn scan(xml: &str) -> (Vec<Suite>, Integrity) {
     while let Some(next) = xml[index..].find('<') {
         index += next;
 
+        if xml[index..].starts_with("<system-out") {
+            state.read_runner_crash(xml, index);
+        }
         if let Some(skip) = skip_opaque(xml, index) {
             if let Some(description) = skip.unterminated {
                 state.note_truncated(format!("unterminated {description}"));
@@ -373,7 +417,7 @@ fn scan(xml: &str) -> (Vec<Suite>, Integrity) {
                 errors: tag.count("errors"),
                 skipped: tag.count("skipped"),
                 cases: Vec::new(),
-                bucketing_stub: false,
+                empty_stub: false,
                 wrapper_exit_code: None,
             });
             if tag.self_closing {
@@ -396,6 +440,7 @@ fn scan(xml: &str) -> (Vec<Suite>, Integrity) {
             let case = TestCase {
                 class_name: tag.attribute("classname").unwrap_or_default(),
                 name: tag.attribute("name").unwrap_or_default(),
+                suite_name: state.current.as_ref().map(|suite| suite.name.clone()).unwrap_or_default(),
                 outcome: Outcome::Passed,
                 failure: None,
                 time_seconds: tag.seconds("time"),
@@ -408,6 +453,7 @@ fn scan(xml: &str) -> (Vec<Suite>, Integrity) {
                 state.finish_case(case);
             } else {
                 state.pending = Some(case);
+                state.pending_without_class_attribute = tag.attribute("classname").is_none();
             }
         } else if tag.closes("testcase") {
             if state.pending.is_none() {
@@ -444,8 +490,8 @@ fn scan(xml: &str) -> (Vec<Suite>, Integrity) {
             }
             let message = tag.attribute("message");
             // Bazel's synthesized wrapper suite reports the runner's own exit code in a failure whose case
-            // carries no class name. It is the only place that number appears.
-            let unnamed_case = state.pending.as_ref().is_none_or(|case| case.class_name.is_empty());
+            // carries no classname attribute. It is the only place that number appears.
+            let unnamed_case = state.pending.is_none() || state.pending_without_class_attribute;
             if let (Some(code), Some(suite), true) = (message.as_deref().and_then(wrapper_exit_code), &mut state.current, unnamed_case) {
                 suite.wrapper_exit_code = Some(code);
             }
@@ -482,6 +528,33 @@ fn scan(xml: &str) -> (Vec<Suite>, Integrity) {
     }
     let integrity = state.integrity();
     (state.suites, integrity)
+}
+
+/// The last exception line of a log, such as `java.lang.IllegalArgumentException: text`, and the `at` frames after it,
+/// one per line.
+fn last_exception(log: &str) -> Option<(String, String)> {
+    const MAIN_THREAD: &str = "Exception in thread \"main\" ";
+    let lines: Vec<&str> = log.lines().map(|line| line.trim().trim_start_matches(MAIN_THREAD)).collect();
+    let start = lines.iter().rposition(|line| is_exception_line(line))?;
+    let frames: Vec<&str> = lines[start + 1..]
+        .iter()
+        .copied()
+        .take_while(|line| line.starts_with("at ") || line.starts_with("..."))
+        .filter(|line| line.starts_with("at "))
+        .collect();
+    Some((lines[start].to_owned(), frames.join("\n")))
+}
+
+/// Whether a line starts with the dotted name of a throwable class, then `:` or the end: `a.b.FooException: text`.
+fn is_exception_line(line: &str) -> bool {
+    let name = line.split_once(':').map_or(line, |(name, _)| name);
+    let identifier = |segment: &str| {
+        segment.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_' || first == '$')
+            && segment
+                .chars()
+                .all(|char| char.is_ascii_alphanumeric() || char == '_' || char == '$')
+    };
+    name.contains('.') && name.split('.').all(identifier) && ["Exception", "Error", "Throwable"].iter().any(|suffix| name.ends_with(suffix))
 }
 
 /// The exit code in Bazel's `exited with error code N`.

@@ -6,6 +6,7 @@ import com.jetbrains.python.allure.Layers
 import com.jetbrains.python.allure.Components
 import com.intellij.idea.TestFor
 import com.jetbrains.python.fixtures.PyCodeInsightTestCase
+import com.jetbrains.python.psi.impl.PyCallExpressionHelper
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 
@@ -41,7 +42,6 @@ class PyTypeAliasAndDefaultsTest : PyCodeInsightTestCase() {
           Type = set
 
       expr: Type[str]
-      # │       └ WEAK-WARNING Member 'type[set]' of 'type[list | set]' does not have attribute '__getitem__' FIXME
       # └ TYPE list[str]
       """.trimIndent())
 
@@ -57,7 +57,6 @@ class PyTypeAliasAndDefaultsTest : PyCodeInsightTestCase() {
           Type = set[T]
 
       expr: Type[str]
-      #│        └ WEAK-WARNING Member 'type[set[T]]' of 'type[list[T] | set[T]]' does not have attribute '__getitem__' FIXME
       #└ TYPE list[str]
       """.trimIndent())
 
@@ -70,7 +69,6 @@ class PyTypeAliasAndDefaultsTest : PyCodeInsightTestCase() {
       Type = list[T] | set[T]
 
       expr: Type[str]
-      # │       └ WEAK-WARNING Member 'type[set[T]]' of 'UnionType | type[list[T]] | type[set[T]]' does not have attribute '__getitem__' FIXME
       # └ TYPE list[str] | set[str]
       """.trimIndent())
 
@@ -84,8 +82,22 @@ class PyTypeAliasAndDefaultsTest : PyCodeInsightTestCase() {
       Type = dict[T1, T2] | set[T2]
 
       expr: Type[str, int]
-      #│        └ WEAK-WARNING Member 'type[set[T2]]' of 'UnionType | type[dict[T1, T2]] | type[set[T2]]' does not have attribute '__getitem__' FIXME
       #└ TYPE dict[str, int] | set[int]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-93097"])
+    fun `type alias of union of generic type and plain type`() = test("""
+      from typing import TypeVar
+
+      T = TypeVar("T")
+
+      Tree = list[T] | int
+      Forest = Tree[T]
+
+      expr: Forest[str]
+      # │         └ WEAK_WARNING Member 'object' of 'object | type[list[T]] | type[int]' does not have attribute '__getitem__' FIXME # `UnionType.__getitem__` returns `object`
+      # └ TYPE list[str] | int
       """.trimIndent())
   }
 
@@ -500,7 +512,7 @@ class PyTypeAliasAndDefaultsTest : PyCodeInsightTestCase() {
       T1 = TypeVar("T1", default=str)
       T2 = TypeVar("T2", default=bool)
       class Box(Generic[T, T1, T2]):
-          def __init__(self, a: T = None, b: T1 = None, c: T2 = None):
+          def __init__(self, a: T | None = None, b: T1 | None = None, c: T2 | None = None):
               self.value = a
               self.value1 = b
               self.value2 = c
@@ -1288,6 +1300,48 @@ class PyTypeAliasAndDefaultsTest : PyCodeInsightTestCase() {
       
       expr = f().m()
       #└ TYPE Box[str]
+      """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyCallExpressionHelper::class])
+    fun `method returning type parameter called on super of non-parameterized generic with default`() = test("""
+      class Box[T=str]:
+          def m(self) -> T:
+              ...
+
+      class Sub(Box):
+          def m(self):
+              expr = super().m()
+      #       └ TYPE str
+              return expr
+      """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyCallExpressionHelper::class])
+    fun `method returning type parameter called on super of parameterized generic with default`() = test("""
+      class Box[T=str]:
+          def m(self) -> T:
+              ...
+
+      class Sub(Box[int]):
+          def m(self):
+              expr = super().m()
+      #       └ TYPE int
+              return expr
+      """.trimIndent())
+
+    @Test
+    @TestFor(classes = [PyCallExpressionHelper::class])
+    fun `default that names another type parameter on super of non-parameterized generic`() = test("""
+      class Manager[M, QS = list[M]]:
+          def all(self) -> QS:
+              ...
+
+      class Sub(Manager):
+          def all(self):
+              expr = super(Sub, self).all()
+      #       └ TYPE list[Unknown]
+              return expr
       """.trimIndent())
   }
 

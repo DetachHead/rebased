@@ -4,10 +4,13 @@ package com.intellij.openapi.vcs.roots
 import com.intellij.openapi.components.service
 import com.intellij.openapi.roots.ModuleRootModificationUtil
 import com.intellij.openapi.util.registry.Registry
+import com.intellij.openapi.vcs.ProjectLevelVcsManager
 import com.intellij.openapi.vcs.VcsTestUtil.assertEqualCollections
+import com.intellij.openapi.vcs.impl.DefaultVcsRootPolicy
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.VfsTestUtil
+import com.intellij.testFramework.replaceService
 import com.intellij.testFramework.utils.io.createDirectory
 import com.intellij.testFramework.utils.io.createFile
 import org.jetbrains.jps.model.serialization.PathMacroUtil
@@ -26,6 +29,32 @@ class VcsRootDetectorTest : VcsRootBaseTest() {
 
   fun `test root under project`() {
     val roots = createVcsRoots(listOf("src"))
+    expect(roots)
+  }
+
+  fun `test root policy restricts repository scanning`() {
+    val roots = createVcsRoots("src", "generated/nested", registerContentRoot = false)
+    PsiTestUtil.addContentRoot(rootModule, projectRoot)
+    val originalPolicy = DefaultVcsRootPolicy.getInstance(project)
+    project.replaceService(DefaultVcsRootPolicy::class.java, object : DefaultVcsRootPolicy(project) {
+      override fun getDefaultVcsRoots(): Collection<VirtualFile> = originalPolicy.getDefaultVcsRoots()
+
+      override fun shouldScanDirectory(directory: VirtualFile): Boolean {
+        return super.shouldScanDirectory(directory) && directory.name != "generated"
+      }
+    }, testRootDisposable)
+
+    expect(roots[0])
+  }
+
+  fun `test root policy permits scanning outside module content`() {
+    val roots = createVcsRoots("src", registerContentRoot = false)
+    project.replaceService(DefaultVcsRootPolicy::class.java, object : DefaultVcsRootPolicy(project) {
+      override fun getDefaultVcsRoots(): Collection<VirtualFile> = listOf(projectRoot)
+
+      override fun shouldScanDirectory(directory: VirtualFile): Boolean = true
+    }, testRootDisposable)
+
     expect(roots)
   }
 
@@ -254,6 +283,21 @@ class VcsRootDetectorTest : VcsRootBaseTest() {
 
     // Expected only `project/symlink/repo-root`
     expect(vcsRoot)
+  }
+
+  fun `test cached roots follow a change of the directory mappings`() {
+    // Both checkouts exist before the change, so no VCS directory appears or goes away, as when a Unity package moves.
+    val oldCheckout = VfsTestUtil.createDir(testRoot, "old_checkout").also(::initRepository)
+    val newCheckout = VfsTestUtil.createDir(testRoot, "new_checkout").also(::initRepository)
+    PsiTestUtil.addContentRoot(rootModule, oldCheckout)
+    val detector = project.service<VcsRootDetector>()
+    assertEqualCollections(detector.detect().map { it.path }, listOf(oldCheckout))
+
+    PsiTestUtil.removeContentEntry(rootModule, oldCheckout)
+    PsiTestUtil.addContentRoot(rootModule, newCheckout)
+    project.messageBus.syncPublisher(ProjectLevelVcsManager.VCS_CONFIGURATION_CHANGED).directoryMappingChanged()
+
+    assertEqualCollections(detector.getOrDetect().map { it.path }, listOf(newCheckout))
   }
 
   private fun createVcsRoots(vararg relativePaths: String, registerContentRoot: Boolean = true): List<VirtualFile> {

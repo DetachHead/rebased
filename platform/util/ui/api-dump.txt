@@ -129,6 +129,7 @@ f:com.intellij.icons.AllIcons$Actions
 - sf:OpenNewTab:javax.swing.Icon
 - sf:Pause:javax.swing.Icon
 - sf:PinTab:javax.swing.Icon
+- sf:PlaySound:javax.swing.Icon
 - sf:Play_back:javax.swing.Icon
 - sf:Play_first:javax.swing.Icon
 - sf:Play_forward:javax.swing.Icon
@@ -549,6 +550,7 @@ f:com.intellij.icons.AllIcons$General
 - sf:Hashtag:javax.swing.Icon
 - sf:HideToolWindow:javax.swing.Icon
 - sf:History:javax.swing.Icon
+- sf:Home:javax.swing.Icon
 - sf:ImplementingMethod:javax.swing.Icon
 - sf:IndentDetected:javax.swing.Icon
 - sf:Information:javax.swing.Icon
@@ -5509,6 +5511,7 @@ f:com.intellij.util.ui.UIUtil
 - s:isDescendingFrom(java.awt.Component,java.awt.Component):Z
 - s:isDialogRootPane(javax.swing.JRootPane):Z
 - s:isFocusAncestor(java.awt.Component):Z
+- s:isFocusAncestorInWindow(java.awt.Component):Z
 - s:isFocusable(java.awt.Component):Z
 - s:isFullRowSelectionLAF():Z
 - s:isFullScreenSupportedByDefaultGD():Z

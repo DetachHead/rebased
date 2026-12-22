@@ -6,6 +6,7 @@ import com.intellij.ide.CopyPasteDelegator;
 import com.intellij.ide.IdeBundle;
 import com.intellij.ide.IdeView;
 import com.intellij.ide.SelectInTarget;
+import com.intellij.ide.actions.ViewInplaceCommentsListener;
 import com.intellij.ide.bookmark.BookmarksListener;
 import com.intellij.ide.impl.ProjectViewSelectInTarget;
 import com.intellij.ide.projectView.HelpID;
@@ -175,6 +176,7 @@ public class ProjectViewImpl extends ProjectView implements PersistentStateCompo
   private boolean firstShow = true;
 
   private final ProjectViewState currentState;
+  private final ProjectViewFrontendState frontendState;
   // + options
   private final Option abbreviatePackageNames = new Option() {
     @Override
@@ -212,7 +214,7 @@ public class ProjectViewImpl extends ProjectView implements PersistentStateCompo
   private final Option myAutoscrollFromSource = new Option() {
     @Override
     public boolean isSelected() {
-      return currentState.getAutoscrollFromSource();
+      return frontendState.getAutoscrollFromSource();
     }
 
     @Override
@@ -221,6 +223,7 @@ public class ProjectViewImpl extends ProjectView implements PersistentStateCompo
         return;
       }
 
+      frontendState.setAutoscrollFromSource(selected);
       currentState.setAutoscrollFromSource(selected);
       getDefaultState().setAutoscrollFromSource(selected);
       getGlobalOptions().setAutoscrollFromSource(selected);
@@ -234,7 +237,7 @@ public class ProjectViewImpl extends ProjectView implements PersistentStateCompo
   private final Option myAutoscrollToSource = new Option() {
     @Override
     public boolean isSelected() {
-      return currentState.getAutoscrollToSource();
+      return frontendState.getAutoscrollToSource();
     }
 
     @Override
@@ -243,6 +246,7 @@ public class ProjectViewImpl extends ProjectView implements PersistentStateCompo
         return;
       }
 
+      frontendState.setAutoscrollToSource(selected);
       currentState.setAutoscrollToSource(selected);
       getDefaultState().setAutoscrollToSource(selected);
       getGlobalOptions().setAutoscrollToSource(selected);
@@ -252,12 +256,13 @@ public class ProjectViewImpl extends ProjectView implements PersistentStateCompo
   private final Option myOpenDirectoriesWithSingleClick = new Option() {
     @Override
     public boolean isSelected() {
-      return currentState.getOpenDirectoriesWithSingleClick();
+      return frontendState.getOpenDirectoriesWithSingleClick();
     }
 
     @Override
     public void setSelected(boolean selected) {
       if (project.isDisposed()) return;
+      frontendState.setOpenDirectoriesWithSingleClick(selected);
       currentState.setOpenDirectoriesWithSingleClick(selected);
       getDefaultState().setOpenDirectoriesWithSingleClick(selected);
       getGlobalOptions().setOpenDirectoriesWithSingleClick(selected);
@@ -614,6 +619,7 @@ public class ProjectViewImpl extends ProjectView implements PersistentStateCompo
   public ProjectViewImpl(@NotNull Project project) {
     this.project = project;
     currentState = ProjectViewState.getInstance(project);
+    frontendState = ProjectViewFrontendState.getInstance(project);
 
     constructUi();
 
@@ -1157,7 +1163,7 @@ public class ProjectViewImpl extends ProjectView implements PersistentStateCompo
     MessageBusConnection connection = project.getMessageBus().connect();
     var loadStatisticsReporter = new ProjectViewInitReporter(connection);
     connection.subscribe(ProjectViewListener.TOPIC, loadStatisticsReporter);
-    project.getService(ProjectViewInitNotifier.class).initStarted();
+    ProjectViewInitNotifier.getInstance(project).initStarted();
 
     actionGroup = new DefaultActionGroup();
 
@@ -1217,6 +1223,15 @@ public class ProjectViewImpl extends ProjectView implements PersistentStateCompo
         }
       }, project);
     }
+    ApplicationManager.getApplication().getMessageBus().connect(project).subscribe(ViewInplaceCommentsListener.TOPIC, new ViewInplaceCommentsListener() {
+      @Override
+      public void settingChanged() {
+        var pane = getCurrentProjectViewPane();
+        if (pane != null) {
+          pane.updateFromRoot(true, ProjectViewUpdateCause.SETTINGS);
+        }
+      }
+    });
   }
   
   @ApiStatus.Internal

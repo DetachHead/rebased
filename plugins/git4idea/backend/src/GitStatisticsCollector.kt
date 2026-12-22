@@ -2,6 +2,7 @@
 package git4idea
 
 import com.google.common.collect.HashMultiset
+import com.intellij.diagnostic.rethrowControlFlowException
 import com.intellij.dvcs.branch.DvcsSyncSettings.Value
 import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.internal.statistic.beans.MetricEvent
@@ -17,7 +18,6 @@ import com.intellij.internal.statistic.service.fus.collectors.ProjectUsagesColle
 import com.intellij.internal.statistic.utils.StatisticsUtil
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.serviceIfCreated
-import com.intellij.openapi.diagnostic.ControlFlowException
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.getProjectCacheFileName
@@ -42,9 +42,9 @@ import git4idea.config.GitVersion
 import git4idea.config.UpdateMethod
 import git4idea.index.getStatus
 import git4idea.repo.GitCommitTemplateTracker
+import git4idea.repo.GitObjectFormat
 import git4idea.repo.GitRemote
 import git4idea.repo.GitRepository
-import git4idea.repo.GitObjectFormat
 import git4idea.statistics.GitAvailabilityChecker
 import git4idea.statistics.GitCommitterCounter
 import git4idea.statistics.RepositoryAvailability
@@ -59,7 +59,7 @@ import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
 
 internal class GitStatisticsCollector : ProjectUsagesCollector() {
-  private val GROUP = EventLogGroup("git.configuration", 28)
+  private val GROUP = EventLogGroup("git.configuration", 29)
 
   override fun getGroup(): EventLogGroup = GROUP
 
@@ -90,6 +90,8 @@ internal class GitStatisticsCollector : ProjectUsagesCollector() {
     addBoolIfDiffers(set, settings, defaultSettings, { it.filterByActionInPopup() }, FILTER_BY_ACTION_IN_POPUP)
     addBoolIfDiffers(set, settings, defaultSettings, { it.filterByRepositoryInPopup() }, FILTER_BY_REPOSITORY_IN_POPUP)
 
+    addBoolIfDiffers(set, settings, defaultSettings, { it.pathToGit != null }, EXECUTABLE_PATH_OVERRIDDEN)
+
     val appSettings = GitVcsApplicationSettings.getInstance()
     val defaultAppSettings = GitVcsApplicationSettings()
 
@@ -107,7 +109,6 @@ internal class GitStatisticsCollector : ProjectUsagesCollector() {
         REPO_ID with project.getProjectCacheFileName() + repository.root.name,
         LOCAL_BRANCHES with branches.localBranches.size,
         REMOTE_BRANCHES with branches.remoteBranches.size,
-        TAGS with getTagsSize(repository),
         RECENT_CHECKOUT_BRANCHES with branches.recentCheckoutBranches.size,
         REMOTES with repository.remotes.size,
         IS_WORKTREE_USED with repository.isWorkTreeUsed(),
@@ -120,6 +121,7 @@ internal class GitStatisticsCollector : ProjectUsagesCollector() {
 
         REMOTES_AVAILABILITY with repoStatus,
       )
+      getTagsSize(repository)?.let { TAGS.addData(repositoryMetric.data, it) }
 
       try {
         val commitersCount = counter.calculateWithGit(project, repository)
@@ -130,7 +132,7 @@ internal class GitStatisticsCollector : ProjectUsagesCollector() {
         }
       }
       catch (e: Exception) {
-        if (e is ControlFlowException) throw e
+        rethrowControlFlowException(e)
         Logger.getInstance(GitStatisticsCollector::class.java).warn(e)
       }
       val remoteTypes = HashMultiset.create(repository.remotes.map { getRemoteServerType(it) })
@@ -160,7 +162,15 @@ internal class GitStatisticsCollector : ProjectUsagesCollector() {
     return set
   }
 
-  private fun getTagsSize(repository: GitRepository): Int = GitBranchUtil.getAllTags(repository.project, repository.root).size
+  private fun getTagsSize(repository: GitRepository): Int? {
+    return try {
+      GitBranchUtil.getAllTags(repository.project, repository.root).size
+    }
+    catch (e: Exception) {
+      rethrowControlFlowException(e)
+      null
+    }
+  }
 
   private fun reportVersion(project: Project, set: MutableSet<MetricEvent>) {
     val executableManager = GitExecutableManager.getInstance()
@@ -267,6 +277,8 @@ internal class GitStatisticsCollector : ProjectUsagesCollector() {
 
   private val TYPE = EventFields.Enum("type", GitVersion.Type::class.java) { it.name }
   private val EXECUTABLE = GROUP.registerVarargEvent("executable", EventFields.Version, TYPE)
+
+  private val EXECUTABLE_PATH_OVERRIDDEN = GROUP.registerVarargEvent("executable.path.overridden", EventFields.Enabled)
 
   private val COMMON_LOCAL_BRANCHES = EventFields.RoundedInt("common_local_branches")
   private val COMMON_REMOTE_BRANCHES = EventFields.RoundedInt("common_remote_branches")
@@ -402,7 +414,7 @@ private fun GitRepository.isWorkTreeUsed(): Boolean {
     Files.list(worktreesPath).count() > 0
   }
   catch (e: Exception) {
-    if (e is ControlFlowException) throw e
+    rethrowControlFlowException(e)
     false
   }
 }
@@ -425,7 +437,7 @@ private fun getConfigFileStatus(repository: GitRepository, configDirName: String
     return ConfigStatus.SHARED
   }
   catch (e: Exception) {
-    if (e is ControlFlowException) throw e
+    rethrowControlFlowException(e)
     null
   }
 }

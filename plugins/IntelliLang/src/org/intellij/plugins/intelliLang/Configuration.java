@@ -17,6 +17,9 @@ package org.intellij.plugins.intelliLang;
 
 import com.intellij.ide.plugins.DynamicPluginListener;
 import com.intellij.ide.plugins.IdeaPluginDescriptor;
+import com.intellij.ide.trustedProjects.TrustedProjects;
+import com.intellij.ide.trustedProjects.TrustedProjectsListener;
+import com.intellij.ide.trustedProjects.TrustedProjectsLocator.LocatedProject;
 import com.intellij.lang.Language;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.application.ApplicationManager;
@@ -48,10 +51,7 @@ import com.intellij.psi.PsiCompiledElement;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiLanguageInjectionHost;
-import com.intellij.psi.util.CachedValue;
-import com.intellij.psi.util.CachedValueProvider;
 import com.intellij.util.ArrayUtil;
-import com.intellij.util.CachedValueImpl;
 import com.intellij.util.FileContentUtil;
 import com.intellij.util.PairProcessor;
 import com.intellij.util.containers.ConcurrentFactoryMap;
@@ -59,6 +59,7 @@ import com.intellij.util.containers.ContainerUtil;
 import com.intellij.util.containers.JBIterable;
 import com.intellij.util.containers.MultiMap;
 import kotlin.Unit;
+import kotlinx.coroutines.CoroutineScope;
 import one.util.streamex.StreamEx;
 import org.intellij.plugins.intelliLang.inject.InjectorUtils;
 import org.intellij.plugins.intelliLang.inject.LanguageInjectionSupport;
@@ -107,9 +108,9 @@ public class Configuration extends SimpleModificationTracker implements Persiste
   private static final Condition<BaseInjection> LANGUAGE_INJECTION_CONDITION =
     o -> Language.findLanguageByID(o.getInjectedLanguageId()) != null;
 
-  {
-    CONFIG_EP_NAME.addChangeListener(this::reloadInjections, null);
-    LanguageInjectionSupport.EP_NAME.addChangeListener(this::reloadInjections, null);
+  private static void reloadOnExtensionChange(@NotNull Configuration configuration, @NotNull CoroutineScope coroutineScope) {
+    CONFIG_EP_NAME.addChangeListener(coroutineScope, configuration::reloadInjections);
+    LanguageInjectionSupport.EP_NAME.addChangeListener(coroutineScope, configuration::reloadInjections);
   }
 
   protected void reloadInjections() {
@@ -130,9 +131,10 @@ public class Configuration extends SimpleModificationTracker implements Persiste
 
     private final AdvancedConfiguration myAdvancedConfiguration;
 
-    App() {
+    App(@NotNull CoroutineScope coroutineScope) {
       myDefaultInjections = loadDefaultInjections();
       myAdvancedConfiguration = new AdvancedConfiguration();
+      reloadOnExtensionChange(this, coroutineScope);
       ApplicationManager.getApplication().getMessageBus().connect(this).subscribe(DynamicPluginListener.TOPIC, new DynamicPluginListener() {
         @Override
         public void beforePluginUnload(@NotNull IdeaPluginDescriptor pluginDescriptor, boolean isUpdate) {
@@ -203,10 +205,42 @@ public class Configuration extends SimpleModificationTracker implements Persiste
   @State(name = Configuration.COMPONENT_NAME, defaultStateAsResource = true, storages = @Storage("IntelliLang.xml"))
   public static class Prj extends Configuration {
 
+    private final Project myProject;
     private final Configuration myParentConfiguration;
+    private volatile boolean myProjectTrusted;
 
-    Prj() {
+    Prj(@NotNull Project project, @NotNull CoroutineScope coroutineScope) {
+      myProject = project;
       myParentConfiguration = Configuration.getInstance();
+      reloadOnExtensionChange(this, coroutineScope);
+      ApplicationManager.getApplication().getMessageBus().connect(coroutineScope).subscribe(TrustedProjectsListener.TOPIC, new TrustedProjectsListener() {
+        @Override
+        public void onProjectTrusted(@NotNull LocatedProject locatedProject) {
+          updateProjectTrusted();
+        }
+
+        @Override
+        public void onProjectUntrusted(@NotNull LocatedProject locatedProject) {
+          updateProjectTrusted();
+        }
+      });
+      // Read the trust state after the subscription, so that no change between the read and the subscription is lost.
+      synchronized (this) {
+        myProjectTrusted = TrustedProjects.isProjectTrusted(project);
+      }
+    }
+
+    /**
+     * Is synchronized because the trust events can come from different threads.
+     * Without the lock, an older read of the trust state can overwrite a newer one.
+     */
+    private synchronized void updateProjectTrusted() {
+      if (myProject.isDisposed()) return;
+      boolean trusted = TrustedProjects.isProjectTrusted(myProject);
+      if (trusted == myProjectTrusted) return;
+      myProjectTrusted = trusted;
+      configurationModified();
+      ApplicationManager.getApplication().invokeLater(FileContentUtil::reparseOpenedFiles, myProject.getDisposed());
     }
 
     @Override
@@ -221,13 +255,23 @@ public class Configuration extends SimpleModificationTracker implements Persiste
 
     @Override
     protected Collection<BaseInjection> getAllInjections() {
+      if (!myProjectTrusted) {
+        return myParentConfiguration.getAllInjections();
+      }
       Collection<BaseInjection> injections = super.getAllInjections();
       injections.addAll(myParentConfiguration.getAllInjections());
       return injections;
     }
 
+    /**
+     * Gives the project injections only if the project is trusted.
+     * The places of an injection run code when they compile, and an untrusted project must not run its code.
+     */
     @Override
     public @NotNull @Unmodifiable List<BaseInjection> getInjections(final String injectorId) {
+      if (!myProjectTrusted) {
+        return myParentConfiguration.getInjections(injectorId);
+      }
       return ContainerUtil.concat(myParentConfiguration.getInjections(injectorId), getOwnInjections(injectorId));
     }
 
@@ -300,12 +344,12 @@ public class Configuration extends SimpleModificationTracker implements Persiste
     return injections;
   }
 
-  private final CachedValue<MultiMap<String, BaseInjection>> myInjectionsById = new CachedValueImpl<>(() -> {
+  private final ConfigurationCache<MultiMap<String, BaseInjection>> myInjectionsById = new ConfigurationCache<>(this, () -> {
     MultiMap<String, BaseInjection> map = new MultiMap<>();
     for (BaseInjection injection : getAllInjections()) {
       map.putValue(injection.getInjectedLanguageId(), injection);
     }
-    return CachedValueProvider.Result.create(map, this);
+    return map;
   });
 
   public Configuration() {
@@ -361,7 +405,8 @@ public class Configuration extends SimpleModificationTracker implements Persiste
     final List<Configuration> cfgList = new ArrayList<>();
     final Set<Object> visited = new HashSet<>();
     CONFIG_EP_NAME.processWithPluginDescriptor((configBean, pluginDescriptor) -> {
-      final ClassLoader loader = pluginDescriptor.getClassLoader();
+      final ClassLoader loader = pluginDescriptor.getPluginClassLoader();
+      if (loader == null) return Unit.INSTANCE;
       try {
         final Enumeration<URL> enumeration = loader.getResources(configBean.getConfigUrl());
         if (enumeration == null || !enumeration.hasMoreElements()) {

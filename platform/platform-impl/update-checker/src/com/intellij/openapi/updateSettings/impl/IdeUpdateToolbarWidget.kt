@@ -31,6 +31,8 @@ import com.intellij.openapi.ui.popup.AlignedPopup
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.openapi.ui.popup.ListPopupStep
 import com.intellij.openapi.ui.popup.util.PopupUtil
+import com.intellij.openapi.updateSettings.impl.productMigration.MIGRATION_RESTART_ACTION
+import com.intellij.openapi.updateSettings.impl.productMigration.runMigrationCheck
 import com.intellij.openapi.util.NlsContexts
 import com.intellij.openapi.wm.impl.headertoolbar.isDarkHeader
 import com.intellij.ui.JBColor
@@ -90,10 +92,12 @@ internal class IdeUpdateToolbarWidget :
     when (status) {
       IdeUpdateWidgetState.Status.AVAILABLE -> showUpdatePopup(e)
       IdeUpdateWidgetState.Status.RESTART -> {
-        // restartCommand is available only when ApplicationManager.getApplication().isRestartCapable()
-        IdeUpdateWidgetState.getInstance().restartCommand?.let { command ->
-          IdeUpdateUsageTriggerCollector.UPDATE_WIDGET_RESTART_CLICKED.log(e.project)
-          PlatformUpdateDialog.restartLaterAndRunCommand(command)
+        // a patch has restartAction only when ApplicationManager.getApplication().isRestartCapable()
+        IdeUpdateWidgetState.getInstance().restartAction?.let { action ->
+          if (action !== MIGRATION_RESTART_ACTION) {
+            IdeUpdateUsageTriggerCollector.UPDATE_WIDGET_RESTART_CLICKED.log(e.project)
+          }
+          action.run()
         }
       }
       else -> return
@@ -153,7 +157,7 @@ private class DownloadUpdateRenderer(
     val title = step.getTextFor(value)
     val enabledItem = step.isSelectable(value)
     lateinit var titleLabel: JLabel
-    lateinit var versionsLabel: JLabel
+    var versionsLabel: JLabel? = null
 
     val content = panel {
       customizeSpacingConfiguration(EmptySpacingConfiguration()) {
@@ -170,11 +174,13 @@ private class DownloadUpdateRenderer(
                 }
                 .component
             }
-            row {
-              versionsLabel = label(IdeBundle.message("update.toolbar.widget.download.versions",
-                                                      ApplicationInfo.getInstance().fullVersion, update.newBuild.version))
-                .applyToComponent { foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND }
-                .component
+            if (update.newBuild.distribution == null) {
+              row {
+                versionsLabel = label(IdeBundle.message("update.toolbar.widget.download.versions",
+                                                        ApplicationInfo.getInstance().fullVersion, update.newBuild.version))
+                  .applyToComponent { foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND }
+                  .component
+              }
             }
           }
         }.enabled(enabledItem)
@@ -230,12 +236,19 @@ internal class DownloadUpdateAction : UpdatePopupAction() {
     val updateMode = getUpdateMode(update, null)
 
     e.presentation.text = (updateMode ?: UpdateMode.PATCH).actionText()
-    e.presentation.isEnabled = updateMode != null && !PlatformUpdateDialog.isPatchWriteProtected(update)
+    // the migration runs the update check, so it needs no patch and no download button
+    e.presentation.isEnabled = update.newBuild.distribution != null ||
+                               updateMode != null && !PlatformUpdateDialog.isPatchWriteProtected(update)
   }
 
   override fun actionPerformed(e: AnActionEvent, update: PlatformUpdates.Loaded) {
     val downloadUrl = update.newBuild.downloadUrl
     when {
+      update.newBuild.distribution != null -> runMigrationCheck(e.project)
+
+      UpdateSettingsEntryPointActionProvider.hasIncompatiblePlugins() ->
+        UpdateSettingsEntryPointActionProvider.showPlatformUpdateDialog(e.project, update)
+
       update.patches != null -> PlatformUpdateDialog.startPatchTask(e.project, update, null, emptyList())
       downloadUrl != null -> BrowserUtil.browse(IdeUrlTrackingParametersProvider.getInstance().augmentUrl(downloadUrl))
     }
@@ -267,7 +280,13 @@ internal class RemindMeLaterAction : UpdatePopupAction() {
 
   override fun actionPerformed(e: AnActionEvent, update: PlatformUpdates.Loaded) {
     IdeUpdateWidgetState.getInstance().remindMeLater()
-    UpdateSettingsEntryPointActionProvider.clearUpdatesInfo()
+    if (update.newBuild.distribution != null) {
+      // the plugin updates of a migration build are for this IDE
+      UpdateSettingsEntryPointActionProvider.clearPlatformUpdateInfo()
+    }
+    else {
+      UpdateSettingsEntryPointActionProvider.clearUpdatesInfo()
+    }
   }
 }
 

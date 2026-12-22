@@ -5,21 +5,26 @@ package com.intellij.ide.ui.laf
 
 import com.intellij.icons.AllIcons
 import com.intellij.ide.IdeBundle
+import com.intellij.ide.ui.AntialiasingType
 import com.intellij.ide.ui.UITheme
 import com.intellij.idea.AppMode
 import com.intellij.openapi.client.ClientSystemInfo
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.util.IconLoader
 import com.intellij.openapi.util.SystemInfoRt
+import com.intellij.ui.AppUIUtil
 import com.intellij.ui.ColorUtil
 import com.intellij.ui.TableActions
 import com.intellij.util.ResourceUtil
+import com.intellij.util.SVGLoader
 import com.intellij.util.ui.JBDimension
 import com.intellij.util.ui.JBInsets
+import com.intellij.util.ui.StartupUiUtil
 import org.jetbrains.annotations.ApiStatus.Internal
 import org.jetbrains.annotations.VisibleForTesting
 import java.awt.Font
 import java.awt.GraphicsEnvironment
+import java.awt.RenderingHints
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
 import java.lang.invoke.MethodHandles
@@ -271,13 +276,13 @@ private fun toFont(defaults: UIDefaults, key: Any): Font {
 
 internal fun createRawDarculaTheme(): UITheme {
   val classLoader = LookAndFeelThemeAdapter::class.java.getClassLoader()
-  val filename = "themes/darcula.theme.json"
-  val data = ResourceUtil.getResourceAsBytes(filename, classLoader, /* checkParents */true)
-             ?: throw RuntimeException("Can't load $filename")
-
+  val data = readThemeResource("themes/darcula.theme.json", classLoader)
   val theme = UITheme.loadDeprecatedFromJson(data = data, themeId = "Darcula", classLoader = classLoader)
   return theme
 }
+
+private fun readThemeResource(filename: String, classLoader: ClassLoader): ByteArray =
+  ResourceUtil.getResourceAsBytes(filename, classLoader, /*checkParents =*/ true) ?: throw RuntimeException("Can't load $filename")
 
 @Internal
 @VisibleForTesting
@@ -286,6 +291,57 @@ fun setEarlyUiLaF() {
   val theme = createRawDarculaTheme()
   val laf = LookAndFeelThemeAdapter(createBaseLaF(), UIThemeLookAndFeelInfoImpl(theme))
   UIManager.setLookAndFeel(laf)
+}
+
+private fun createRawIslandsDarkTheme(): UITheme {
+  val classLoader = LookAndFeelThemeAdapter::class.java.classLoader
+  val data = readThemeResource("themes/islands/ManyIslandsDark.theme.json", classLoader)
+  // Islands Dark is a child of the New UI Dark
+  return UITheme.loadFromJson(parentTheme = createRawNewUiDarkBaseTheme(),
+                              data = data,
+                              themeId = "ManyIslandsDark",
+                              classLoader = classLoader,
+                              defaultDarkParent = null,
+                              defaultLightParent = null,
+                              warn = { message, error -> logger<LookAndFeelThemeAdapter>().warn(message, error) })
+}
+
+private fun createRawNewUiDarkBaseTheme(): UITheme {
+  val classLoader = LookAndFeelThemeAdapter::class.java.classLoader
+  val data = readThemeResource("themes/expUI/expUI_dark.theme.json", classLoader)
+  // the parent is given, so the theme list of the application is not needed
+  return UITheme.loadFromJson(parentTheme = createRawDarculaTheme(),
+                              data = data,
+                              themeId = UITheme.EXPERIMENTAL_DARK_ID,
+                              classLoader = classLoader,
+                              defaultDarkParent = null,
+                              defaultLightParent = null,
+                              warn = { message, error -> logger<LookAndFeelThemeAdapter>().warn(message, error) })
+}
+
+/**
+ * Sets the Islands Dark theme (a child of the New UI Dark) for a window that shows before the application exists.
+ * Close the result after the window: it sets the previous look and feel again and removes the icon patchers of this theme.
+ * `LafManager` removes only the patchers of its own theme.
+ */
+@Internal
+fun setEarlyNewUiDarkLaF(): AutoCloseable {
+  val previousLaf = UIManager.getLookAndFeel()
+  val colorPatcherProvider = SVGLoader.colorPatcherProvider
+  val theme = createRawIslandsDarkTheme()
+  UIManager.setLookAndFeel(LookAndFeelThemeAdapter(createBaseLaF(), UIThemeLookAndFeelInfoImpl(theme)))
+  // `LafManager` sets the Inter font of the New UI; it does not exist yet, so the window would get the system font
+  val defaults = UIManager.getLookAndFeelDefaults()
+  initFontDefaults(defaults, StartupUiUtil.getFontWithFallback("Inter", Font.PLAIN, 13f))
+  // `LafManager` sets the text hints; without them, the text has no antialiasing on Wayland
+  defaults[RenderingHints.KEY_TEXT_ANTIALIASING] = AntialiasingType.getKeyForCurrentScope(false)
+  defaults[RenderingHints.KEY_TEXT_LCD_CONTRAST] = StartupUiUtil.getLcdContrastValue()
+  defaults[RenderingHints.KEY_FRACTIONALMETRICS] = AppUIUtil.getAdjustedFractionalMetricsValue()
+  return AutoCloseable {
+    theme.patcher?.let(IconLoader::removePathPatcher)
+    SVGLoader.colorPatcherProvider = colorPatcherProvider
+    UIManager.setLookAndFeel(previousLaf)
+  }
 }
 
 // used by Rider

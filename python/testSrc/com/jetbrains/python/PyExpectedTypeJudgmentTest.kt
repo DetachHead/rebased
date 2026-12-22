@@ -87,6 +87,15 @@ class PyExpectedTypeJudgmentTest : PyCodeInsightTestCase() {
     """.trimIndent())
 
   @Test
+  @TestFor(issues = ["PY-93538"])
+  @TestCaseOptions(additionalSdkRoots = [SdkRoot("types/sdkWithoutNoneType", OrderRootTypeEnum.CLASSES)])
+  fun `Start index in slice when NoneType does not resolve`() = test("""
+    a: list[int]
+    a[start:] = [1]
+    #  └ EXPECTED_TYPE int | Unknown
+    """.trimIndent())
+
+  @Test
   fun `Tuple as argument`() = test("""
     from typing import Iterable
 
@@ -907,6 +916,25 @@ class PyExpectedTypeJudgmentTest : PyCodeInsightTestCase() {
     def main() -> Generator[int]:
         yield from expr
     #              └ EXPECTED_TYPE Iterable[int]
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-92828"])
+  fun `Yielded value in generator without return annotation`() = test("""
+    def main():
+        yield 1, "a"
+    #         └ EXPECTED_TYPE Unknown
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-92828"])
+  fun `Yielded value in generator with return type comment`() = test("""
+    from typing import Generator
+
+    def main():
+        # type: () -> Generator[int, None, None]
+        yield 1
+    #         └ EXPECTED_TYPE int
     """.trimIndent())
 
   @Test

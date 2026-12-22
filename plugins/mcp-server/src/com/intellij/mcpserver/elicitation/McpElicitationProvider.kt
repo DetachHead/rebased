@@ -1,21 +1,38 @@
 package com.intellij.mcpserver.elicitation
 
+import com.intellij.concurrency.IntelliJContextElement
 import com.intellij.lang.Language
+import com.intellij.mcpserver.McpExpectedError
 import com.intellij.mcpserver.projectOrNull
 import com.intellij.openapi.extensions.ExtensionPointName
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.registry.Registry
 import io.modelcontextprotocol.kotlin.sdk.server.ServerSession
+import io.modelcontextprotocol.kotlin.sdk.shared.RequestOptions
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.serializer
+import org.jetbrains.annotations.ApiStatus
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
-/** Returns the applicable [McpElicitationProvider] for the current session, or `null`. */
+/**
+ * Returns the applicable [McpElicitationProvider] for the current session, or `null`. An in-process call gets the
+ * provider of its caller first, see [McpCallerElicitationElement].
+ */
 suspend fun elicitationProvider(): McpElicitationProvider? {
-  val kind = currentCoroutineContext()[McpSessionElement]?.elicitationKind ?: return null
+  val context = currentCoroutineContext()
+  context[McpCallerElicitationElement]?.let { return it.provider }
+  val kind = context[McpSessionElement]?.elicitationKind ?: return null
   return McpElicitationProvider.EP.extensionList.firstOrNull { it.isApplicable(kind) }
 }
+
+/** Returns true if elicitation is supported for the current session. */
+@ApiStatus.Internal
+suspend fun currentClientSupportsElicitation(): Boolean =
+  currentCoroutineContext()[McpSessionElement]?.session?.clientCapabilities?.elicitation != null
 
 /**
  * Strategy for satisfying an elicitation request for a given [McpElicitationKind].
@@ -76,10 +93,13 @@ abstract class McpTransportElicitationProvider : McpElicitationProvider {
     // Code highlighting and styling are safe only in the read-only message.
     val message = renderer.render(form.messageParts, currentProjectOrNull())
     return session
-      .createElicitation(message, form.toRequestedSchema())
+      .createElicitation(message, form.toRequestedSchema(), RequestOptions(timeout = elicitationTimeout()))
       .toElicitationResult(deserializer)
   }
 }
+
+/** How long to wait for the answer of the user. After it, the request fails with the SDK timeout error. */
+private fun elicitationTimeout(): Duration = Registry.intValue("mcp.server.elicitation.timeout.seconds").seconds
 
 /**
  * The project a highlighting [ElicitationFormRenderer] may want, or `null`.
@@ -182,4 +202,25 @@ internal class McpSessionElement(
   val elicitationKind: McpElicitationKind,
 ) : AbstractCoroutineContextElement(McpSessionElement) {
   companion object Key : CoroutineContext.Key<McpSessionElement>
+}
+
+/**
+ * Carries the [provider] of the caller of an in-process tool call, see `McpServerService.callTool`. [elicitationProvider]
+ * returns [provider] for each elicitation of the call, also for a tool that the router tool dispatches.
+ */
+internal class McpCallerElicitationElement(
+  val provider: McpElicitationProvider,
+) : AbstractCoroutineContextElement(McpCallerElicitationElement), IntelliJContextElement {
+  companion object Key : CoroutineContext.Key<McpCallerElicitationElement>
+}
+
+/**
+ * The provider of an in-process call whose caller asks no user. Each request fails the call with [McpExpectedError], so
+ * the tool neither waits for an answer nor opens its IDE dialog.
+ */
+internal object McpRefusedElicitationProvider : McpElicitationProvider {
+  override fun isApplicable(kind: McpElicitationKind): Boolean = false
+
+  override suspend fun <T> requestElicitation(form: ElicitationForm, deserializer: DeserializationStrategy<T>): ElicitationResult<T> =
+    throw McpExpectedError("This step asks the user, and the caller of this tool asks no user. Ask the user to do this step in the IDE.")
 }

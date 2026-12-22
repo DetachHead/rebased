@@ -1,7 +1,6 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.intellij.pycharm.community.ide.impl.configuration.interpreter
 
-import com.intellij.configurationStore.StoreUtil
 import com.intellij.icons.AllIcons
 import com.intellij.ide.DataManager
 import com.intellij.ide.ui.icons.icon
@@ -19,11 +18,17 @@ import com.intellij.openapi.options.ConfigurationException
 import com.intellij.openapi.options.ex.Settings
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.projectRoots.Sdk
-import com.intellij.openapi.roots.ModuleRootManager
-import com.intellij.openapi.roots.ModuleRootModificationUtil
 import com.intellij.openapi.roots.ui.configuration.projectRoot.ProjectSdksModel
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.popup.JBPopupFactory
+import com.intellij.platform.ide.progress.runWithModalProgressBlocking
+import com.intellij.python.pyproject.model.evolution.getInterpreter
+import com.intellij.python.pyproject.model.evolution.setPythonInterpreter
+import com.intellij.python.pyproject.model.usePyprojectToml
+import com.intellij.python.sdk.backend.PythonInterpreter
+import com.intellij.python.sdk.backend.getPythonInfo
+import com.intellij.python.sdk.backend.getSdkAPI
+import com.intellij.python.sdk.backend.pythonInterpreterAsync
 import com.intellij.python.sdk.common.PyInterpreterItem
 import com.intellij.ui.CollectionComboBoxModel
 import com.intellij.ui.components.JBTabbedPane
@@ -31,17 +36,16 @@ import com.intellij.ui.dsl.listCellRenderer.listCellRenderer
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.JBUI.CurrentTheme.Popup.Selection.LEFT_RIGHT_INSET
 import com.jetbrains.python.PyBundle
-import com.intellij.python.pyproject.model.evolution.setPythonInterpreter
-import com.intellij.python.sdk.backend.pythonInterpreterAsync
-import com.jetbrains.python.project.PyProject.Companion.asPyProject
+import com.jetbrains.python.project.PyProject
+import com.jetbrains.python.project.project
 import com.jetbrains.python.sdk.runWithSdkConfigurationLock
-import com.jetbrains.python.packaging.utils.PyPackageCoroutine
 import com.jetbrains.python.sdk.ModuleOrProject
 import com.jetbrains.python.sdk.collectAddInterpreterActions
-import com.jetbrains.python.sdk.filterAssignablePythonSdks
-import com.jetbrains.python.sdk.findPythonSdk
+import com.jetbrains.python.sdk.filter.filterAssignablePythonSdks
 import com.jetbrains.python.sdk.interpreterItemsUnderProgress
+import com.jetbrains.python.sdk.legacy.PythonSdkUtil
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.BorderLayout
 import java.awt.Dimension
@@ -50,6 +54,7 @@ import java.awt.GridBagLayout
 import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
+import org.jetbrains.annotations.Nls
 
 /**
  * One row of the interpreter combo. Typed so the renderer's `when` is exhaustive and the model
@@ -70,18 +75,22 @@ internal sealed interface SdkComboItem {
  * Per-module editor: SDK combo + tabs (Sources / Dependencies / Packages).
  *
  * `apply()` order is deliberate: the Sources editor commits its long-lived cached
- * `ModifiableRootModel` first, then SDK and dependencies open fresh models via
- * `ModuleRootModificationUtil.updateModel { }` — otherwise the sources cache would overwrite the
- * SDK / dep updates.
+ * `ModifiableRootModel` first, then SDK and dependencies open fresh models — otherwise the sources
+ * cache would overwrite the SDK / dep updates.
  */
 internal class PyModuleDetailsPane(
-  private val moduleOrProject: ModuleOrProject.ModuleAndProject,
+  private val pyProject: PyProject,
   private val projectSdksModel: ProjectSdksModel,
-  isMultiModuleProvider: () -> Boolean,
+  private val isMultiModuleProvider: () -> Boolean,
+  initialProjectLinkCandidates: List<PyProject>,
+  initialProjectLinks: Set<PyProject>,
   parentDisposable: Disposable,
 ) {
-  private val project = moduleOrProject.project
-  private val module = moduleOrProject.module
+  private val project = pyProject.project
+  private val moduleOrProject: ModuleOrProject.ModuleAndProject = ModuleOrProject.ModuleAndProject(pyProject)
+
+  /** Scope dies with the module → every launch here no-ops silently on dispose. */
+  private val moduleScope = PyModuleEditorScopes.of(pyProject)
 
   /**
    * Combo model that narrows the Swing `Any?` selection to [SdkComboItem]? and hands the routing
@@ -90,12 +99,9 @@ internal class PyModuleDetailsPane(
    * side effects (hide popup, navigate, propagate).
    */
   private inner class SdkComboModel : CollectionComboBoxModel<SdkComboItem>() {
+    // Combo is non-editable and holds only `SdkComboItem`, so any non-null selection is one of ours.
     override fun setSelectedItem(item: Any?) {
-      if (item != null && item !is SdkComboItem) {
-        super.setSelectedItem(item)
-        return
-      }
-      comboPresenter.onSelectionChanged(item)
+      comboPresenter.onSelectionChanged(item as SdkComboItem?)
     }
 
     /** Bypass path for [comboPresenter]'s `propagate` callback — writes straight to the base model. */
@@ -159,7 +165,7 @@ internal class PyModuleDetailsPane(
     override fun actionPerformed(e: AnActionEvent) {
       val group = DefaultActionGroup().apply {
         addAll(collectAddInterpreterActions(moduleOrProject) { newSdk ->
-          projectSdksModel.addSdk(newSdk)
+          projectSdksModel.reset(project)
           reloadSdkComboItems()
           resetSdkComboSelection()
           findExistingByName(newSdk.name)?.let { sdkComboModel.selectedItem = it }
@@ -185,10 +191,37 @@ internal class PyModuleDetailsPane(
     }
   }
 
-  private val packagesTree: PyPackagesTreePane = PyPackagesTreePane(moduleOrProject, parentDisposable)
-  private val sourcesConfigurable: PySourcesConfigurable = PySourcesConfigurable(module)
+  private val packagesTree: PyPackagesTreePane = PyPackagesTreePane(moduleOrProject, parentDisposable, isMultiModuleProvider)
+  private val sourcesConfigurable: PySourcesConfigurable = PySourcesConfigurable(pyProject)
   private val sourcesHolder: JPanel = JPanel(BorderLayout())
-  private var sourcesBuilt: Boolean = false
+
+  /**
+   * Built with preloaded candidate PyProjects + live deps that the caller resolved off-EDT, so the
+   * tab paints its final state immediately — no empty-then-populated flash — and the field stays
+   * non-null for the whole editor lifetime.
+   */
+  private val projectLinksPane: PyModuleDependenciesPane =
+    PyModuleDependenciesPane(pyProject, initialProjectLinkCandidates, initialProjectLinks)
+
+  /**
+   * All "which tabs are visible right now" rules live here. The two providers are polled lazily so
+   * the editor sees the current auto-configure toggle state on every rebuild.
+   */
+  private val tabsModel: PyModuleTabsModel = PyModuleTabsModel(
+    isMultiModule = isMultiModuleProvider,
+    usePyprojectToml = { project.usePyprojectToml },
+  )
+
+  /**
+   * Tab strip. Content is populated by [rebuildTabs] from [tabsModel] — both at [buildLayout] time
+   * and whenever the auto-configure toggle flips via [refreshProjectLinksEnabled].
+   */
+  private val tabs: JBTabbedPane = JBTabbedPane().apply {
+    minimumSize = Dimension(0, 0)
+    preferredSize = Dimension(0, 0)
+    putClientProperty("JTabbedPane.hideContentBorder", true)
+    tabComponentInsets = null
+  }
 
   /**
    * Snapshot of the module's Python SDK, populated by the init coroutine through the suspending
@@ -198,16 +231,14 @@ internal class PyModuleDetailsPane(
   private var moduleSdkSnapshot: Sdk? = null
 
   private val model: PyModuleDetailsModel = PyModuleDetailsModel(initialSdkName = null)
-  private var initialInherited: Boolean =
-    isMultiModuleProvider() && ModuleRootManager.getInstance(module).isSdkInherited
 
   val component: JComponent
 
   init {
     sdkCombo.addActionListener { refreshPackages() }
     component = buildLayout()
-    PyPackageCoroutine.launch(project) {
-      val sdk = module.findPythonSdk()
+    moduleScope.launch {
+      val sdk = findModuleSdk(pyProject)
       withContext(Dispatchers.EDT) {
         moduleSdkSnapshot = sdk
         model.markSdkApplied(sdk?.name)
@@ -220,17 +251,19 @@ internal class PyModuleDetailsPane(
 
   fun isModified(): Boolean {
     if (model.isSdkChanged(selectedExistingSdk()?.name)) return true
-    return sourcesBuilt && sourcesConfigurable.isModified
+    if (sourcesConfigurable.isModified()) return true
+    return projectLinksPane.isModified()
   }
 
   fun reset() {
-    PyPackageCoroutine.launch(project) {
-      val sdk = module.findPythonSdk()
+    moduleScope.launch {
+      val sdk = findModuleSdk(pyProject)
       withContext(Dispatchers.EDT) {
         moduleSdkSnapshot = sdk
         reloadSdkComboItems()
         resetSdkComboSelection()
-        if (sourcesBuilt) sourcesConfigurable.reset()
+        sourcesConfigurable.reset()
+        projectLinksPane.reset()
         refreshPackages()
       }
     }
@@ -245,58 +278,112 @@ internal class PyModuleDetailsPane(
     else resetSdkComboSelection()
   }
 
+  /** Sync. Sources: modal progress. Links: runWriteAction. SDK: runWithSdkConfigurationLock → modal. */
   @Throws(ConfigurationException::class)
   fun apply() {
-    val sourcesDirty = sourcesBuilt && sourcesConfigurable.isModified
+    val sourcesDirty = sourcesConfigurable.isModified()
     if (sourcesDirty) sourcesConfigurable.apply()
+
+    val linksDirty = projectLinksPane.isModified()
+    if (linksDirty) projectLinksPane.apply()
 
     val chosenSdk = selectedExistingSdk()
     val sdkChanged = model.isSdkChanged(chosenSdk?.name)
     if (sdkChanged) {
-      applySdkChange(inherited = false, chosen = chosenSdk)
-      initialInherited = false
+      val interpreter = resolveInterpreter(chosenSdk)
+      applyInterpreterChange(interpreter)
       model.markSdkApplied(chosenSdk?.name)
     }
 
-    if (sourcesBuilt && sdkChanged) sourcesConfigurable.reset()
+    if (sdkChanged) sourcesConfigurable.reset()
+    if (sdkChanged) projectLinksPane.reset()
 
-    // Force-save project settings so `.iml` reflects the mutation on disk right after Apply, not after
-    // the next unrelated auto-save. Without this, a user inspecting the `.iml` immediately after Apply
-    // still sees the pre-Apply file (the model commit is in memory only until a save trigger fires).
-    if (sourcesDirty || sdkChanged) {
-      StoreUtil.saveDocumentsAndProjectSettings(project)
-    }
+    if (sourcesDirty || linksDirty || sdkChanged) model.flushSettings(project)
   }
 
   fun dispose() {
-    if (sourcesBuilt) sourcesConfigurable.disposeUIResources()
+    sourcesConfigurable.disposeUIResources()
   }
 
-  private fun ensureSourcesBuilt() {
-    if (sourcesBuilt) return
-    sourcesBuilt = true
-    val sourcesComponent = sourcesConfigurable.createComponent()
-    sourcesHolder.add(sourcesComponent, BorderLayout.CENTER)
-    sourcesHolder.revalidate()
-    sourcesHolder.repaint()
+  /** Teardown from any dispatcher. */
+  suspend fun disposeAsync() {
+    sourcesConfigurable.disposeAsync()
   }
 
-  private fun applySdkChange(inherited: Boolean, chosen: Sdk?) {
-    if (inherited) {
-      ModuleRootModificationUtil.updateModel(module) { it.inheritSdk() }
+  /**
+   * Called from [PyWorkspaceStructureConfigurable.apply] after the page-level auto-configure
+   * checkbox is committed, so the per-module tab strip reflects the new mode without a Settings
+   * reopen. Also refreshes the pane's editable state when the tab remains visible.
+   */
+  fun refreshProjectLinksEnabled() {
+    rebuildTabs()
+    projectLinksPane.refreshEnabled()
+  }
+
+  /**
+   * Title + component for each tab the model can return. Keeping the lookup here (and not in
+   * [PyModuleTabsModel]) is deliberate — the model stays Swing-free and testable; the pane owns
+   * every Swing-touching detail. An exhaustive `when` keeps a new [PyModuleTab] variant from
+   * compiling silently.
+   */
+  private val PyModuleTab.componentAndTitle: Pair<@Nls String, JComponent>
+    get() = when (this) {
+      PyModuleTab.Sources ->
+        PyBundle.message("configurable.PyWorkspaceStructureConfigurable.tab.sources") to sourcesHolder
+      PyModuleTab.Dependencies ->
+        PyBundle.message("configurable.PyWorkspaceStructureConfigurable.tab.dependencies") to packagesTree.component
+      PyModuleTab.ProjectLinks ->
+        PyBundle.message("configurable.PyWorkspaceStructureConfigurable.tab.project.links") to projectLinksPane.component
     }
-    else {
-      // Settings applies on the EDT and does not read the snapshot back.
-      runWithSdkConfigurationLock(project) {
-        module.asPyProject()?.setPythonInterpreter(chosen?.pythonInterpreterAsync(), waitForSnapshot = false)
-      }
+
+  /**
+   * Rebuild the tab strip from [tabsModel]. Preserves the user-selected tab across the rebuild
+   * when possible — only the Project Links tab can come and go, and switching to Sources is the
+   * safe fallback when the previously selected tab is dropped. Idempotent — safe to call from
+   * init, from the apply-side toggle, and from reset.
+   */
+  private fun rebuildTabs() {
+    val visible = tabsModel.visibleTabs()
+    val previouslySelectedTitle = tabs.selectedIndex.takeIf { it >= 0 }?.let { tabs.getTitleAt(it) }
+    tabs.removeAll()
+    for (tab in visible) {
+      val (title, component) = tab.componentAndTitle
+      tabs.addTab(title, component)
+    }
+    previouslySelectedTitle
+      ?.let { tabs.indexOfTab(it) }
+      ?.takeIf { it >= 0 }
+      ?.let { tabs.selectedIndex = it }
+  }
+
+  /** Resolve the combo's Sdk to a `PythonInterpreter`. Null `chosen` → null interpreter (clears SDK). */
+  @Throws(ConfigurationException::class)
+  private fun resolveInterpreter(chosen: Sdk?): PythonInterpreter? {
+    if (chosen == null) return null
+    val interpreter = runWithModalProgressBlocking(project, PyBundle.message("configurable.PyWorkspaceStructureConfigurable.sdk.resolving")) {
+      chosen.pythonInterpreterAsync()
+    }
+    interpreter.getPythonInfo().getOr { err -> throw ConfigurationException(err.error.message) }
+    return interpreter
+  }
+
+  @Throws(ConfigurationException::class)
+  private fun applyInterpreterChange(interpreter: PythonInterpreter?) {
+    // Settings applies on the EDT and does not read the snapshot back.
+    runWithSdkConfigurationLock(project) {
+      pyProject.setPythonInterpreter(interpreter, waitForSnapshot = false)
     }
   }
 
   private fun reloadSdkComboItems() {
     val availableSdks = collectAvailablePythonSdks()
-    cacheInterpreterItems(availableSdks)
-    val items = buildComboItems(availableSdks)
+    val sdkByName = buildSdkLookup(availableSdks)
+    // Cache items for every SDK that can end up in the combo, not just the filter-passed subset.
+    // `buildSdkLookup` also carries the module's forced SDK (e.g. a WSL interpreter the association
+    // filter stripped from `availableSdks`), and the renderer's `getValue(sdk.name)` would throw
+    // `NoSuchElementException` on that name otherwise (WSL crash reported by Ilya).
+    cacheInterpreterItems(sdkByName.values.toList())
+    val items = buildComboItems(availableSdks, sdkByName)
     publishComboItems(items)
   }
 
@@ -316,12 +403,11 @@ internal class PyModuleDetailsPane(
     interpreterItemsBySdkName = sdks.zip(items).associate { (sdk, item) -> sdk.name to item }
   }
 
-  private fun buildComboItems(availableSdks: List<Sdk>): List<SdkComboItem> {
+  private fun buildComboItems(availableSdks: List<Sdk>, sdkByName: Map<String, Sdk>): List<SdkComboItem> {
     val contents = model.buildComboContents(
       pythonSdkNames = availableSdks.map { it.name },
       currentModuleSdkName = currentModuleSdk()?.name,
     )
-    val sdkByName = buildSdkLookup(availableSdks)
     val items: MutableList<SdkComboItem> = contents.orderedSdkNames
       .mapNotNullTo(mutableListOf()) { name -> sdkByName[name]?.let { SdkComboItem.Existing(it) } }
     if (contents.includeNoInterpreter) items.add(SdkComboItem.NoInterpreter)
@@ -331,13 +417,15 @@ internal class PyModuleDetailsPane(
 
   /**
    * Name → Sdk lookup that prefers the association-filtered [availableSdks] instance and falls
-   * back to any editable clone in `ProjectSdksModel`. The module's forced SDK (uv-workspace case)
+   * back to any editable Python clone in `ProjectSdksModel`. The module's forced SDK (uv-workspace case)
    * is not in [availableSdks] but the editable-clones map carries it, so the caller resolves the
    * row to the same instance the rest of the editor uses.
    */
   private fun buildSdkLookup(availableSdks: List<Sdk>): Map<String, Sdk> = buildMap {
     availableSdks.forEach { put(it.name, it) }
-    projectSdksModel.projectSdks.values.forEach { putIfAbsent(it.name, it) }
+    projectSdksModel.projectSdks.values
+      .filter { PythonSdkUtil.isPythonSdk(it, true) }
+      .forEach { putIfAbsent(it.name, it) }
   }
 
   private fun publishComboItems(items: List<SdkComboItem>) {
@@ -414,18 +502,8 @@ internal class PyModuleDetailsPane(
     sourcesHolder.minimumSize = Dimension(0, 0)
     sourcesHolder.preferredSize = Dimension(0, 0)
 
-    val tabs = JBTabbedPane().apply {
-      minimumSize = Dimension(0, 0)
-      preferredSize = Dimension(0, 0)
-      putClientProperty("JTabbedPane.hideContentBorder", true)
-      tabComponentInsets = null
-    }
-    tabs.addTab(PyBundle.message("configurable.PyWorkspaceStructureConfigurable.tab.sources"), sourcesHolder)
-    // "Packages" is labelled "Dependencies" — the packages tree already surfaces uv workspace
-    // members and JPS module deps as pseudo-rows, so the standalone module-to-module Dependencies
-    // tab is redundant. Keeping the module-dep list around for future reuse but out of the tab strip.
-    tabs.addTab(PyBundle.message("configurable.PyWorkspaceStructureConfigurable.tab.dependencies"), packagesTree.component)
-    ensureSourcesBuilt()
+    sourcesHolder.add(sourcesConfigurable.createComponent(), BorderLayout.CENTER)
+    rebuildTabs()
 
     val header = JPanel(GridBagLayout()).apply {
       border = JBUI.Borders.emptyBottom(LEFT_RIGHT_INSET.get())
@@ -456,3 +534,7 @@ internal class PyModuleDetailsPane(
     settings.select(target)
   }
 }
+
+/** The SDK of the interpreter of [pyProject], for the combo that lists SDKs. */
+private suspend fun findModuleSdk(pyProject: PyProject): Sdk? = pyProject.getInterpreter()?.getSdkAPI()
+

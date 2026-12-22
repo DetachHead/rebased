@@ -10,6 +10,7 @@ import org.jetbrains.annotations.ApiStatus
 import org.jetbrains.plugins.terminal.JBTerminalSystemSettingsProvider
 import org.jetbrains.plugins.terminal.ShellStartupOptions
 import org.jetbrains.plugins.terminal.ShellTerminalWidget
+import org.jetbrains.plugins.terminal.TerminalProcessConnector
 import org.jetbrains.plugins.terminal.session.TerminalStartupOptions
 import org.jetbrains.plugins.terminal.session.impl.TerminalSession
 import org.jetbrains.plugins.terminal.session.impl.TerminalStartupOptionsImpl
@@ -19,6 +20,8 @@ import org.jetbrains.plugins.terminal.session.impl.TerminalStartupOptionsImpl
  *
  * [project] is used synchronously to resolve the startup connector and EEL environment. [statisticsProject]
  * controls optional project-scoped statistics listeners and may be null for application-owned runtimes.
+ *
+ * The caller owns [StandardTerminalSessionStartResult.processConnector] and closes it. The end of [scope] does not end the process.
  */
 @ApiStatus.Internal
 fun startStandardTerminalSession(
@@ -27,18 +30,12 @@ fun startStandardTerminalSession(
   scope: CoroutineScope,
   statisticsProject: Project? = project,
 ): StandardTerminalSessionStartResult {
-  val termSize = options.initialTermSize ?: run {
-    LOG.warn("No initial terminal size provided, using default 80x24. $options")
-    TermSize(80, 24)
-  }
-  val optionsWithSize = options.builder().initialTermSize(termSize).build()
-  val (ttyConnector, configuredOptions) = startTerminalProcess(project, optionsWithSize)
-  val observableTtyConnector = ObservableTtyConnector(ttyConnector)
+  val (connector, configuredOptions) = startTerminalProcess(project, options.withDefaultInitialTermSize())
 
   val originalSession = scope.childScope("original session")
   val delegate = createTerminalSession(
     project = statisticsProject,
-    ttyConnector = observableTtyConnector,
+    connector = connector,
     options = configuredOptions,
     settings = JBTerminalSystemSettingsProvider(),
     coroutineScope = originalSession,
@@ -48,20 +45,27 @@ fun startStandardTerminalSession(
     workingDirectory = configuredOptions.workingDirectory!!,
     envVariables = configuredOptions.envVariables,
     processType = configuredOptions.processType,
-    pid = getLocalPid(ttyConnector),
+    pid = getLocalPid(connector.ttyConnector),
   )
   return StandardTerminalSessionStartResult(
     configuredOptions = configuredOptions,
     session = createStandardStateAwareTerminalSession(delegate, startupOptions, scope),
-    ttyConnector = observableTtyConnector,
+    processConnector = connector,
   )
+}
+
+/** Returns [this] with an initial term size. Without one, logs a warning and uses 80x24. */
+internal fun ShellStartupOptions.withDefaultInitialTermSize(): ShellStartupOptions {
+  if (initialTermSize != null) return this
+  LOG.warn("No initial terminal size provided, using default 80x24. $this")
+  return builder().initialTermSize(TermSize(80, 24)).build()
 }
 
 @ApiStatus.Internal
 data class StandardTerminalSessionStartResult(
   val configuredOptions: ShellStartupOptions,
   val session: TerminalSession,
-  val ttyConnector: ObservableTtyConnector,
+  val processConnector: TerminalProcessConnector,
 )
 
 @ApiStatus.Internal

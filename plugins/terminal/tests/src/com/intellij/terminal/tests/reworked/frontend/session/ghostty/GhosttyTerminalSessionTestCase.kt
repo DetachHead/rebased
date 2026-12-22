@@ -2,7 +2,9 @@
 package com.intellij.terminal.tests.reworked.frontend.session.ghostty
 
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.project.Project
 import com.intellij.platform.util.coroutines.childScope
+import com.intellij.terminal.emulator.TerminalGridGeometry
 import com.intellij.terminal.tests.reworked.frontend.session.setDefault
 import com.intellij.terminal.tests.reworked.util.LoopbackTtyConnector
 import com.intellij.terminal.tests.reworked.util.TerminalOutputEventCollector
@@ -35,6 +37,8 @@ internal abstract class GhosttyTerminalSessionTestCase {
   @JvmField
   val ruleChain: RuleChain = RuleChain(projectRule, disposableRule)
 
+  protected val project: Project get() = projectRule.project
+
   /** Disposed at the end of each test; for registering per-test cleanup. */
   protected val testDisposable: Disposable get() = disposableRule.disposable
 
@@ -45,7 +49,7 @@ internal abstract class GhosttyTerminalSessionTestCase {
    * The collector subscribes once for the whole test, so [test] can await events without losing earlier ones.
    * The session scope deliberately runs on [Dispatchers.Default] rather than the dispatcher inherited from
    * [timeoutRunBlocking]: a test that parks the test thread (on a latch, say) would otherwise starve the
-   * session's own coroutines, including its synchronized-output watchdog.
+   * session's own coroutines, including its input loop.
    *
    * [isLowLevelSession] is `true` by default because a test using this method asserts the order or content of
    * specific output events, and the low-level session reports them in their natural order (see
@@ -53,10 +57,13 @@ internal abstract class GhosttyTerminalSessionTestCase {
    * when the test's own point is the production, `StateAwareTerminalSession`-wrapped session's behavior.
    *
    * [envVariables] is the environment of the process that the session reports to have started.
+   *
+   * [initialGridGeometry] is the grid geometry the session starts with.
    */
   protected fun runSessionTest(
     isLowLevelSession: Boolean = true,
     envVariables: Map<String, String> = emptyMap(),
+    initialGridGeometry: TerminalGridGeometry = TerminalSessionTestUtil.DEFAULT_GRID_GEOMETRY,
     test: suspend (session: TerminalSession, connector: LoopbackTtyConnector, collector: TerminalOutputEventCollector) -> Unit,
   ) {
     TerminalEmulatorType.Ghostty.setDefault(disposableRule.disposable)
@@ -68,6 +75,7 @@ internal abstract class GhosttyTerminalSessionTestCase {
           coroutineScope = sessionScope,
           isLowLevelSession = isLowLevelSession,
           envVariables = envVariables,
+          initialGridGeometry = initialGridGeometry,
         )
         val collector = TerminalOutputEventCollector(session, sessionScope)
         test(session, connector, collector)

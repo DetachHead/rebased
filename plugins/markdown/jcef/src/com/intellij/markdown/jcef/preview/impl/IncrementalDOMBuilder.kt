@@ -6,7 +6,6 @@ import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.vfs.VirtualFile
 import org.intellij.plugins.markdown.ui.preview.MarkdownPreviewPathResolver
 import org.intellij.plugins.markdown.ui.preview.MarkdownImageResourceProvider
-import org.intellij.plugins.markdown.ui.preview.PreviewStaticServer
 import org.intellij.plugins.markdown.ui.preview.ResourceProvider
 import org.intellij.plugins.markdown.ui.preview.html.PreviewEncodingUtil
 import org.intellij.plugins.markdown.ui.preview.html.links.IntelliJImageGeneratingProvider
@@ -24,9 +23,11 @@ import org.jsoup.parser.TagSet
 class IncrementalDOMBuilder(
   html: String,
   private val sourceFile: VirtualFile?,
-  private val imageResourceProvider: ResourceProvider? = null,
+  private val imageResourceProvider: MarkdownImageResourceProvider? = null,
   private val previewResourceProvider: ResourceProvider? = null,
 ) {
+  /** The sources of the served images. Read it after the build. */
+  val imageSources: MutableSet<String> = LinkedHashSet()
 
   private val document = Jsoup.parse(html, createSelfClosingSpanAwareParser())
   private val builder = StringBuilder()
@@ -35,9 +36,9 @@ class IncrementalDOMBuilder(
     // language=JavaScript
     return """
       () => {
-        const o = (tag, ...attrs) => IncrementalDOM.elementOpen(tag, null, null, ...attrs.map(decodeURIComponent));
+        const o = (tag, ...attrs) => IncrementalDOM.elementOpen(decodeURIComponent(tag), null, null, ...attrs.map(decodeURIComponent));
         const t = content => IncrementalDOM.text(decodeURIComponent(content));
-        const c = IncrementalDOM.elementClose;
+        const c = tag => IncrementalDOM.elementClose(decodeURIComponent(tag));
         ${generateDomBuildCalls()}
       }
     """
@@ -62,11 +63,11 @@ class IncrementalDOMBuilder(
   private fun openTag(node: Node) {
     with(builder) {
       append("o('")
-      append(ensureCorrectTag(node.nodeName()))
+      append(encodeArgument(ensureCorrectTag(node.nodeName())))
       append("'")
       for (attribute in node.attributes()) {
         append(",'")
-        append(attribute.key)
+        append(encodeArgument(attribute.key))
         append('\'')
         val value = attribute.value
         @Suppress("SENSELESS_COMPARISON")
@@ -83,7 +84,7 @@ class IncrementalDOMBuilder(
   private fun closeTag(node: Node) {
     with(builder) {
       append("c('")
-      append(ensureCorrectTag(node.nodeName()))
+      append(encodeArgument(ensureCorrectTag(node.nodeName())))
       append("');")
     }
   }
@@ -126,7 +127,8 @@ class IncrementalDOMBuilder(
     }
     try {
       node.attr("data-original-src", source)
-      node.attr("src", PreviewStaticServer.getStaticUrl(provider, MarkdownImageResourceProvider.resourceName(source)))
+      imageSources += source
+      node.attr("src", provider.imageUrl(source))
     }
     catch (exception: Throwable) {
       thisLogger().warn("Failed to rewrite the source of an image node: $source", exception)

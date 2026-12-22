@@ -1,10 +1,11 @@
 // Copyright 2000-2025 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.intellij.terminal.frontend.session
 
+import com.intellij.diagnostic.rethrowControlFlowException
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.util.EventDispatcher
-import kotlinx.coroutines.CancellationException
 import org.jetbrains.plugins.terminal.block.reworked.TerminalShellIntegrationEventsListener
+import org.jetbrains.plugins.terminal.persistentSessions.TerminalShellIntegrationState
 import org.jetbrains.plugins.terminal.session.impl.TerminalAliasesReceivedEvent
 import org.jetbrains.plugins.terminal.session.impl.TerminalCommandFinishedEvent
 import org.jetbrains.plugins.terminal.session.impl.TerminalCommandHistoryPathReceivedEvent
@@ -42,17 +43,46 @@ internal class TerminalShellIntegrationController {
         else -> LOG.warn("Unknown shell integration event: $args")
       }
     }
-    catch (e: CancellationException) {
-      throw e
-    }
     catch (t: Throwable) {
+      rethrowControlFlowException(t)
       LOG.error("Exception during processing shell integration event: $args", t)
     }
   }
 
-  private fun processInitializedEvent(args: List<String>) {
+  /**
+   * Brings the controller to [state] after a snapshot replaced the emulator. The output between the two states is lost.
+   *
+   * The restored events get the cursor of the restored emulator, so the current block starts at the cursor.
+   * The blocks before it are not restored. A command that still runs keeps its block.
+   */
+  fun restore(state: TerminalShellIntegrationState) {
+    try {
+      if (!isShellIntegrationEnabled) {
+        val initialized = state.initialized ?: return
+        // The directory of the last command is newer than the directory at the start of the shell.
+        val lastDirectory = Param.CURRENT_DIRECTORY.getDecodedValueOrNull(state.lastCommandFinished?.getOrNull(2))
+        processInitializedEvent(initialized, lastDirectory)
+        state.aliasesReceived?.let(::processCustomCommand)
+      }
+      val command = currentCommand
+      if (command != null) {
+        val remoteCommand = state.currentBlock.find { it.firstOrNull() == "command_started" }
+        if (remoteCommand != null && Param.COMMAND.getDecodedValue(remoteCommand.getOrNull(1)) == command) return
+        // The command ended while the output was lost. Without the end, the controller only forgets the command.
+        val finished = state.lastCommandFinished
+        if (finished != null) processCustomCommand(finished) else currentCommand = null
+      }
+      state.currentBlock.forEach(::processCustomCommand)
+    }
+    catch (t: Throwable) {
+      rethrowControlFlowException(t)
+      LOG.error("Exception during restoring shell integration state: $state", t)
+    }
+  }
+
+  private fun processInitializedEvent(args: List<String>, newerDirectory: String? = null) {
     isShellIntegrationEnabled = true
-    val currentDirectory = Param.CURRENT_DIRECTORY.getDecodedValueOrNull(args.getOrNull(1))
+    val currentDirectory = newerDirectory ?: Param.CURRENT_DIRECTORY.getDecodedValueOrNull(args.getOrNull(1))
     val historyPath = Param.HISTORY_PATH.getDecodedNotEmptyValueOrNull(args.getOrNull(2))
     dispatcher.multicaster.initialized(currentDirectory, historyPath)
   }

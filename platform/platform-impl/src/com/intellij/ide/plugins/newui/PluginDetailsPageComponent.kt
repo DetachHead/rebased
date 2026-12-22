@@ -22,6 +22,9 @@ import com.intellij.ide.plugins.PluginManagerUiTracker
 import com.intellij.ide.plugins.TagPanel
 import com.intellij.ide.plugins.api.ReviewsPageContainer
 import com.intellij.ide.plugins.marketplace.statistics.PluginManagerUsageCollector.pluginCardOpened
+import com.intellij.ide.plugins.marketplace.statistics.PluginManagerUsageCollector.pluginInstallButtonClicked
+import com.intellij.ide.plugins.marketplace.statistics.enums.PluginManagerButtonType
+import com.intellij.ide.plugins.marketplace.statistics.enums.PluginManagerSide
 import com.intellij.ide.plugins.marketplace.utils.MarketplaceUrls.getPluginHomepage
 import com.intellij.ide.plugins.marketplace.utils.MarketplaceUrls.getPluginReviewNoteUrl
 import com.intellij.ide.plugins.marketplace.utils.MarketplaceUrls.getPluginWriteReviewUrl
@@ -148,6 +151,7 @@ class PluginDetailsPageComponent private constructor(
   internal val useSecondaryButtons: Boolean,
   internal val useBadgeTags: Boolean,
   internal val layout: PluginDetailsPageLayout,
+  private val pluginsAutoUpdateEnabledProvider: (() -> Boolean)? = null,
 ) : MultiPanel() {
   @JvmOverloads
   constructor(
@@ -167,6 +171,7 @@ class PluginDetailsPageComponent private constructor(
     secondaryButtons: Boolean = false,
     badgeTags: Boolean = false,
     layout: PluginDetailsPageLayout = PluginDetailsPageLayout.Legacy,
+    pluginsAutoUpdateEnabledProvider: (() -> Boolean)? = null,
   ) : this(
     pluginModel,
     searchListener,
@@ -176,6 +181,7 @@ class PluginDetailsPageComponent private constructor(
     secondaryButtons,
     badgeTags,
     layout,
+    pluginsAutoUpdateEnabledProvider,
   )
 
   @Suppress("OPT_IN_USAGE")
@@ -197,10 +203,13 @@ class PluginDetailsPageComponent private constructor(
   private var installButton: PluginInstallButton? = null
   private val mySuggestedIdeBanner = SuggestedIdeBanner()
   private var updateButton: JButton? = null
+  private var updateModeButton: PluginUpdateModeButton? = null
   private var gearButton: JComponent? = null
   private var myEnableDisableButton: JButton? = null
   private var myUninstallButton: JButton? = null
   private var errorComponent: ErrorComponent? = null
+  private var loadingErrors: List<HtmlChunk> = emptyList()
+  private var expectedExplanations: List<@Nls String> = emptyList()
   private var version: JTextField? = null
   private var isEnabledForProject: JLabel? = null
   private var versionSize: JLabel? = null
@@ -241,6 +250,7 @@ class PluginDetailsPageComponent private constructor(
   private var sourceCodeUrl: LinkPanel? = null
   private var suggestedFeatures: SuggestedComponent? = null
   private var unknownUpdateSourceBanner: UpdateSourceBanner? = null
+  private var isUnknownUpdateSourceWarningRequested = false
   private var updateSourceInitializedBanner: UpdateSourceBanner? = null
   private lateinit var bottomScrollPane: JBScrollPane
   private val scrollPanes = ArrayList<JBScrollPane>()
@@ -493,7 +503,10 @@ class PluginDetailsPageComponent private constructor(
     createButtons()
     nameAndButtons!!.setProgressDisabledButton((if (isMarketplace) installButton?.getComponent() else if (pluginManagerCustomizer != null && updateDescriptor == null) gearButton else updateButton)!!)
 
-    followingRows.add(ErrorComponent().also { errorComponent = it }, ListLayout.GrowPolicy.GROW)
+    followingRows.add(ErrorComponent().also {
+      errorComponent = it
+      it.isVisible = false
+    }, ListLayout.GrowPolicy.GROW)
     followingRows.add(licensePanel)
     licensePanel.border = JBUI.Borders.emptyBottom(5)
     followingRows.add(customLicensePanel)
@@ -623,6 +636,18 @@ class PluginDetailsPageComponent private constructor(
     nameAndButtons.addButtonComponent(enableDisableController!!.button.also { gearButton = it })
     nameAndButtons.addButtonComponent(enableDisableController!!.bundledButton.also { myEnableDisableButton = it })
     nameAndButtons.addButtonComponent(enableDisableController!!.uninstallButton.also { myUninstallButton = it })
+
+    val autoUpdateEnabledProvider = pluginsAutoUpdateEnabledProvider
+    if (pluginModel.isPluginUpdateExclusionSupported() && autoUpdateEnabledProvider != null) {
+      val updateButton = PluginUpdateModeButton(
+        pluginIdProvider = { plugin?.pluginId },
+        pluginModel = pluginModel,
+        coroutineScope = coroutineScope,
+        pluginsAutoUpdateEnabledProvider = autoUpdateEnabledProvider,
+      )
+      updateModeButton = updateButton
+      nameAndButtons.addButtonComponent(updateButton)
+    }
 
     for (component in nameAndButtons.buttonComponents) {
       component.background = PluginManagerConfigurable.MAIN_BG_COLOR
@@ -823,6 +848,7 @@ class PluginDetailsPageComponent private constructor(
       })
       showBorder = true
     }
+    tabs.component.background = PluginManagerConfigurable.MAIN_BG_COLOR
     val wrapper = NonOpaquePanel(BorderLayout()).apply {
       border = JBUI.Borders.emptyTop(6)
       add(tabs.component)
@@ -1096,8 +1122,10 @@ class PluginDetailsPageComponent private constructor(
         (component == null || updateDescriptor === component.getUpdatePluginDescriptor()) &&
         readOnlyPreparedUpdate == preparedUpdate) {
       setReadOnlyProgress(readOnlyProgress)
+      updateExpectedExplanations(component?.getExpectedExplanations().orEmpty())
       return
     }
+    updateLoadingProblems(emptyList(), emptyList())
     setReadOnlyProgress(null)
     if (readOnlyPreparedUpdate != null && preparedUpdate == null) {
       updateButton?.apply {
@@ -1292,7 +1320,7 @@ class PluginDetailsPageComponent private constructor(
     scheduleNotificationsUpdate()
     updateIcon()
 
-    errorComponent?.isVisible = false
+    updateExpectedExplanations(showComponent?.getExpectedExplanations().orEmpty())
 
     updateButtons()
     if (!isCurrentPlugin(pluginModel)) return
@@ -1474,6 +1502,7 @@ class PluginDetailsPageComponent private constructor(
     val currentPlugin = plugin
     if (currentPlugin == null || forceHideUpdateSourceUi || !UiPluginManager.getInstance().isPluginUpdateSourceVisibleInUI()) {
       myPluginUpdateSourcePanel?.isVisible = false
+      isUnknownUpdateSourceWarningRequested = false
       unknownUpdateSourceBanner?.isVisible = false
       updateSourceInitializedBanner?.isVisible = false
       return
@@ -1483,10 +1512,17 @@ class PluginDetailsPageComponent private constructor(
 
     val isPluginUpdateSourceVisible: Boolean = (!isMarketplace && currentPlugin.isUpdateable) || installedDescriptorForMarketplace != null
     myPluginUpdateSourcePanel?.isVisible = isPluginUpdateSourceVisible
-    unknownUpdateSourceBanner?.isVisible = isPluginUpdateSourceVisible &&
-                                           pluginUpdateSource == null &&
-                                           UiPluginManager.getInstance().isMissingUpdateSourceWarningEnabled()
+    isUnknownUpdateSourceWarningRequested = isPluginUpdateSourceVisible &&
+                                            pluginUpdateSource == null &&
+                                            UiPluginManager.getInstance().isMissingUpdateSourceWarningEnabled()
+    updateUnknownUpdateSourceBanner(pluginModel.isPluginUpdateAllowed(currentPlugin.pluginId))
     updateSourceInitializedBanner?.isVisible = false
+  }
+
+  internal fun updateUnknownUpdateSourceBanner(isPluginUpdateAllowed: Boolean) {
+    plugin?.pluginId ?: return
+    unknownUpdateSourceBanner?.isVisible = isUnknownUpdateSourceWarningRequested &&
+                                           isPluginUpdateAllowed
   }
 
   private fun setPluginUpdateSource(pluginUpdateSource: PluginUpdateSource?, component: DropDownLink<PluginUpdateSource?>?) {
@@ -1710,6 +1746,7 @@ class PluginDetailsPageComponent private constructor(
       gearButton!!.isVisible = false
       myUninstallButton?.isVisible = false
       myEnableDisableButton!!.isVisible = false
+      updateModeButton?.isVisible = false
       return
     }
 
@@ -1730,6 +1767,7 @@ class PluginDetailsPageComponent private constructor(
       if (installed || installedDescriptorForMarketplace == null) {
         gearButton!!.isVisible = false
         myEnableDisableButton!!.isVisible = false
+        updateModeButton?.isVisible = false
       }
       else {
         val state = getDeletedState(installedDescriptorForMarketplace!!, pluginState)
@@ -1757,7 +1795,8 @@ class PluginDetailsPageComponent private constructor(
         myEnableDisableButton!!.isVisible = bundled
         /** FIXME duplicated with [ListPluginComponent] */
         myEnableDisableButton!!.isEnabled = plugin?.isDisableAllowed != false && showComponent?.isNotFreeInFreeMode() != true
-        updateButton!!.isVisible = !uninstalled && updateDescriptor != null && !installedWithoutRestart
+        updateButton!!.isVisible = !uninstalled && isUpdateAvailable() && !installedWithoutRestart
+        updateModeButton?.isVisible = !uninstalled
         updateEnableForNameAndIcon()
         updateErrors()
       }
@@ -1785,7 +1824,7 @@ class PluginDetailsPageComponent private constructor(
 
         updateEnabledForProject()
 
-        updateButton!!.isVisible = updateDescriptor != null && !installedWithoutRestart
+        updateButton!!.isVisible = isUpdateAvailable() && !installedWithoutRestart
       }
       enableDisableController?.apply {
         this.update()
@@ -1796,6 +1835,7 @@ class PluginDetailsPageComponent private constructor(
       /** FIXME duplicated with [ListPluginComponent] */
       myEnableDisableButton!!.isEnabled = plugin?.isDisableAllowed != false && showComponent?.isNotFreeInFreeMode() != true
       myUninstallButton?.isVisible = !uninstalled && !bundled && showComponent?.isNotFreeInFreeMode() == true
+      updateModeButton?.isVisible = !uninstalled
 
       updateEnableForNameAndIcon()
       updateErrors()
@@ -1824,12 +1864,36 @@ class PluginDetailsPageComponent private constructor(
 
   private fun updateErrors() {
     val descriptor = descriptorForActions ?: return
+    val component = showComponent
     if (showComponent?.isNotFreeInFreeMode() != true) {
-      PluginModelAsyncOperationsExecutor.updateErrors(coroutineScope, pluginModel.getModel().sessionId, descriptor.pluginId) {
-        updateIcon(it)
-        errorComponent!!.setErrors(it) { this.handleErrors() }
+      PluginModelAsyncOperationsExecutor.updateLoadingProblems(coroutineScope, pluginModel.getModel().sessionId, descriptor.pluginId) {
+        if (showComponent !== component || descriptorForActions?.pluginId != descriptor.pluginId ||
+            showComponent?.isNotFreeInFreeMode() == true) {
+          return@updateLoadingProblems
+        }
+        val errors = MyPluginModel.getErrors(it)
+        updateIcon(errors)
+        updateLoadingProblems(errors, MyPluginModel.getExpectedExplanations(it))
       }
     }
+    else {
+      updateLoadingProblems(emptyList(), emptyList())
+    }
+  }
+
+  internal fun updateExpectedExplanations(explanations: List<@Nls String>) {
+    updateLoadingProblems(loadingErrors, explanations)
+  }
+
+  private fun updateLoadingProblems(errors: List<HtmlChunk>, explanations: List<@Nls String>) {
+    val expected = if (showComponent?.isNotFreeInFreeMode() == true) emptyList() else explanations
+    if (loadingErrors == errors && expectedExplanations == expected) return
+    loadingErrors = errors.toList()
+    expectedExplanations = expected.toList()
+    val foreground = ColorUtil.toHtmlColor(UIUtil.getContextHelpForeground())
+    val messages = expectedExplanations.map { HtmlChunk.div().style("color: $foreground").addText(it) }
+    errorComponent?.setErrors(loadingErrors + messages) { this.handleErrors() }
+    fullRepaint()
   }
 
   private fun handleErrors() {
@@ -2046,6 +2110,9 @@ class PluginDetailsPageComponent private constructor(
   private fun installOrUpdatePlugin() {
     val descriptor = plugin ?: return
     val operationUi = operationUi.captureContext(installButton?.getComponent() ?: return)
+    if (pluginManagerCustomizer == null) {
+      pluginInstallButtonClicked(descriptor.pluginId, PluginManagerSide.FRONTEND, PluginManagerButtonType.DEFAULT)
+    }
     PluginModelAsyncOperationsExecutor.performAutoInstall(
       operationLauncher,
       pluginModel,
@@ -2088,9 +2155,14 @@ class PluginDetailsPageComponent private constructor(
     updateErrors()
     updateEnabledForProject()
 
-    updateButton!!.isVisible = updateDescriptor != null
+    updateButton!!.isVisible = isUpdateAvailable()
 
     fullRepaint()
+  }
+
+  private fun isUpdateAvailable(): Boolean {
+    val descriptor = descriptorForActions ?: return false
+    return updateDescriptor != null && pluginModel.isEnabled(descriptor)
   }
 
   suspend fun updateAfterUninstall(showRestart: Boolean) {
@@ -2112,6 +2184,7 @@ class PluginDetailsPageComponent private constructor(
       installButton!!.setVisible(true)
       installButton!!.setEnabled(false, IdeBundle.message("plugins.configurable.uninstalled"))
     }
+    updateModeButton?.isVisible = false
 
     scheduleNotificationsUpdate()
     fullRepaint()

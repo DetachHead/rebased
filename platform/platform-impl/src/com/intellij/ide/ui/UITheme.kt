@@ -241,6 +241,14 @@ class UITheme internal constructor(
       return isBasedOnTheme(parentUiTheme, baseThemeId)
     }
 
+    /**
+     * The same as [isBasedOnTheme], but a direct child of [baseThemeId] needs no theme list.
+     * The early look and feel of a window before the application exists has no theme list.
+     */
+    internal fun isDirectChildOrBasedOnTheme(themeId: @NonNls String, theme: UIThemeBean, baseThemeId: @NonNls String): Boolean {
+      return theme.parentTheme == baseThemeId || isBasedOnTheme(themeId, theme, baseThemeId)
+    }
+
     @ApiStatus.Internal
     fun isBasedOnTheme(theme: UITheme, baseThemeId: @NonNls String): Boolean {
       return isBasedOnTheme(theme.id, theme.bean, baseThemeId)

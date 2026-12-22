@@ -326,7 +326,7 @@
     <action id="CloseAllProjects" class="com.intellij.ide.actions.CloseAllProjectsAction"/>
     <action id="CloseOtherProjects" class="com.intellij.ide.actions.CloseOtherProjectsAction"/>
     <action id="ShowSettings" class="com.intellij.ide.actions.ShowSettingsAction"/>
-    <action id="ShowPlugins" class="com.intellij.ide.actions.ShowPluginManagerAction">
+    <action id="ShowPlugins" class="com.intellij.ide.actions.ShowPluginManagerAction" icon="AllIcons.Nodes.Plugin">
       <synonym key="action.ShowPlugins.Extensions.text"/>
     </action>
     <action id="ChangeFileEncodingAction" class="com.intellij.openapi.vfs.encoding.ChangeFileEncodingAction"/>
@@ -574,6 +574,7 @@
             icon="AllIcons.Actions.DeleteTag"/>
     <action id="WelcomeScreen.Branches" class="com.intellij.openapi.wm.impl.welcomeScreen.projectActions.BranchesRecentProjectAction"
             icon="AllIcons.Vcs.Branch"/>
+    <action id="WelcomeScreen.OpenInTerminal" class="com.intellij.openapi.wm.impl.welcomeScreen.projectActions.OpenInTerminal"/>
     <action id="WelcomeScreen.RevealIn" class="com.intellij.openapi.wm.impl.welcomeScreen.projectActions.RevealProjectDirAction"/>
     <action id="WelcomeScreen.CopyProjectPath" class="com.intellij.openapi.wm.impl.welcomeScreen.projectActions.CopyProjectPathAction"
             use-shortcut-of="CopyPaths"/>
@@ -818,7 +819,7 @@
       <reference ref="AddBom"/>
     </group>
 
-    <action id="WelcomeReopenProjectAction" class="com.intellij.ide.welcomeScreen.WelcomeReopenProjectAction" icon="AllIcons.Nodes.HomeFolder"/>
+    <action id="WelcomeReopenProjectAction" class="com.intellij.ide.welcomeScreen.WelcomeReopenProjectAction" icon="AllIcons.General.Home"/>
   </actions>
   <actions resource-bundle="messages.WorkspaceModelIdeBundle">
     <action id="WorkspaceEntitiesJsonClipboard" internal="true"

@@ -309,6 +309,19 @@ class PyTypeInlayHintsProviderTest : DeclarativeInlayHintsProviderTestCase() {
     """, false, SOLVED_CLASS_TYPE_PARAMETERS_OPTION_ID, SOLVED_FUNCTION_TYPE_PARAMETERS_OPTION_ID)
   }
 
+  @TestFor(issues = ["PY-92092"])
+  fun `test no solved type parameters hint for a named tuple constructor`() {
+    doTest("""
+      from typing import NamedTuple
+
+      class P(NamedTuple):
+          x: int
+          y: str
+
+      P(1, "a")
+    """, false, SOLVED_CLASS_TYPE_PARAMETERS_OPTION_ID)
+  }
+
   @TestFor(issues = ["PY-90411"])
   fun `test solved type parameters hint when new returns unrelated type`() {
     doTest("""
@@ -359,6 +372,28 @@ class PyTypeInlayHintsProviderTest : DeclarativeInlayHintsProviderTestCase() {
     doTestNavigable("""
       def f(a/*<# : |<int>int #>*/=1):
           pass
+    """, PARAMETER_TYPE_ANNOTATION)
+  }
+
+  @TestFor(issues = ["PY-90421"])
+  fun `test lambda parameter type hint for a method of a generic receiver`() {
+    doTest("""
+      from typing import Callable
+
+      class MyGenericTest[T]:
+          _t: type[T]
+
+          def __init__(self, t: type[T]):
+              self._t = t
+
+          def call_with_lambda(self, delegate: Callable[[T], object]) -> object:
+              return delegate(self._t())
+
+      inline_call = MyGenericTest(int).call_with_lambda(lambda x/*<# : int #>*/: print(x))
+      delayed_call = MyGenericTest(int)
+      delayed_call.call_with_lambda(lambda x/*<# : int #>*/: print(x))
+      delayed_call_with_type_hint: MyGenericTest[int] = MyGenericTest(int)
+      delayed_call_with_type_hint.call_with_lambda(lambda x/*<# : int #>*/: print(x))
     """, PARAMETER_TYPE_ANNOTATION)
   }
 
