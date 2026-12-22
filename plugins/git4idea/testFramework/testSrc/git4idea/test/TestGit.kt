@@ -19,6 +19,7 @@ import git4idea.rebase.GitInteractiveRebaseEditorHandler
 import git4idea.rebase.GitRebaseEditorHandler
 import git4idea.repo.GitRepository
 import java.io.File
+import java.nio.file.Path
 
 /**
  * Any unknown error that could be returned by Git.
@@ -47,6 +48,10 @@ class TestGitImpl : GitImpl() {
    */
   @Volatile
   var deleteWorkingTreeListener: ((repository: GitRepository, tree: GitWorkingTree) -> Unit)? = null
+  @Volatile
+  var deleteWorkingTreeWithoutProjectListener: ((mainWorktreePath: Path, tree: GitWorkingTree) -> Unit)? = null
+  @Volatile
+  private var deleteWorkingTreeWithoutProjectHandler: (Path, GitWorkingTree) -> GitCommandResult? = { _, _ -> null }
 
   /**
    * Called before `git worktree list`. A test can block here to keep the working trees model stale.
@@ -193,6 +198,11 @@ class TestGitImpl : GitImpl() {
     return super.deleteWorkingTree(repository, tree)
   }
 
+  override fun deleteWorkingTreeWithoutProject(mainWorktreePath: Path, tree: GitWorkingTree): GitCommandResult {
+    deleteWorkingTreeWithoutProjectListener?.invoke(mainWorktreePath, tree)
+    return deleteWorkingTreeWithoutProjectHandler(mainWorktreePath, tree) ?: super.deleteWorkingTreeWithoutProject(mainWorktreePath, tree)
+  }
+
   @Throws(VcsException::class)
   override fun listWorktrees(repository: GitRepository): List<GitWorkingTree> {
     listWorktreesListener?.invoke(repository)
@@ -215,6 +225,10 @@ class TestGitImpl : GitImpl() {
     branchDeleteHandler = handler
   }
 
+  fun onDeleteWorkingTreeWithoutProject(handler: (mainWorktreePath: Path, tree: GitWorkingTree) -> GitCommandResult?) {
+    deleteWorkingTreeWithoutProjectHandler = handler
+  }
+
   fun setInteractiveRebaseEditor(editor: InteractiveRebaseEditor) {
     interactiveRebaseEditor = editor
   }
@@ -232,6 +246,8 @@ class TestGitImpl : GitImpl() {
     mergeListener = null
     runHookListener = null
     deleteWorkingTreeListener = null
+    deleteWorkingTreeWithoutProjectListener = null
+    deleteWorkingTreeWithoutProjectHandler = { _, _ -> null }
     listWorktreesListener = null
   }
 

@@ -9,6 +9,7 @@ import com.intellij.ide.plugins.PluginManagerCore
 import com.intellij.notification.NotificationAction
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
+import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionPlaces
 import com.intellij.openapi.actionSystem.ActionUiKind
@@ -56,15 +57,30 @@ private const val UPLOADS_URL = "https://uploads.jetbrains.com"
 // Action contributed by the performanceTesting plugin; invoked by id so we don't depend on that plugin's module.
 private const val CAPTURE_MEMORY_SNAPSHOT_ACTION_ID = "CaptureMemorySnapShot"
 
-// Volatile parts of a reference-path rendering ignored when deciding whether two paths are the same retention chain
-private val IDENTITY_HASH_REGEX = Regex("@[0-9a-fA-F]+")
+// The element type of a primitive array, as `Class.getName()` writes it
+private val PRIMITIVE_TYPE_NAMES = mapOf("B" to "byte", "C" to "char", "D" to "double", "F" to "float",
+                                         "I" to "int", "J" to "long", "S" to "short", "Z" to "boolean")
+
+// Volatile parts of a field or a class name ignored when deciding whether two paths are the same retention chain
 private val ARRAY_INDEX_REGEX = Regex("""\[\d+]""")
-private val IDE_FRAME_REGEX = Regex("""IdeFrameImpl\[frame[0-9]""")
+private val LAMBDA_ADDRESS_REGEX = Regex("""/0x[0-9a-fA-F]+""")
+
+/**
+ * Identifies a retention chain of a leak by the fields and the classes on its reference path.
+ * Two leaks with equal signatures differ only in the field values, array indices and lambda addresses.
+ */
+internal fun leakSignature(leak: LeakInfo): String {
+  val path = leak.referencePath.joinToString("\n") { "${stableName(it.field)} ${stableName(it.target.className)}" }
+  return "${leak.kind}\n${leak.className}\n$path"
+}
+
+private fun stableName(name: String): String = name.replace(ARRAY_INDEX_REGEX, "[]").replace(LAMBDA_ADDRESS_REGEX, "/")
 
 /** Surfaces [ProjectLeakDetector] results: a balloon notification (with actions) plus a `LOG.error` so Diogen collects them. */
 @ApiStatus.Internal
 class LeakReporter(private val coroutineScope: CoroutineScope) {
-  fun report(project: Project?, leaks: List<LeakInfo>) {
+  /** Logs the [buildInteractiveReport] of [leaks] and shows a notification with it. */
+  fun reportInteractive(project: Project?, leaks: List<LeakInfo>) {
     val group = NotificationGroupManager.getInstance().getNotificationGroup(NOTIFICATION_GROUP_ID)
     if (leaks.isEmpty()) {
       group.createNotification(DevLeakDetectionBundle.message("notification.title.no.leaks"),
@@ -74,7 +90,7 @@ class LeakReporter(private val coroutineScope: CoroutineScope) {
       return
     }
 
-    val report = buildReport(leaks)
+    val report = buildInteractiveReport(leaks)
     // Logged at error level on purpose: this is how the results are collected from internal builds (Diogen).
     LOG.error(report)
 
@@ -82,10 +98,12 @@ class LeakReporter(private val coroutineScope: CoroutineScope) {
     val notification = group.createNotification(DevLeakDetectionBundle.message("notification.title.leaks.found"),
                                                 DevLeakDetectionBundle.message("notification.content.leaks.found", leaks.size),
                                                 type)
-      .addAction(NotificationAction.createSimple(DevLeakDetectionBundle.message("notification.action.create.ticket")) {
+    if (ApplicationInfoEx.getInstanceEx().isVendorJetBrains) { // we do not need third-party issues in YouTrack
+      notification.addAction(NotificationAction.createSimple(DevLeakDetectionBundle.message("notification.action.create.ticket")) {
         createTicket(project, leaks, report)
       })
-      .addAction(NotificationAction.createSimple(DevLeakDetectionBundle.message("notification.action.copy.report")) {
+    }
+    notification.addAction(NotificationAction.createSimple(DevLeakDetectionBundle.message("notification.action.copy.report")) {
         copyToClipboard(report)
       })
 
@@ -101,13 +119,21 @@ class LeakReporter(private val coroutineScope: CoroutineScope) {
     notification.notify(project)
   }
 
-  fun buildReport(leaks: List<LeakInfo>): String = buildString {
+  /**
+   * Builds the leak report.
+   */
+  fun buildInteractiveReport(leaks: List<LeakInfo>): String = buildString {
     append("IDE state: ").append(ideStateInfo()).append('\n')
     append("OS: ").append(osInfo()).append("\n\n")
     append("```\n")
     append(ideInfo()).append("\n\n")
-    append(buildLeaksReport(leaks).trimEnd('\n')).append("\n```")
+    append(buildLeaksReport(leaks, masked = false).trimEnd('\n')).append("\n```")
   }
+
+  /**
+   * Builds the leak report of the idle run: the leak entries of [buildInteractiveReport] without the IDE, OS and JVM header and without the Markdown fence.
+   */
+  fun buildIdleReport(leaks: List<LeakInfo>): String = buildLeaksReport(leaks, true).trimEnd('\n')
 
   private fun ideStateInfo(): String {
     val openProjects = ProjectUtilCore.getOpenProjects()
@@ -143,12 +169,12 @@ class LeakReporter(private val coroutineScope: CoroutineScope) {
     }
   }
 
-  private fun buildLeaksReport(leaks: List<LeakInfo>): String {
+  private fun buildLeaksReport(leaks: List<LeakInfo>, masked: Boolean): String {
     // Squash leaks that share the same structural reference path (ignoring identity hashes and array indices), so a
     // report with many near-identical retention chains stays readable: each distinct path is printed only once.
     val groups = LinkedHashMap<String, MutableList<LeakInfo>>()
     for (leak in leaks) {
-      val key = "${leak.kind}\n${leak.className}\n${pathSignature(leak.referencePath)}"
+      val key = leakSignature(leak)
       groups.getOrPut(key) { ArrayList() }.add(leak)
     }
 
@@ -164,29 +190,95 @@ class LeakReporter(private val coroutineScope: CoroutineScope) {
       sb.append('#').append(index + 1).append(' ').append(representative.kind).append(' ').append(representative.className)
       if (group.size == 1) {
         sb.append('@').append(Integer.toHexString(representative.identityHashCode)).append('\n')
-        sb.append("  instance: ").append(representative.description).append('\n')
+        if (!masked) {
+          sb.append("  instance: ").append(representative.description).append('\n')
+        }
         representative.staleForMs?.let { sb.append("  retained for: ").append(it).append(" ms after disposal\n") }
-        representative.creationTrace?.let { sb.append("  created at: ").append(it).append('\n') }
+        if (!masked) {
+          representative.creationTrace?.let { sb.append("  created at: ").append(it).append('\n') }
+        }
       }
       else {
         sb.append(" — ").append(group.size).append(" instances sharing this path\n")
         sb.append("  instances:\n")
         for (leak in group) {
-          sb.append("    @").append(Integer.toHexString(leak.identityHashCode)).append(' ').append(leak.description)
+          sb.append("    @").append(Integer.toHexString(leak.identityHashCode))
+          if (!masked) {
+            sb.append(' ').append(leak.description)
+          }
           leak.staleForMs?.let { sb.append(" (retained ").append(it).append(" ms after disposal)") }
           sb.append('\n')
         }
       }
-      sb.append("  reference path:\n").append(representative.referencePath.trimEnd().prependIndent("    ")).append("\n\n")
+      sb.append("  reference path:\n").append(renderReferencePath(representative.referencePath, masked).prependIndent("    ")).append('\n')
+      representative.disposerParentChain?.let {
+        sb.append("  Disposer parent chain:\n").append(renderDisposerParentChain(it, masked).prependIndent("    ")).append('\n')
+      }
+      sb.append('\n')
     }
     return sb.toString()
   }
 
-  private fun pathSignature(referencePath: String): String =
-    referencePath
-      .replace(IDENTITY_HASH_REGEX, "@")
-      .replace(ARRAY_INDEX_REGEX, "[]")
-      .replace(IDE_FRAME_REGEX, "IdeFrameImpl[")
+  private fun renderReferencePath(path: List<ReferenceStep>, masked: Boolean): String {
+    return path.joinToString("\n") { step ->
+      buildString {
+        append("via '").append(step.field).append('\'')
+        if (!masked) {
+          append("; Value: '").append(step.target.text).append('\'')
+        }
+        else {
+          append("; Value: '").append(maskedValue(step.target.className)).append(disposedSuffix(step.target, true)).append('\'')
+        }
+        append(" of class ").append(step.target.className)
+        if (!masked) {
+          step.rootDescription?.let { append("\n (from ").append(it).append(')') }
+        }
+      }
+    }
+  }
+
+  private fun renderDisposerParentChain(chain: List<ObjectRendering>, masked: Boolean): String {
+    val lines = chain.map { if (masked) it.className + disposedSuffix(it, true) else "${it.text} (${it.className})" } + "ROOT"
+    return lines.withIndex().joinToString("\n") { (index, line) -> if (index == 0) line else "  <- $line" }
+  }
+
+  /**
+   * Marks a disposed [Disposable] as `com.intellij.openapi.project.impl.ProjectImpl.toString` does.
+   * Only the masked report needs the mark, because it hides [ObjectRendering.text].
+   */
+  private fun disposedSuffix(rendering: ObjectRendering, masked: Boolean): String =
+    if (masked && rendering.isDisposedDisposable) " (disposed)" else ""
+
+  /**
+   * The value of a step of the masked report: `Project()` for `com.intellij.openapi.project.impl.ProjectImpl` and
+   * `Object[]` for `[Ljava.lang.Object;`. The same line prints the full class name after `of class`.
+   */
+  private fun maskedValue(className: String): String = arrayTypeName(className) ?: "${shortName(className)}()"
+
+  /**
+   * The name of the class without the package and without an `Impl` suffix: `Project` for
+   * `com.intellij.openapi.project.impl.ProjectImpl`.
+   */
+  private fun shortName(className: String): String {
+    val name = className.substringAfterLast('.')
+    return name.removeSuffix("Impl").ifEmpty { name }
+  }
+
+  /**
+   * The source form of the name of an array class: `Object[]` for `[Ljava.lang.Object;`, `int[][]` for `[[I`.
+   * Null when [className] is not an array, or when its element type has an unknown form.
+   */
+  private fun arrayTypeName(className: String): String? {
+    val dimensions = className.takeWhile { it == '[' }.length
+    if (dimensions == 0) return null
+
+    val element = className.substring(dimensions)
+    val elementName = when {
+      element.startsWith('L') && element.endsWith(';') -> shortName(element.substring(1, element.length - 1))
+      else -> PRIMITIVE_TYPE_NAMES[element] ?: return null
+    }
+    return elementName + "[]".repeat(dimensions)
+  }
 
   private fun copyToClipboard(report: String) {
     CopyPasteManager.getInstance().setContents(StringSelection(report))
@@ -197,7 +289,7 @@ class LeakReporter(private val coroutineScope: CoroutineScope) {
    * then opens a prefilled YouTrack issue whose description links to the uploaded snapshot and copies the report to the clipboard.
    * The opened draft is restricted to [YOUTRACK_VISIBILITY_GROUP] visibility, since the report may contain internal data.
    *
-   * If the upload fails or is cancelled, falls back to opening [UPLOADS_URL] and revealing the snapshot file so it can be
+   * If the upload fails or is canceled, falls back to opening [UPLOADS_URL] and revealing the snapshot file so it can be
    * uploaded manually.
    */
   private fun createTicket(project: Project?, leaks: List<LeakInfo>, report: String) {
@@ -207,7 +299,7 @@ class LeakReporter(private val coroutineScope: CoroutineScope) {
         captureSnapshot()
       }
 
-      // Upload the snapshot so it can be linked from the ticket; null if capture/upload failed or was cancelled.
+      // Upload the snapshot so it can be linked from the ticket; null if capture/upload failed or was canceled.
       val browseUrl = if (snapshot != null) uploadSnapshotOrNull(project, snapshot) else null
 
       withContext(Dispatchers.EDT) {
@@ -235,7 +327,7 @@ class LeakReporter(private val coroutineScope: CoroutineScope) {
 
   /**
    * Uploads [snapshot] to [UPLOADS_URL] under a cancellable progress and returns its browse URL, or `null` if the upload
-   * failed or the user cancelled it (in which case the caller falls back to a manual upload).
+   * failed or the user canceled it (in which case the caller falls back to a manual upload).
    */
   private suspend fun uploadSnapshotOrNull(project: Project?, snapshot: Path): String? {
     if (!Registry.`is`("dev.leak.detection.autoupload.snapshot")) {
@@ -253,18 +345,18 @@ class LeakReporter(private val coroutineScope: CoroutineScope) {
       }
     }
     catch (e: CancellationException) {
-      // If the enclosing scope itself was cancelled, rethrow to preserve structured concurrency.
+      // If the enclosing scope itself was canceled, rethrow to preserve structured concurrency.
       if (!currentCoroutineContext().isActive) throw e
 
-      // Only the upload progress was cancelled by the user: keep going with a manual-upload fallback.
+      // Only the upload progress was canceled by the user: keep going with a manual-upload fallback.
       LOG.info("Memory snapshot upload cancelled; the ticket will point to a manual upload")
       null
     }
     catch (e: Exception) {
-      // Rethrow if the enclosing scope was cancelled; otherwise fall back to a manual upload.
+      // Rethrow if the enclosing scope was canceled; otherwise fall back to a manual upload.
       currentCoroutineContext().ensureActive()
 
-      // A cancelled upload surfaces here as an interrupted blocking call (LogUploader wraps InterruptedException).
+      // A canceled upload surfaces here as an interrupted blocking call (LogUploader wraps InterruptedException).
       if (e.cause is InterruptedException) {
         LOG.info("Memory snapshot upload interrupted; the ticket will point to a manual upload")
       }

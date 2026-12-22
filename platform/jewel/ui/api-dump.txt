@@ -2732,6 +2732,7 @@ f:org.jetbrains.jewel.ui.icons.AllIconsKeys$Actions
 - sf:OpenNewTab:org.jetbrains.jewel.ui.icon.IntelliJIconKey
 - sf:Pause:org.jetbrains.jewel.ui.icon.IntelliJIconKey
 - sf:PinTab:org.jetbrains.jewel.ui.icon.IntelliJIconKey
+- sf:PlaySound:org.jetbrains.jewel.ui.icon.IntelliJIconKey
 - sf:Play_back:org.jetbrains.jewel.ui.icon.IntelliJIconKey
 - sf:Play_first:org.jetbrains.jewel.ui.icon.IntelliJIconKey
 - sf:Play_forward:org.jetbrains.jewel.ui.icon.IntelliJIconKey
@@ -3152,6 +3153,7 @@ f:org.jetbrains.jewel.ui.icons.AllIconsKeys$General
 - sf:Hashtag:org.jetbrains.jewel.ui.icon.IntelliJIconKey
 - sf:HideToolWindow:org.jetbrains.jewel.ui.icon.IntelliJIconKey
 - sf:History:org.jetbrains.jewel.ui.icon.IntelliJIconKey
+- sf:Home:org.jetbrains.jewel.ui.icon.IntelliJIconKey
 - sf:ImplementingMethod:org.jetbrains.jewel.ui.icon.IntelliJIconKey
 - sf:IndentDetected:org.jetbrains.jewel.ui.icon.IntelliJIconKey
 - sf:Information:org.jetbrains.jewel.ui.icon.IntelliJIconKey

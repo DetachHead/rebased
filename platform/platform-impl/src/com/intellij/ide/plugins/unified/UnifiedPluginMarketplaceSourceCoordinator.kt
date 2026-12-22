@@ -1,7 +1,7 @@
 // Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
 package com.intellij.ide.plugins.unified
 
-import com.intellij.ide.plugins.newui.PluginUiModel
+import com.intellij.diagnostic.rethrowControlFlowException
 import com.intellij.ide.plugins.newui.PluginUpdatesEvent
 import com.intellij.openapi.diagnostic.logger
 import kotlinx.coroutines.CoroutineScope
@@ -41,19 +41,21 @@ internal class UnifiedPluginMarketplaceSourceCoordinator(
   private var processorJob: Job? = null
   private var updatesJob: Job? = null
   private var popularTagsJob: Job? = null
+  private var marketplaceVendorsJob: Job? = null
   private var requestJob: Job? = null
   private var requestKind: RequestKind? = null
   private var started = false
   private var closed = false
 
   private var query = initialQuery
-  private var fetchedModels: List<PluginUiModel>? = null
-  private var fetchError: String? = null
+  private var fetchedResult: UnifiedPluginMarketplaceFetchResult? = null
   private var snapshot: UnifiedPluginMarketplaceSnapshot? = null
   private var suggestedFacetItems: List<PluginItemState> = emptyList()
   private var suggestedFacetsLoading = initialQuery.marketplaceSourceMode() == UnifiedPluginMarketplaceSourceMode.Suggested
   private var popularTags: List<String> = emptyList()
   private var popularTagsLoading = true
+  private var marketplaceVendors: List<String> = emptyList()
+  private var marketplaceVendorsLoading = true
   private var latestUpdates: PluginUpdatesEvent? = null
   private var updateRevision = 0L
   private var sharedFactsRevision = 0L
@@ -79,6 +81,15 @@ internal class UnifiedPluginMarketplaceSourceCoordinator(
         commands.trySend(Command.PopularTagsFailed(t))
       }
     }
+    marketplaceVendorsJob = scope.launch {
+      try {
+        commands.trySend(Command.MarketplaceVendorsLoaded(dataProvider.loadMarketplaceVendors()))
+      }
+      catch (t: Throwable) {
+        rethrowControlFlowException(t)
+        commands.trySend(Command.MarketplaceVendorsFailed(t))
+      }
+    }
     commands.trySend(Command.Fetch)
   }
 
@@ -99,6 +110,7 @@ internal class UnifiedPluginMarketplaceSourceCoordinator(
     closed = true
     requestJob?.cancel()
     popularTagsJob?.cancel()
+    marketplaceVendorsJob?.cancel()
     updatesJob?.cancel()
     processorJob?.cancel()
     commands.close()
@@ -111,9 +123,11 @@ internal class UnifiedPluginMarketplaceSourceCoordinator(
         is Command.UpdatesChanged -> acceptUpdates(command.updates)
         is Command.PopularTagsLoaded -> acceptPopularTagsLoaded(command.tags)
         is Command.PopularTagsFailed -> acceptPopularTagsFailed(command.cause)
+        is Command.MarketplaceVendorsLoaded -> acceptMarketplaceVendorsLoaded(command.vendors)
+        is Command.MarketplaceVendorsFailed -> acceptMarketplaceVendorsFailed(command.cause)
         Command.RefreshEnrichment -> {
           sharedFactsRevision++
-          if (requestKind != RequestKind.Fetch) fetchedModels?.let(::startEnrichment)
+          if (requestKind != RequestKind.Fetch) fetchedResult?.let(::startEnrichment)
         }
         Command.Fetch -> startFetch(clearSnapshot = false)
         is Command.FetchProgress -> acceptFetchProgress(command)
@@ -139,7 +153,7 @@ internal class UnifiedPluginMarketplaceSourceCoordinator(
   private fun acceptUpdates(updates: PluginUpdatesEvent) {
     latestUpdates = updates
     updateRevision++
-    if (requestKind != RequestKind.Fetch) fetchedModels?.let(::startEnrichment)
+    if (requestKind != RequestKind.Fetch) fetchedResult?.let(::startEnrichment)
   }
 
   private fun acceptPopularTagsLoaded(tags: List<String>) {
@@ -156,10 +170,23 @@ internal class UnifiedPluginMarketplaceSourceCoordinator(
     publish(mutableState.value.section.status)
   }
 
+  private fun acceptMarketplaceVendorsLoaded(vendors: List<String>) {
+    marketplaceVendorsJob = null
+    marketplaceVendors = vendors
+    marketplaceVendorsLoading = false
+    publish(mutableState.value.section.status)
+  }
+
+  private fun acceptMarketplaceVendorsFailed(cause: Throwable) {
+    marketplaceVendorsJob = null
+    marketplaceVendorsLoading = false
+    LOG.warn("Failed to load Marketplace vendors for the unified Plugins page", cause)
+    publish(mutableState.value.section.status)
+  }
+
   private fun startFetch(clearSnapshot: Boolean) {
     requestJob?.cancel()
-    fetchedModels = null
-    fetchError = null
+    fetchedResult = null
     val requestedQuery = query
     val sourceMode = requestedQuery.marketplaceSourceMode()
     suggestedFacetsLoading = sourceMode == UnifiedPluginMarketplaceSourceMode.Suggested
@@ -187,9 +214,9 @@ internal class UnifiedPluginMarketplaceSourceCoordinator(
               null
             }
             else {
-              dataProvider.enrich(result.models, updates, revision)
+              enrich(result, updates, revision)
             }
-            commands.trySend(Command.FetchProgress(token, result.models, result.error, enriched))
+            commands.trySend(Command.FetchProgress(token, result, enriched))
           }
           commands.trySend(Command.FetchCompleted(token, updatesAtRequest, sharedFactsAtRequest))
           return@launch
@@ -202,7 +229,7 @@ internal class UnifiedPluginMarketplaceSourceCoordinator(
           return@launch
         }
         val enriched = dataProvider.enrich(result.models, updates, revision)
-        commands.trySend(Command.Loaded(token, result.models, result.error, enriched, updatesAtRequest, sharedFactsAtRequest))
+        commands.trySend(Command.Loaded(token, result, enriched, updatesAtRequest, sharedFactsAtRequest))
       }
       catch (c: CancellationException) {
         throw c
@@ -215,8 +242,7 @@ internal class UnifiedPluginMarketplaceSourceCoordinator(
 
   private fun acceptFetchProgress(command: Command.FetchProgress) {
     if (command.token != requestToken) return
-    fetchedModels = command.models
-    fetchError = command.error
+    fetchedResult = command.result
     command.snapshot?.let {
       snapshot = it
       suggestedFacetItems = it.items
@@ -229,25 +255,26 @@ internal class UnifiedPluginMarketplaceSourceCoordinator(
     requestJob = null
     requestKind = null
     suggestedFacetsLoading = false
-    val models = fetchedModels.orEmpty()
-    if (models.isNotEmpty() &&
+    val result = fetchedResult
+    val hasModels = !result?.models.isNullOrEmpty()
+    if (result != null && hasModels &&
         (command.updateRevision != updateRevision || command.sharedFactsRevision != sharedFactsRevision)) {
-      startEnrichment(models)
+      startEnrichment(result)
       return
     }
-    val error = fetchError
-    if (error != null && models.isEmpty()) {
+    val error = result?.error
+    if (error != null && !hasModels) {
       LOG.warn("Failed to load Suggested plugins for the unified Plugins page: $error")
     }
     val status = when {
       error == null -> PluginSectionStatus.Ready
-      models.isNotEmpty() || snapshot != null -> PluginSectionStatus.Degraded(PluginSectionError(loadErrorMessage, retryable = true))
+      hasModels || snapshot != null -> PluginSectionStatus.Degraded(PluginSectionError(loadErrorMessage, retryable = true))
       else -> PluginSectionStatus.Failed(PluginSectionError(loadErrorMessage, retryable = true))
     }
     publish(status)
   }
 
-  private fun startEnrichment(models: List<PluginUiModel>) {
+  private fun startEnrichment(result: UnifiedPluginMarketplaceFetchResult) {
     requestJob?.cancel()
     val token = ++requestToken
     val updatesAtRequest = updateRevision
@@ -258,8 +285,8 @@ internal class UnifiedPluginMarketplaceSourceCoordinator(
     publish(PluginSectionStatus.Loading(showingStaleContent = snapshot != null))
     requestJob = scope.launch {
       try {
-        val enriched = dataProvider.enrich(models, updates, revision)
-        commands.trySend(Command.Loaded(token, models, fetchError, enriched, updatesAtRequest, sharedFactsAtRequest))
+        val enriched = enrich(result, updates, revision)
+        commands.trySend(Command.Loaded(token, result, enriched, updatesAtRequest, sharedFactsAtRequest))
       }
       catch (c: CancellationException) {
         throw c
@@ -270,22 +297,33 @@ internal class UnifiedPluginMarketplaceSourceCoordinator(
     }
   }
 
+  private suspend fun enrich(
+    result: UnifiedPluginMarketplaceFetchResult,
+    updates: PluginUpdatesEvent?,
+    revision: Long,
+  ): UnifiedPluginMarketplaceSnapshot {
+    val snapshot = dataProvider.enrich(result.models, updates, revision)
+    if (result.suggestedGroups.isEmpty()) return snapshot
+    return snapshot.copy(items = snapshot.items.map { item ->
+      item.copy(suggestedGroup = result.suggestedGroups.getValue(item.pluginId))
+    })
+  }
+
   private fun acceptLoaded(command: Command.Loaded) {
     if (command.token != requestToken) return
     requestJob = null
     requestKind = null
-    fetchedModels = command.models
-    fetchError = command.error
+    fetchedResult = command.result
     snapshot = command.snapshot
     if (query.marketplaceSourceMode() == UnifiedPluginMarketplaceSourceMode.Suggested) {
       suggestedFacetItems = command.snapshot.items
     }
     if (command.updateRevision != updateRevision || command.sharedFactsRevision != sharedFactsRevision) {
-      startEnrichment(command.models)
+      startEnrichment(command.result)
       return
     }
     publish(
-      command.error?.let {
+      command.result.error?.let {
         PluginSectionStatus.Degraded(PluginSectionError(loadErrorMessage, retryable = true))
       } ?: PluginSectionStatus.Ready
     )
@@ -318,6 +356,8 @@ internal class UnifiedPluginMarketplaceSourceCoordinator(
       suggestedFacetsLoading = suggestedFacetsLoading,
       popularTags = popularTags,
       popularTagsLoading = popularTagsLoading,
+      marketplaceVendors = marketplaceVendors,
+      marketplaceVendorsLoading = marketplaceVendorsLoading,
     )
   }
 
@@ -326,13 +366,14 @@ internal class UnifiedPluginMarketplaceSourceCoordinator(
     data class UpdatesChanged(val updates: PluginUpdatesEvent) : Command
     data class PopularTagsLoaded(val tags: List<String>) : Command
     data class PopularTagsFailed(val cause: Throwable) : Command
+    data class MarketplaceVendorsLoaded(val vendors: List<String>) : Command
+    data class MarketplaceVendorsFailed(val cause: Throwable) : Command
     data object RefreshEnrichment : Command
     data object Fetch : Command
     data class FetchProgress(
-        val token: Long,
-        val models: List<PluginUiModel>,
-        val error: String?,
-        val snapshot: UnifiedPluginMarketplaceSnapshot?,
+      val token: Long,
+      val result: UnifiedPluginMarketplaceFetchResult,
+      val snapshot: UnifiedPluginMarketplaceSnapshot?,
     ) : Command
 
     data class FetchCompleted(
@@ -342,12 +383,11 @@ internal class UnifiedPluginMarketplaceSourceCoordinator(
     ) : Command
 
     data class Loaded(
-        val token: Long,
-        val models: List<PluginUiModel>,
-        val error: String?,
-        val snapshot: UnifiedPluginMarketplaceSnapshot,
-        val updateRevision: Long,
-        val sharedFactsRevision: Long,
+      val token: Long,
+      val result: UnifiedPluginMarketplaceFetchResult,
+      val snapshot: UnifiedPluginMarketplaceSnapshot,
+      val updateRevision: Long,
+      val sharedFactsRevision: Long,
     ) : Command
 
     data class Failed(val token: Long, val message: String?, val cause: Throwable?) : Command
@@ -373,5 +413,6 @@ private fun initialMarketplaceSourceState(query: PluginsQueryState): UnifiedPlug
     listModelData = PluginListModelData.EMPTY,
     suggestedFacetsLoading = query.marketplaceSourceMode() == UnifiedPluginMarketplaceSourceMode.Suggested,
     popularTagsLoading = true,
+    marketplaceVendorsLoading = true,
   )
 }

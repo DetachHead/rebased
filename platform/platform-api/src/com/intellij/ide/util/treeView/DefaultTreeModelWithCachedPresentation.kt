@@ -4,6 +4,7 @@ package com.intellij.ide.util.treeView
 import com.intellij.openapi.diagnostic.debug
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.diagnostic.trace
+import com.intellij.ui.LoadingNode
 import com.intellij.ui.treeStructure.BgtAwareTreeModel
 import com.intellij.ui.treeStructure.CachingTreePath
 import com.intellij.util.containers.nullize
@@ -39,6 +40,14 @@ class DefaultTreeModelWithCachedPresentation : TreeModel, CachedTreePresentation
         dumpTree()
       }
     }
+
+  /**
+   * Loads the children of a node when [loadChildren] asks for them.
+   *
+   * The model itself loads nothing, so [loadChildren] does nothing without a loader.
+   * The loader must follow the contract of [loadChildren].
+   */
+  var childrenLoader: ((DefaultMutableTreeNode) -> Unit)? = null
 
   @ApiStatus.Internal
   override fun applyAlreadyLoadedNodesTo(cachedPresentation: CachedTreePresentation) {
@@ -81,7 +90,9 @@ class DefaultTreeModelWithCachedPresentation : TreeModel, CachedTreePresentation
   }
 
   override fun isLeaf(node: Any): Boolean {
-    return delegate.isLeaf(node)
+    // An expanded cached node can have no cached children, so its child count can't tell if it's a leaf.
+    val cachedNode = (node as? DefaultMutableTreeNode)?.userObject as? CachedTreePresentationNode
+    return cachedNode?.isLeaf ?: delegate.isLeaf(node)
   }
 
   override fun getIndexOfChild(parent: Any, child: Any): Int {
@@ -98,6 +109,11 @@ class DefaultTreeModelWithCachedPresentation : TreeModel, CachedTreePresentation
 
   override fun valueForPathChanged(path: TreePath, newValue: Any) {
     throw UnsupportedOperationException("Not supported unless overridden")
+  }
+
+  override fun loadChildren(path: TreePath) {
+    val node = path.lastPathComponent as? DefaultMutableTreeNode ?: return
+    childrenLoader?.invoke(node)
   }
 
   fun setRoot(newRoot: DefaultMutableTreeNode?) {
@@ -195,9 +211,31 @@ class DefaultTreeModelWithCachedPresentation : TreeModel, CachedTreePresentation
     return updatedWithIndices
   }
 
+  /**
+   * Inserts a new child.
+   *
+   * If a cached presentation is pending, it applies to the new child.
+   * Use [moveChild] for a node that is already in the tree.
+   */
   fun insertChild(parent: DefaultMutableTreeNode, index: Int, newChild: DefaultMutableTreeNode) {
     LOG.debug { "Insert at $index into $parent: $newChild" }
+    cachedPresentationApplier?.childrenLoaded(CachingTreePath(parent.path), listOf(newChild))
     delegate.insertNodeInto(newChild, parent, index)
+    if (LOG.isTraceEnabled) {
+      dumpTree()
+    }
+  }
+
+  /**
+   * Moves a child to another index of the same parent.
+   *
+   * Unlike [insertChild], it doesn't apply a pending cached presentation, because the moved node keeps its subtree and its state.
+   */
+  fun moveChild(parent: DefaultMutableTreeNode, fromIndex: Int, toIndex: Int) {
+    LOG.debug { "Move from $fromIndex to $toIndex in $parent" }
+    val child = getChild(parent, fromIndex)
+    delegate.removeNodeFromParent(child)
+    delegate.insertNodeInto(child, parent, toIndex)
     if (LOG.isTraceEnabled) {
       dumpTree()
     }
@@ -260,9 +298,8 @@ class DefaultTreeModelWithCachedPresentation : TreeModel, CachedTreePresentation
     childrenWithIndices: Object2IntMap<DefaultMutableTreeNode>,
   ) {
     if (childrenWithIndices.isEmpty()) return
-    if (parent.childCount == 0) { // Not strictly necessary, as it's only needed for the first time, and the first time it's always true.
-      this.cachedPresentationApplier?.childrenLoaded(CachingTreePath(parent.path), childrenWithIndices.keys.toList())
-    }
+    // Also when the parent has children already, because the children can be loaded in batches.
+    this.cachedPresentationApplier?.childrenLoaded(CachingTreePath(parent.path), childrenWithIndices.keys.toList())
     for (entry in childrenWithIndices.object2IntEntrySet()) {
       parent.insert(entry.key, entry.intValue)
     }
@@ -308,38 +345,62 @@ class DefaultTreeModelWithCachedPresentation : TreeModel, CachedTreePresentation
     init {
       val realRoot = root
       if (realRoot == null) {
-        val cachedRoot = DefaultMutableTreeNode(cachedPresentation.getRoot())
-        applyCachedChildPresentations(cachedRoot)
+        val cachedRoot = createCachedNode(cachedPresentation.getRoot())
         delegate.setRoot(cachedRoot)
         ++cachedNodeCount // count the root
       }
       else {
-        applyCachedChildPresentations(realRoot)
-        // Notify that the tree has changed only if it in fact DID change (any cached presentations were applied).
-        if (cachedNodeCount > 0) {
-          delegate.reload(realRoot)
+        val changedParents = mutableListOf<DefaultMutableTreeNode>()
+        applyCachedChildPresentations(realRoot, changedParents)
+        // Notify only about the parents that in fact DID change, so that the tree keeps the state of everything else.
+        // They are disjoint subtrees, because each of them has only cached descendants.
+        for (parent in changedParents) {
+          delegate.nodeStructureChanged(parent)
         }
       }
     }
 
-    private fun applyCachedChildPresentations(parent: DefaultMutableTreeNode) {
+    /**
+     * Inserts the cached children into the [parent] if it has no children, or applies the presentation to its real children.
+     *
+     * Only goes into the real children that the cached presentation knows, so they can be loaded in batches.
+     * Adds each real parent that gets cached children to [changedParents].
+     */
+    private fun applyCachedChildPresentations(
+      parent: DefaultMutableTreeNode,
+      changedParents: MutableList<DefaultMutableTreeNode>? = null,
+    ) {
       val cachedChildren = cachedPresentation.getChildren(parent)?.nullize() ?: return
       val realChildCount = delegate.getChildCount(parent)
       if (realChildCount == 0) {
         for ((index, cachedChild) in cachedChildren.withIndex()) {
-          val cachedChildNode = DefaultMutableTreeNode(cachedChild)
-          applyCachedChildPresentations(cachedChildNode)
-          parent.insert(cachedChildNode, index)
+          parent.insert(createCachedNode(cachedChild), index)
           ++cachedNodeCount
         }
+        changedParents?.add(parent)
       }
-      else if (realChildCount == cachedChildren.size) {
+      else {
         val realChildren = (0 until realChildCount).map { delegate.getChild(parent, it) as DefaultMutableTreeNode }
         for (realChild in realChildren) {
-          applyCachedChildPresentations(realChild)
+          applyCachedChildPresentations(realChild, changedParents) // does nothing if the presentation doesn't know the child
         }
       }
-      // else mismatch, the cached info is outdated
+    }
+
+    /**
+     * Creates a node for the [cachedObject] with its cached descendants.
+     *
+     * A collapsed node that is not a leaf has no cached children, so it gets a loading node to show when it's expanded.
+     * An expanded node without cached children gets no loading node, because it most likely has no children at all.
+     * The loading node is not counted as a cached node, and it is removed together with its cached parent.
+     */
+    private fun createCachedNode(cachedObject: Any): DefaultMutableTreeNode {
+      val node = DefaultMutableTreeNode(cachedObject)
+      applyCachedChildPresentations(node)
+      if (node.childCount == 0 && !cachedPresentation.isLeaf(cachedObject) && !cachedPresentation.isExpanded(cachedObject)) {
+        node.add(LoadingNode())
+      }
+      return node
     }
 
     fun rootLoaded(newRoot: DefaultMutableTreeNode?) {

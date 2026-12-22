@@ -1,9 +1,11 @@
 package com.intellij.terminal.frontend.session
 
+import com.intellij.openapi.Disposable
 import com.intellij.openapi.diagnostic.fileLogger
+import com.intellij.platform.eel.path.EelPath
+import com.intellij.platform.eel.path.EelPathException
 import com.intellij.platform.util.coroutines.childScope
 import com.intellij.util.asDisposable
-import com.jediterm.terminal.TtyConnector
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
@@ -12,34 +14,66 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
-import org.jetbrains.plugins.terminal.ShellTerminalWidget
-import org.jetbrains.plugins.terminal.arrangement.ProcessInfoUtil
+import org.jetbrains.plugins.terminal.ShellStartupOptions
+import org.jetbrains.plugins.terminal.TerminalProcessInfo
 import org.jetbrains.plugins.terminal.block.reworked.TerminalShellIntegrationEventsListener
+import org.jetbrains.plugins.terminal.startup.TerminalProcessType
+import kotlin.time.Duration.Companion.milliseconds
 
+/**
+ * Returns the directory that the session can report before the process reports one.
+ */
+internal fun getInitialWorkingDirectory(options: ShellStartupOptions): EelPath? {
+  if (options.processType == TerminalProcessType.SHELL) {
+    // Do not use a directory requested for a shell process as an initial directory, because it can be wrong.
+    // The shell can start in another directory. For example, CMD starts in the home directory for a WSL path.
+    // IDE features rely on it and if it is incorrect, they may be broken.
+    // For example, incorrect relative path hyperlinks can be highlighted.
+    return null
+  }
+  // But if it is a NON_SHELL process, it is safe to use the directory where the process started.
+  // Because it shouldn't change.
+  return options.workingDirectoryEelPathNotNull
+}
+
+/**
+ * Reports the working directory of the process to [listener] as a path in the Eel environment of the process.
+ * Reports null if we fail to parse the directory path, so that no feature uses a stale directory.
+ *
+ * [addBytesWrittenListener] gives the bytes that the session writes to the process, and [processInfo] gives the facts of the process.
+ */
 internal fun addWorkingDirectoryListener(
-  ttyConnector: ObservableTtyConnector,
+  addBytesWrittenListener: (parentDisposable: Disposable, listener: (ByteArray) -> Unit) -> Unit,
+  processInfo: TerminalProcessInfo,
   shellIntegrationController: TerminalShellIntegrationController,
   coroutineScope: CoroutineScope,
-  listener: (String) -> Unit,
+  listener: (EelPath?) -> Unit,
 ) {
+  val eelDescriptor = processInfo.eelDescriptor
+  val reportDirectory = { directory: String? ->
+    val path = try {
+      directory?.let { EelPath.parse(it, eelDescriptor) }
+    }
+    catch (e: EelPathException) {
+      LOG.warn("Failed to parse working directory '$directory' on $eelDescriptor: ${e.message}")
+      null
+    }
+    listener(path)
+  }
+
   val heuristicBasedTrackerScope = coroutineScope.childScope("Heuristic based working directory tracker")
-  addHeuristicBasedCwdListener(ttyConnector, heuristicBasedTrackerScope, listener)
+  addHeuristicBasedCwdListener(addBytesWrittenListener, processInfo, heuristicBasedTrackerScope, reportDirectory)
 
   shellIntegrationController.addListener(object : TerminalShellIntegrationEventsListener {
     override fun initialized(currentDirectory: String?, historyPath: String?) {
       // Stop heuristic-based working directory tracking if there is a shell integration.
       // We will receive the current directory from the shell integration.
       heuristicBasedTrackerScope.cancel()
-
-      if (currentDirectory != null) {
-        listener(currentDirectory)
-      }
+      reportDirectory(currentDirectory)
     }
 
     override fun commandFinished(command: String, exitCode: Int, currentDirectory: String?) {
-      if (currentDirectory != null) {
-        listener(currentDirectory)
-      }
+      reportDirectory(currentDirectory)
     }
   })
 }
@@ -51,27 +85,25 @@ internal fun addWorkingDirectoryListener(
  */
 @OptIn(FlowPreview::class)
 private fun addHeuristicBasedCwdListener(
-  ttyConnector: ObservableTtyConnector,
+  addBytesWrittenListener: (parentDisposable: Disposable, listener: (ByteArray) -> Unit) -> Unit,
+  processInfo: TerminalProcessInfo,
   coroutineScope: CoroutineScope,
-  listener: (String) -> Unit,
+  listener: (String?) -> Unit,
 ) {
   val workingDirectoryUpdateRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-  ttyConnector.addListener(coroutineScope.asDisposable(), object : TtyConnectorListener {
-    override fun bytesWritten(bytes: ByteArray) {
-      // Trigger working directory updating after pressing user press Enter.
-      if (bytes.firstOrNull()?.toInt() == '\r'.code) {
-        workingDirectoryUpdateRequests.tryEmit(Unit)
-      }
+  addBytesWrittenListener(coroutineScope.asDisposable()) { bytes ->
+    // Trigger working directory updating after pressing user press Enter.
+    if (bytes.firstOrNull()?.toInt() == '\r'.code) {
+      workingDirectoryUpdateRequests.tryEmit(Unit)
     }
-  })
+  }
 
   coroutineScope.launch {
     workingDirectoryUpdateRequests
-      .debounce(500)
+      .debounce(500.milliseconds)
       .collect {
-        val cwd = doCalculateCurrentDirectory(ttyConnector) ?: return@collect
-        listener(cwd)
+        listener(doCalculateCurrentDirectory(processInfo))
       }
   }
 
@@ -83,15 +115,10 @@ private fun addHeuristicBasedCwdListener(
   //}
 }
 
-private suspend fun doCalculateCurrentDirectory(ttyConnector: TtyConnector): String? {
-  val processTtyConnector = ShellTerminalWidget.getProcessTtyConnector(ttyConnector) ?: run {
-    LOG.warn("Failed to get process TTY connector: $ttyConnector. Working directory won't be updated.")
-    return null
-  }
-
+private suspend fun doCalculateCurrentDirectory(processInfo: TerminalProcessInfo): String? {
   return try {
-    ProcessInfoUtil.getInstance().getCurrentWorkingDirectory(processTtyConnector.process) ?: run {
-      LOG.warn("Failed to get current working directory: $processTtyConnector")
+    processInfo.currentWorkingDirectory() ?: run {
+      LOG.warn("Failed to get current working directory: $processInfo")
       null
     }
   }
@@ -99,7 +126,7 @@ private suspend fun doCalculateCurrentDirectory(ttyConnector: TtyConnector): Str
     throw e
   }
   catch (e: Exception) {
-    LOG.warn("Failed to get current working directory: $processTtyConnector", e)
+    LOG.warn("Failed to get current working directory: $processInfo", e)
     null
   }
 }

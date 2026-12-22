@@ -13,14 +13,32 @@ JAVA_TEST_FLAGS = [
     "-Didea.reset.classpath.from.manifest=true",
     "-Dintellij.build.use.compiled.classes=false",
     "-Djava.util.zip.use.nio.for.zip.file.access=true",
+    # common.vmoptions of every product sets it, so the JDK sends Basic proxy credentials in an HTTPS CONNECT
+    "-Djdk.http.auth.tunneling.disabledSchemes=",
     "-ea",
 ] + select({
     "@platforms//os:windows": ["-XX:+ErrorFileToStderr"],
     "//conditions:default": ['-XX:ErrorFile="$${TEST_UNDECLARED_OUTPUTS_DIR}/hs_err_pid%p.log"'],
 })
 
+# Such a test needs MultiRoutingFileSystemProvider as the default NIO provider.
+# tests.cmd adds this flag to every JUnit 5 run automatically.
+# Omit this flag in tests that do not route NIO paths through Eel.
+MULTI_ROUTING_FILE_SYSTEM_JVM_FLAGS = [
+    "-Djava.nio.file.spi.DefaultFileSystemProvider=com.intellij.platform.core.nio.fs.MultiRoutingFileSystemProvider",
+]
+
 JAVA_TEST_ARGS = [
 ]
+
+# The JVM of an Air test compiles with C1 only. The JIT threads of C2 use more CPU than the short tests gain from C2.
+# The tag `jvm-c2` on a jps_test target keeps C2 for it.
+C1_ONLY_JVM_FLAGS = ["-XX:TieredStopAtLevel=1"]
+
+def _is_c1_only(tags):
+    package = native.package_name()
+    is_air = native.repository_name() == "@" and (package == "plugins/air" or package.startswith("plugins/air/"))
+    return is_air and "jvm-c2" not in tags
 
 TEST_FRAMEWORK_DEPS = [
     # TODO Review this list, most likely only tools-testsBootstrap is required
@@ -62,7 +80,7 @@ def _classes_duration_data():
 
 def jps_test(name, jvm_flags = [], runtime_deps = [], args = [], data = [], tags = [], sandbox = False, env = {}, **kwargs):
     # Merge user-provided args with our default ones
-    all_jvm_flags = JAVA_TEST_FLAGS + ADD_OPENS_FLAGS + jvm_flags
+    all_jvm_flags = JAVA_TEST_FLAGS + ADD_OPENS_FLAGS + (C1_ONLY_JVM_FLAGS if _is_c1_only(tags) else []) + jvm_flags
     all_args = JAVA_TEST_ARGS + args
 
     normalized_runtime_deps = [_normalize_runtime_dep(d) for d in runtime_deps]
@@ -72,14 +90,13 @@ def jps_test(name, jvm_flags = [], runtime_deps = [], args = [], data = [], tags
     # a select() - a target whose data depends on the platform, as the macOS-only dev-launch sets do
     all_data = []
     all_tags = list(tags)
-    all_env = dict(env)
 
     # required for com.intellij.openapi.projectRoots.impl.JavaSdkImpl.internalJdkAnnotationsPath
     # almost all tests in monorepo need it, so we add it to all tests
     all_data.append("@community//java:mockJDK")
 
-    # handled by com.intellij.tests.JUnit5BazelRunner.main
-    all_env["JB_TEST_SANDBOX"] = str(sandbox)
+    # handled by com.intellij.tests.JUnit5BazelRunner.main. The union keeps the caller's `env` a select(), as `data`.
+    all_env = env | {"JB_TEST_SANDBOX": str(sandbox)}
 
     all_tags.append("jetbrains_test_runner")
 

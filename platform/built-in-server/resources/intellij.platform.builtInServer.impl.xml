@@ -44,7 +44,7 @@
 
     <extensionPoint name="httpRequestHandler" interface="org.jetbrains.ide.HttpRequestHandler" dynamic="true"/>
     <extensionPoint qualifiedName="org.jetbrains.binaryRequestHandler" interface="org.jetbrains.ide.BinaryRequestHandler"/>
-    <extensionPoint qualifiedName="org.jetbrains.customPortServerManager" interface="org.jetbrains.ide.CustomPortServerManager"/>
+    <extensionPoint qualifiedName="org.jetbrains.customPortServerManager" interface="org.jetbrains.ide.CustomPortServerManager" dynamic="true"/>
 
     <extensionPoint qualifiedName="org.jetbrains.jsonRpcDomain" beanClass="org.jetbrains.io.jsonRpc.JsonRpcDomainBean" dynamic="true">
       <with attribute="implementation" implements="java.lang.Object"/>
@@ -58,7 +58,7 @@
     <applicationActivity implementation="org.jetbrains.ide.BuiltInServerManagerLauncher"/>
 
     <applicationService serviceImplementation="org.jetbrains.builtInWebServer.BuiltInServerOptions"/>
-    <browsersConfigurableProvider instance="org.jetbrains.builtInWebServer.BuiltInServerConfigurable"/>
+    <builtInServerConfigurableProvider instance="org.jetbrains.builtInWebServer.BuiltInServerConfigurable"/>
     <webBrowserUrlProvider implementation="org.jetbrains.builtInWebServer.BuiltInWebBrowserUrlProvider" order="last"/>
 
     <httpRequestHandler implementation="org.jetbrains.ide.AboutHttpService"/>

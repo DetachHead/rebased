@@ -15,14 +15,14 @@ fn run(argv: &[&str]) -> Args {
 fn parse_options_separates_positionals_flags_values_and_passthrough() {
     let args = run(&["FooTest", "--shards", "3", "--json", "--", "--test_arg=--x"]);
     assert_eq!(args.selector.as_deref(), Some("FooTest"));
-    assert!(args.json);
+    assert!(args.shared.json);
     assert_eq!(args.shards, Some(3));
     assert_eq!(args.max_failures, 3, "the default");
     // Everything past `--` is bazel's, including a token that looks like one of ours.
     assert_eq!(args.passthrough, ["--test_arg=--x"]);
 
     let passthrough = run(&["--lane", "fast", "--", "--json", "-k"]);
-    assert!(!passthrough.json);
+    assert!(!passthrough.shared.json);
     assert_eq!(passthrough.passthrough, ["--json", "-k"]);
 }
 
@@ -73,14 +73,12 @@ fn a_repeated_boolean_flag_is_accepted() {
         "--json",
         "--dry-run",
         "--dry-run",
-        "--list",
-        "--list",
         "--verbose",
         "--verbose",
         "--no-cache",
         "--no-cache",
     ]);
-    assert!(args.json && args.dry_run && args.list && args.verbose && args.no_cache);
+    assert!(args.shared.json && args.shared.dry_run && args.shared.verbose && args.no_cache);
 }
 
 /// A bazel-style `-k` can legitimately be a value, so only a long flag is taken for a missing one.
@@ -105,6 +103,94 @@ fn a_refusal_carries_no_clap_tip() {
         assert!(!failure.message.contains("tip:"), "{argv:?}: {}", failure.message);
         assert!(!failure.message.contains("--help"), "{argv:?}: {}", failure.message);
     }
+}
+
+/// An agent typed `--nocache` and got no hint, because the suggestion of clap is a `tip:` line.
+#[test]
+fn a_mistyped_flag_names_the_similar_flag() {
+    let failure = refusal(parse_args(["FooTest", "--nocache"], areas()));
+    assert_eq!(failure.exit, exit::USAGE);
+    assert!(
+        failure.message.contains("a similar argument exists: '--no-cache'"),
+        "{}",
+        failure.message
+    );
+    assert!(!failure.message.contains("tip:"), "{}", failure.message);
+    assert!(!failure.message.contains("'-- --nocache'"), "{}", failure.message);
+}
+
+/// Agents gave several class names to run them in one call. The answer names the forms that work.
+#[test]
+fn a_second_selector_names_one_call_for_each_class() {
+    let failure = refusal(parse_args(["FooTest", "BarTest", "BazTest"], areas()));
+    assert_eq!(failure.exit, exit::USAGE);
+    assert!(failure.message.contains("'BarTest'"), "{}", failure.message);
+    assert!(
+        failure
+            .message
+            .contains("Run each class in its own call: --module <module> --filter <FQN>"),
+        "{}",
+        failure.message
+    );
+    assert!(failure.message.contains("--filter <package>"), "{}", failure.message);
+    let flag = refusal(parse_args(["FooTest", "--bogus"], areas()));
+    assert!(!flag.message.contains("one selector"), "{}", flag.message);
+    // Two labels are two targets, not two classes of one target.
+    let labels = refusal(parse_args(["//a:a_test", "//b:b_test"], areas()));
+    assert!(!labels.message.contains("one selector"), "{}", labels.message);
+    // A class after a label gets the same answer. The `--module` form works for the class too.
+    let class_after_label = refusal(parse_args(["//a:a_test", "FooTest"], areas()));
+    assert!(
+        class_after_label.message.contains("bt takes one selector"),
+        "{}",
+        class_after_label.message
+    );
+}
+
+/// An agent gave `--module` and a class name. The answer names `--filter`, in both orders of the arguments. clap names
+/// only `[SELECTOR]`, not its value, so a label or a package beside `--module` gets the same answer, and it names no
+/// class only.
+#[test]
+fn a_selector_beside_module_names_the_filter() {
+    for argv in [
+        ["--module", "intellij.x.tests", "FooTest"],
+        ["FooTest", "--module", "intellij.x.tests"],
+        ["--module", "intellij.x.tests", "//a:a_test"],
+        ["--module", "intellij.x.tests", "plugins/air/backend"],
+    ] {
+        let failure = refusal(parse_args(argv, areas()));
+        assert_eq!(failure.exit, exit::USAGE, "{argv:?}");
+        assert!(
+            failure
+                .message
+                .contains("Give a class or a package with --filter: --module <module> --filter <FQN|package>"),
+            "{argv:?}: {}",
+            failure.message
+        );
+    }
+    let lane = refusal(parse_args(["--module", "intellij.x.tests", "--lane", "fast"], areas()));
+    assert!(!lane.message.contains("--filter"), "{}", lane.message);
+}
+
+/// Agents gave one --filter for each class to run them in one call. bt takes one filter, and the answer names the
+/// forms that work.
+#[test]
+fn a_second_filter_names_one_call_for_each_class() {
+    let failure = refusal(parse_args(
+        ["--module", "intellij.x.tests", "--filter", "a.FooTest", "--filter", "a.BarTest"],
+        areas(),
+    ));
+    assert_eq!(failure.exit, exit::USAGE);
+    assert!(failure.message.contains("cannot be used multiple times"), "{}", failure.message);
+    assert!(
+        failure
+            .message
+            .contains("Run each class in its own call, or give the package of the classes: --filter <package>"),
+        "{}",
+        failure.message
+    );
+    let shards = refusal(parse_args(["FooTest", "--shards", "2", "--shards", "3"], areas()));
+    assert!(!shards.message.contains("--filter"), "{}", shards.message);
 }
 
 /// A typo in a count must not surface after a five-minute build.
@@ -169,4 +255,34 @@ fn the_help_lists_the_lanes_of_the_areas() {
     assert!(!text.contains("{lanes}"), "{text}");
     let none = usage(&bt_core::Areas::default());
     assert!(none.contains("Lanes: none, because bt.json names no area."), "{none}");
+}
+
+/// `--module` is a selector of its own, so a second selector or a lane beside it is a usage refusal.
+#[test]
+fn module_conflicts_with_a_selector_and_a_lane() {
+    for argv in [
+        ["--module", "intellij.x.tests", "FooTest"],
+        ["--module", "intellij.x.tests", "--lane=fast"],
+    ] {
+        let failure = refusal(parse_args(argv, areas()));
+        assert_eq!(failure.exit, exit::USAGE, "{argv:?}");
+        assert!(failure.message.contains("--module"), "{argv:?}: {}", failure.message);
+    }
+    let missing = refusal(parse_args(["--module", "--json"], areas()));
+    assert!(missing.message.contains("value is required"), "{}", missing.message);
+
+    let args = run(&["--module", "intellij.x.tests", "--filter", "a.b.FooTest"]);
+    assert_eq!(args.module.as_deref(), Some("intellij.x.tests"));
+    assert_eq!(args.filter.as_deref(), Some("a.b.FooTest"));
+    assert_eq!(args.selector, None);
+}
+
+#[test]
+fn usage_text_names_the_module_selector() {
+    let text = usage(areas());
+    assert!(text.contains("bt --module <jps module> [options]"), "{text}");
+    assert!(
+        text.contains("community/build/bazel-migrated-test-modules.txt nor inside an area"),
+        "{text}"
+    );
 }

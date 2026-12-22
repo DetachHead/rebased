@@ -24,8 +24,12 @@ defect in a test. A work count does not flake like a time.
 | `CONTEXT_LOOKUP_MISSES` | the context lookups that store a new context | `TypeEvalContextCacheImpl` |
 | `ASSUME_TYPE_CALLS` | the narrowing assumptions that create a context | `TypeEvalContextImpl.assumeType` |
 | `MATCH_STEPS` | the steps of the type match | `PyTypeChecker.match` |
+| `TYPE_TRAVERSAL_VISITS` | the types that a recursive type walk visits | `PyRecursiveTypeVisitor.visitPyType` |
 | `OVERLOAD_CANDIDATES_CHECKED` | the overload candidates that the argument types check | `PyCallExpressionHelper.matchesByArgumentTypes` |
 | `CFG_BUILDS`, `CFG_INSTRUCTIONS` | the control flow builds and their instructions | `PyControlFlowBuilder.buildControlFlow` |
+| `PATH_CACHE_CLEARS` | the clears of a non-empty resolve path cache | `PythonPathCache.clearCache` |
+| `DJANGO_TAG_LIBRARY_SCANS` | the scans of a Django tag library for its registered tags and filters | `DjangoTagLibrary.getRegistrations` |
+| `DJANGO_TEMPLATE_LOAD_SCANS` | the scans of a Django template for the tags and filters that it loads | `DjangoTagLibrary.getLoadedTags` |
 
 A cache hit and an evaluation do not add up to the calls. The rest are library delegations and the requests that the
 recursion guard stops.

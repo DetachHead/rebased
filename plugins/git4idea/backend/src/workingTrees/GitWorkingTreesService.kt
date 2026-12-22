@@ -9,6 +9,7 @@ import com.intellij.ide.RecentProjectsManager
 import com.intellij.ide.RecentProjectsManagerBase
 import com.intellij.ide.impl.ProjectUtil
 import com.intellij.ide.util.PropertiesComponent
+import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ApplicationActivationListener
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.UI
@@ -29,6 +30,7 @@ import com.intellij.openapi.wm.IdeFrame
 import com.intellij.openapi.wm.ToolWindowId
 import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.openapi.wm.ex.ToolWindowManagerListener
+import com.intellij.openapi.wm.impl.welcomeScreen.WelcomeFrame
 import com.intellij.platform.eel.fs.EelFileUtils
 import com.intellij.platform.eel.isWindows
 import com.intellij.platform.eel.provider.getEelDescriptor
@@ -56,8 +58,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -87,6 +93,14 @@ class GitWorkingTreesService(private val project: Project, val coroutineScope: C
   private val rootsUnderDeletion = ContainerUtil.newConcurrentSet<FilePath>()
   private val rootsAwaitingRemovalFromModel = ConcurrentHashMap<FilePath, RepositoryId>()
 
+  /**
+   * Fires when this project's already-open window is brought to front by opening its worktree from another window,
+   * so, for example, the Worktrees tab drops a stale selection (e.g. the row the user opened from here before) for the current worktree.
+   */
+  private val _focusedFromOtherFrameRequests =
+    MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+  internal val focusedFromOtherFrameRequests: SharedFlow<Unit> = _focusedFromOtherFrameRequests.asSharedFlow()
+
   init {
     project.messageBus.connect(coroutineScope).subscribe(GitRepositoryFrontendSynchronizer.TOPIC, WorkingTreesLoadedListener())
 
@@ -112,6 +126,7 @@ class GitWorkingTreesService(private val project: Project, val coroutineScope: C
         override fun applicationActivated(ideFrame: IdeFrame) {
           trySend(true)
         }
+
         override fun delayedApplicationDeactivated(window: Window) {
           trySend(false)
         }
@@ -244,8 +259,10 @@ class GitWorkingTreesService(private val project: Project, val coroutineScope: C
     companion object {
       val SUCCESS: Result = Result(true, "")
 
-      fun createFailure(@NlsContexts.NotificationContent errorOutputAsHtmlString: @NlsSafe String,
-                        errorOutput: List<String> = emptyList()): Result {
+      fun createFailure(
+        @NlsContexts.NotificationContent errorOutputAsHtmlString: @NlsSafe String,
+        errorOutput: List<String> = emptyList(),
+      ): Result {
         return Result(false, errorOutputAsHtmlString, errorOutput)
       }
     }
@@ -256,7 +273,11 @@ class GitWorkingTreesService(private val project: Project, val coroutineScope: C
    * when the caller already runs its own background progress (e.g. checking out a PR branch into a new worktree),
    * so this step just runs as part of it instead of opening a second progress window.
    */
-  internal suspend fun createWorkingTree(request: GitWorktreeCreationRequest, force: Boolean = false, reportOwnProgress: Boolean = true): Result {
+  internal suspend fun createWorkingTree(
+    request: GitWorktreeCreationRequest,
+    force: Boolean = false,
+    reportOwnProgress: Boolean = true,
+  ): Result {
     val runCommand: suspend () -> Result = {
       val branch = request.branch
       val newBranchName = when (branch) {
@@ -264,7 +285,8 @@ class GitWorkingTreesService(private val project: Project, val coroutineScope: C
         // A remote branch is checked out into a new local branch tracking it.
         is WorktreeBranchSpec.CheckoutExisting -> (branch.sourceRef as? GitRemoteBranch)?.nameForRemoteOperations
       }
-      val commandResult = Git.getInstance().createWorkingTree(request.repository, request.workingTreePath, branch.sourceRef, newBranchName, force)
+      val commandResult =
+        Git.getInstance().createWorkingTree(request.repository, request.workingTreePath, branch.sourceRef, newBranchName, force)
       if (commandResult.success()) {
         Result.SUCCESS
       }
@@ -289,19 +311,47 @@ class GitWorkingTreesService(private val project: Project, val coroutineScope: C
   fun deleteCurrentProjectWorktree() {
     val currentProject = project
     val worktrees = GitRepositoryManager.getInstance(currentProject).repositories.singleOrNull()
-      ?.workingTreeHolder?.getWorkingTrees() ?: return
+                      ?.workingTreeHolder?.getWorkingTrees() ?: return
     val currentWorktree = worktrees.find { it.isCurrent && !it.isMain } ?: return
     val mainWorktreePath = worktrees.find { it.isMain }?.path?.path ?: return
 
-    // Runs on the application scope, not the closing project's scope, and removes the worktree through the still-open
-    // main project so the git command and notifications don't target the disposed worktree project.
+    // Runs on the application scope, not the closing project's scope. The worktree is removed through the service of the
+    // still-open main project, or without a project when no open project owns the main worktree.
     service<CoreUiCoroutineScopeHolder>().coroutineScope.launch {
       closeProject(currentProject)
 
-      val mainProject = ProjectUtil.findProject(Path(mainWorktreePath)) ?: return@launch
-      val mainRepository = GitRepositoryManager.getInstance(mainProject).repositories.singleOrNull() ?: return@launch
+      val mainProject = ProjectUtil.findProject(Path(mainWorktreePath))
+      val mainRepository = mainProject?.let { GitRepositoryManager.getInstance(it).repositories.singleOrNull() }
+      if (mainProject != null && mainRepository != null) {
+        getInstance(mainProject).deleteWorkingTrees(mainProject, listOf(currentWorktree), mainRepository).join()
+      }
+      else {
+        deleteWorkingTreeWithoutProject(Path(mainWorktreePath), currentWorktree)
+      }
+    }
+  }
 
-      deleteWorkingTrees(mainProject, listOf(currentWorktree), mainRepository).join()
+  private suspend fun deleteWorkingTreeWithoutProject(mainWorktreePath: Path, tree: GitWorkingTree) {
+    val commandResult = withContext(Dispatchers.IO) {
+      Git.getInstance().deleteWorkingTreeWithoutProject(mainWorktreePath, tree)
+    }
+
+    val deleted = when {
+      commandResult.success() -> true
+      mainWorktreePath.getEelDescriptor().osFamily.isWindows && isPermissionDenied(commandResult) -> retryDeletionOnWindows(null, tree)
+      else -> {
+        notifyDeletionFailure(null, commandResult.errorOutputAsHtmlString)
+        false
+      }
+    }
+
+    if (deleted) {
+      removeFromRecentProjects(tree)
+      VcsNotifier.standardNotification()
+        .createNotification(GitBundle.message("Git.WorkingTrees.delete.worktree.success.message", tree.path.name),
+                            NotificationType.INFORMATION)
+        .setDisplayId(GitNotificationIdsHolder.WORKING_TREE_DELETED)
+        .notify(null)
     }
   }
 
@@ -448,6 +498,7 @@ class GitWorkingTreesService(private val project: Project, val coroutineScope: C
       }
     }
     RecentProjectsManager.getInstance().updateLastProjectPath()
+    WelcomeFrame.showIfNoProjectOpened()
   }
 
 
@@ -458,6 +509,10 @@ class GitWorkingTreesService(private val project: Project, val coroutineScope: C
   private fun onWorkingTreeDeleted(repository: GitRepository, tree: GitWorkingTree) {
     rootsAwaitingRemovalFromModel[tree.path] = repository.repositoryId()
     repository.workingTreeHolder.scheduleReload()
+    removeFromRecentProjects(tree)
+  }
+
+  private fun removeFromRecentProjects(tree: GitWorkingTree) {
     val recentProjectsManager = RecentProjectsManagerBase.getInstanceEx()
     recentProjectsManager.removePath(tree.path.path)
     for (recentPath in recentProjectsManager.getRecentPaths()) {
@@ -486,8 +541,34 @@ class GitWorkingTreesService(private val project: Project, val coroutineScope: C
                                                  true)
   }
 
+  /** Reports [errorOutput] for a failed deletion through [project]'s notifier, or as a standalone notification without one. */
+  private fun notifyDeletionFailure(project: Project?, @NlsSafe errorOutput: String) {
+    if (project != null) {
+      notifyWorkingTreeDeletedError(project, errorOutput)
+      return
+    }
+    VcsNotifier.importantNotification()
+      .createNotification(GitBundle.message("Git.WorkingTrees.delete.worktrees.failure.notification.title"),
+                          errorOutput, NotificationType.ERROR)
+      .setDisplayId(GitNotificationIdsHolder.WORKING_TREE_COULD_NOT_DELETE)
+      .notify(null)
+  }
+
   /** Returns `true` if [tree] was deleted. */
   private suspend fun handleFailedDeletionOnWindows(project: Project, repository: GitRepository, tree: GitWorkingTree): Boolean {
+    if (!retryDeletionOnWindows(project, tree)) return false
+    onWorkingTreeDeleted(repository, tree)
+    return true
+  }
+
+  /**
+   * Asks the user to retry, then deletes [tree]'s directory straight from disk. Windows can refuse `git worktree
+   * remove` with a permission error right after a process that held [tree] open releases it, for example, a project
+   * this call itself just closed, because the OS has not yet let go of the file handles.
+   *
+   * @return `true` if [tree]'s directory was deleted.
+   */
+  private suspend fun retryDeletionOnWindows(project: Project?, tree: GitWorkingTree): Boolean {
     val shouldRetry = withContext(Dispatchers.UiWithModelAccess) {
       MessageDialogBuilder.yesNo(
         GitBundle.message("Git.WorkingTrees.dialog.inuse.title"),
@@ -502,16 +583,17 @@ class GitWorkingTreesService(private val project: Project, val coroutineScope: C
       return false
     }
 
-    try  {
+    try {
       EelFileUtils.deleteRecursively(Path(tree.path.path))
-    } catch (c: CancellationException) {
+    }
+    catch (c: CancellationException) {
       throw c
-    } catch (e: Exception) {
-      notifyWorkingTreeDeletedError(project, e.message ?: "Unknown error while deleting working tree")
+    }
+    catch (e: Exception) {
+      notifyDeletionFailure(project, e.message ?: "Unknown error while deleting working tree")
       return false
     }
 
-    onWorkingTreeDeleted(repository, tree)
     return true
   }
 
@@ -607,6 +689,7 @@ class GitWorkingTreesService(private val project: Project, val coroutineScope: C
       withContext(Dispatchers.UI) {
         ProjectUtil.focusProjectWindow(existingProject)
       }
+      getInstance(existingProject)._focusedFromOtherFrameRequests.tryEmit(Unit)
       return existingProject
     }
 

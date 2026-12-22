@@ -261,15 +261,42 @@ class ToolWindowEditorTabPendingContentTest {
   }
 
   @Test
-  fun `a restored tab that is closed before it is shown creates no content`(): Unit = uiTest {
+  fun `a restored tab that is closed before it is shown creates no content and releases its stored state`(): Unit = uiTest {
     val editor = createRestoredTabEditor()
     val file = editor.file
 
     Disposer.dispose(editor)
 
     assertThat(provider.deserializeInvocations).isEmpty()
+    assertThat(provider.releasePendingStateInvocations).containsExactly(storedState.contentState)
     assertThat(tabManager.getPendingState(file)).isNull()
     assertThat(file.isValid).isFalse()
+  }
+
+  @Test
+  fun `a restored tab that is not shown closes only when its persistence provider allows it`(): Unit = uiTest {
+    val file = createRestoredTabEditor().file
+    val check = ToolWindowEditorTabPreCloseCheck()
+
+    provider.canClosePendingStates = false
+    assertThat(check.canCloseFile(file)).isFalse()
+    provider.canClosePendingStates = true
+    assertThat(check.canCloseFile(file)).isTrue()
+
+    assertThat(provider.filterPendingStatesToCloseInvocations).containsExactly(listOf(storedState.contentState), listOf(storedState.contentState))
+    // The check restores no content.
+    assertThat(provider.deserializeInvocations).isEmpty()
+  }
+
+  @Test
+  fun `a restored tab that is closed after its restore releases no stored state`(): Unit = uiTest {
+    val editor = createRestoredTabEditor()
+    show(editor.component)
+    waitUntil("the content should be restored") { editor.file.session(project) != null }
+
+    Disposer.dispose(editor)
+
+    assertThat(provider.releasePendingStateInvocations).isEmpty()
   }
 
   @Test

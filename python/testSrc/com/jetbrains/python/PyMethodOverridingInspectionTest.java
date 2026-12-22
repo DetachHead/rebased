@@ -15,6 +15,7 @@
  */
 package com.jetbrains.python;
 
+import com.intellij.idea.TestFor;
 import com.jetbrains.python.allure.Layers;
 import com.jetbrains.python.allure.Subsystems;
 
@@ -345,6 +346,104 @@ public class PyMethodOverridingInspectionTest extends PyInspectionTestCase {
                    class Meta(type):
                        def __call__(cls: type[T], *args, **kwargs) -> T:
                            return type.__call__(cls, *args, **kwargs)
+                   """);
+  }
+
+  @TestFor(classes = PyMethodOverridingInspection.class)
+  public void testIncompatibleOverrideOfSecondBase() {
+    doTestByText("""
+                   class BaseA:
+                       def meth(self, x: int) -> int: ...
+
+                   class BaseB:
+                       def meth(self, x: int, y: int) -> int: ...
+
+                   class Child(BaseA, BaseB):
+                       def meth(self, x: int) -> int: ...  # FIXME: Signature of method 'Child.meth()' does not match signature of the base method in class 'BaseB'
+                   """);
+  }
+
+  @TestFor(issues = "PY-57603")
+  public void testAsyncMismatch() {
+    doTestByText("""
+                   class Base:
+                       async def do_async(self):
+                           ...
+
+                       def do(self):
+                           ...
+
+                   class Child(Base):
+                       def <warning descr="Method 'Child.do_async()' is not async, but the base method in class 'Base' is async">do_async</warning>(self):
+                           ...
+
+                       async def <warning descr="Method 'Child.do()' is async, but the base method in class 'Base' is not">do</warning>(self):
+                           ...
+                   """);
+  }
+
+  @TestFor(issues = "PY-57603")
+  public void testAsyncMismatchWithCompatibleReturnType() {
+    doTestByText("""
+                   from typing import Awaitable
+
+                   async def fetch_value():
+                       ...
+
+                   class Base:
+                       async def fetch(self):
+                           ...
+
+                       def load(self) -> Awaitable[int]:
+                           ...
+
+                   class Child(Base):
+                       def fetch(self):
+                           return fetch_value()
+
+                       async def load(self) -> int:
+                           ...
+                   """);
+  }
+
+  @TestFor(issues = "PY-57603")
+  public void testAsyncMismatchWithReturnAnnotationsReportedOnce() {
+    doTestByText("""
+                   class Base:
+                       def run(self) -> None:
+                           ...
+
+                   class Child(Base):
+                       async def <warning descr="Method 'Child.run()' is async, but the base method in class 'Base' is not">run</warning>(self) -> None:
+                           ...
+                   """);
+  }
+
+  @TestFor(issues = "PY-57603")
+  public void testAsyncMismatchIgnoresPlaceholdersAndGenerators() {
+    doTestByText("""
+                   from contextlib import asynccontextmanager
+
+                   class Base:
+                       def run(self):
+                           raise NotImplementedError
+
+                       async def items(self):
+                           yield 1
+
+                       @asynccontextmanager
+                       async def session(self):
+                           yield self
+
+                   class Child(Base):
+                       async def run(self):
+                           ...
+
+                       def items(self):
+                           return iter([1])
+
+                       def session(self):
+                           return super().session()
                    """);
   }
 

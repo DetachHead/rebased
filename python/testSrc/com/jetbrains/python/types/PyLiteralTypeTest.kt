@@ -6,12 +6,21 @@ import com.jetbrains.python.allure.Layers
 import com.jetbrains.python.allure.Components
 import com.intellij.idea.TestFor
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.runReadActionBlocking
 import com.intellij.openapi.util.registry.Registry
 import com.intellij.testFramework.junit5.TestDisposable
+import com.jetbrains.python.codeInsight.controlflow.PyTypeAssertionEvaluator
 import com.jetbrains.python.fixtures.PyCodeInsightTestCase
+import com.jetbrains.python.inspections.PyUnreachableCodeInspection
 import com.jetbrains.python.psi.LanguageLevel
+import com.jetbrains.python.psi.PyFile
+import com.jetbrains.python.psi.types.PyLiteralType
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import java.math.BigInteger
 
 /**
  * Type and type-checker tests for [literal types](https://typing.python.org/en/latest/spec/literal.html)
@@ -298,6 +307,18 @@ class PyLiteralTypeTest : PyCodeInsightTestCase() {
       #│     ^^^^^^^^^ ERROR Unresolved reference 'undefined'
       #└ TYPE Literal[1, 2, "foo", 5] | None
       """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94473"])
+    fun `bool is assignable to the union of its two literals`() = test("""
+      from typing import Literal
+
+      def f(b: bool, o: bool | None) -> None:
+          x: Literal[True, False] = b
+          y: Literal[True, False] | None = o
+          z: Literal[True] = b # WARNING Expected type 'Literal[True]', got 'bool' instead
+          w: Literal[True, 1] = b # WARNING Expected type 'Literal[True, 1]', got 'bool' instead
+      """.trimIndent())
   }
 
   @Nested
@@ -316,20 +337,20 @@ class PyLiteralTypeTest : PyCodeInsightTestCase() {
       
       @overload
       def foo1() -> Literal[2]:
-      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 1 are the same or broaderConflicting signature: '() -> Literal[2]'
+      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 1 are the same or broaderConflicting signature: 'def foo1() -> Literal[2]'
           pass
       
       @overload
       def foo1() -> bool:
-      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 1 are the same or broaderConflicting signature: '() -> bool'
-      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 2 are the same or broaderConflicting signature: '() -> bool'
+      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 1 are the same or broaderConflicting signature: 'def foo1() -> bool'
+      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 2 are the same or broaderConflicting signature: 'def foo1() -> bool'
           pass
       
       @overload
       def foo1() -> None:
-      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 1 are the same or broaderConflicting signature: '() -> None'
-      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 2 are the same or broaderConflicting signature: '() -> None'
-      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 3 are the same or broaderConflicting signature: '() -> None'
+      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 1 are the same or broaderConflicting signature: 'def foo1() -> None'
+      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 2 are the same or broaderConflicting signature: 'def foo1() -> None'
+      #   ^^^^ WARNING This overload will never be matched as parameter types(s) of overload 3 are the same or broaderConflicting signature: 'def foo1() -> None'
           pass
       
       def foo1()
@@ -349,11 +370,11 @@ class PyLiteralTypeTest : PyCodeInsightTestCase() {
       
       @overload
       def foo(p1: Literal["a"]) -> str: ...
-      #   ^^^ WARNING This overload overlaps overload 3 with incompatible return typeConflicting signature: '(p1: Literal["a"]) -> str'
+      #   ^^^ WARNING This overload overlaps overload 3 with incompatible return typeConflicting signature: 'def foo(p1: Literal["a"]) -> str'
       
       @overload
       def foo(p1: Literal["b"]) -> bytes: ...
-      #   ^^^ WARNING This overload overlaps overload 3 with incompatible return typeConflicting signature: '(p1: Literal["b"]) -> bytes'
+      #   ^^^ WARNING This overload overlaps overload 3 with incompatible return typeConflicting signature: 'def foo(p1: Literal["b"]) -> bytes'
       
       @overload
       def foo(p1: str) -> int: ...
@@ -375,11 +396,11 @@ class PyLiteralTypeTest : PyCodeInsightTestCase() {
       
       @overload
       def foo(p1: Literal["a"]) -> str: ...
-      #   ^^^ WARNING This overload overlaps overload 3 with incompatible return typeConflicting signature: '(p1: Literal["a"]) -> str'
+      #   ^^^ WARNING This overload overlaps overload 3 with incompatible return typeConflicting signature: 'def foo(p1: Literal["a"]) -> str'
       
       @overload
       def foo(p1: Literal["b"]) -> bytes: ...
-      #   ^^^ WARNING This overload overlaps overload 3 with incompatible return typeConflicting signature: '(p1: Literal["b"]) -> bytes'
+      #   ^^^ WARNING This overload overlaps overload 3 with incompatible return typeConflicting signature: 'def foo(p1: Literal["b"]) -> bytes'
       
       @overload
       def foo(p1: str) -> int: ...
@@ -401,11 +422,11 @@ class PyLiteralTypeTest : PyCodeInsightTestCase() {
       
       @overload
       def foo(p1: Literal["a"]) -> str: ...
-      #   ^^^ WARNING This overload overlaps overload 3 with incompatible return typeConflicting signature: '(p1: Literal["a"]) -> str'
+      #   ^^^ WARNING This overload overlaps overload 3 with incompatible return typeConflicting signature: 'def foo(p1: Literal["a"]) -> str'
       
       @overload
       def foo(p1: Literal["b"]) -> bytes: ...
-      #   ^^^ WARNING This overload overlaps overload 3 with incompatible return typeConflicting signature: '(p1: Literal["b"]) -> bytes'
+      #   ^^^ WARNING This overload overlaps overload 3 with incompatible return typeConflicting signature: 'def foo(p1: Literal["b"]) -> bytes'
       
       @overload
       def foo(p1: str) -> int: ...
@@ -499,10 +520,52 @@ class PyLiteralTypeTest : PyCodeInsightTestCase() {
               expr = v
       #       └ TYPE Literal["a", "b"]
       """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-94130"], classes = [PyTypeAssertionEvaluator::class, PyUnreachableCodeInspection::class])
+    @TestInspections(enableInspections = [PyUnreachableCodeInspection::class])
+    fun `a literal is never equal to another literal of its class`() = test("""
+      from typing import Literal
+      def foo(s: Literal["a"], u: Literal["a", "c"], i: Literal[1], b: Literal[b"a"], n: None):
+          if s == "b":
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if u == "b":
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if i == 2:
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if b == b"b":
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if n == "a":
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          match s:
+              case "b":
+                  print(1)
+      #           ^^^^^^^^ WARNING This code is unreachable
+          if s in ("b", "c"):
+              print(1)
+      #       ^^^^^^^^ WARNING This code is unreachable
+          if s == "a":
+              expr = s
+      #       └ TYPE Literal["a"]
+      """.trimIndent())
   }
 
   @Nested
   inner class LiteralNarrowingViaMembership {
+    @Test
+    @TestFor(issues = ["PY-94473"])
+    fun `optional bool outside both bool literals is None`() = test("""
+      def f(a: bool | None):
+          if a not in (True, False):
+              expr = a
+      #       └ TYPE None
+      """.trimIndent())
+
     @Test
     fun `narrow int by membership in tuple`() = test("""
       def f(a: int):
@@ -1242,5 +1305,207 @@ class PyLiteralTypeTest : PyCodeInsightTestCase() {
       #       └ WARNING Expected type 'C', got 'dict[str, str]' instead
 
       """.trimIndent())
+  }
+
+  @Nested
+  inner class UnaryOperatorsOnLiterals {
+    @Test
+    @TestFor(issues = ["PY-80620"])
+    fun `unary operators on int literal`() = test("""
+      minus = -1
+      #       └ TYPE Literal[-1]
+      plus = +1
+      #      └ TYPE Literal[1]
+      invert = ~1
+      #        └ TYPE Literal[-2]
+      invert_zero = ~0
+      #             └ TYPE Literal[-1]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-80620"])
+    fun `nested unary operators on int literal`() = test("""
+      parenthesized = -(-1)
+      #               └ TYPE Literal[1]
+      double_minus = --1
+      #              └ TYPE Literal[1]
+      mixed = -~+1
+      #       └ TYPE Literal[2]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-80620"])
+    fun `unary operators on int literal variable`() = test("""
+      from typing import Final
+
+      final: Final = 1
+      inferred = 1
+      expr = -final
+      #└ TYPE Literal[-1]
+      expr = ~inferred
+      #└ TYPE Literal[-2]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-80620"])
+    fun `unary operators on union of int literals`() = test("""
+      from typing import Literal
+
+      def f(u: Literal[1, 2]):
+          expr = -u
+      #   └ TYPE Literal[-1, -2]
+          expr = +u
+      #   └ TYPE Literal[1, 2]
+          expr = ~u
+      #   └ TYPE Literal[-2, -3]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-80620"])
+    fun `unary operators on non-literal operands keep the operator return type`() = test("""
+      from typing import Literal
+
+      def f(i: int, b: Literal[True]):
+          expr = -i
+      #   └ TYPE int
+          expr = -b
+      #   └ TYPE int
+          expr = -True
+      #   └ TYPE int
+          expr = +True
+      #   └ TYPE int
+          expr = ~b
+      #   └ TYPE int
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-80620"])
+    fun `unary minus on IntEnum member`() = test("""
+      from enum import IntEnum
+
+      class Color(IntEnum):
+          RED = 1
+
+      expr = -Color.RED
+      #└ TYPE int
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-80620"])
+    fun `not on bool literal`() = test("""
+      from typing import Literal
+
+      def f(b: Literal[True], u: Literal[True, False], i: Literal[1]):
+          expr = not b
+      #   └ TYPE Literal[False]
+          expr = not False
+      #   └ TYPE Literal[True]
+          expr = not u
+      #   └ TYPE Literal[False, True]
+          expr = not i
+      #   └ TYPE bool
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-80620"])
+    fun `unary minus on int literal variable reassigned in loop`() = test("""
+      def f(c: bool):
+          x = 1
+          while c:
+              x = -x
+          expr = x
+      #   └ TYPE Literal[1, -1]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-80620"])
+    fun `unary operators that make new literals in loop widen to int`() = test("""
+      def f(c: bool):
+          x = 0
+          while c:
+              x = -~x
+          expr = x
+      #   └ TYPE Literal[0] | int
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-80620"])
+    fun `unary operators in loop branches widen to int`() = test("""
+      def f(c: bool, d: bool):
+          x = 1
+          while c:
+              if d:
+                  x = ~x
+              else:
+                  x = -x
+          expr = x
+      #   └ TYPE Literal[1] | int
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-80620"])
+    fun `unannotated variable assigned a negative int literal`() = test("""
+      a = 1
+      a = -1
+      expr = a
+      #└ TYPE Literal[-1]
+      """.trimIndent())
+
+    @Test
+    @TestFor(issues = ["PY-80620"])
+    fun `unary minus on int literal imported from another module`() = test("""
+      from m import a
+      expr = -a
+      #└ TYPE Literal[-1]
+      """.trimIndent(),
+      "m.py" to "a = 1",
+    )
+
+    @Test
+    @TestFor(issues = ["PY-80620"])
+    fun `unary operators on int literal against Literal annotation`() = test("""
+      from typing import Literal
+
+      def f(i: int):
+          a: Literal[-1] = -1
+          b: Literal[-2] = ~1
+          c: Literal[1] = -1
+      #                   ^^ WARNING Expected type 'Literal[1]', got 'Literal[-1]' instead
+          d: Literal[-1] = -i
+      #                    ^^ WARNING Expected type 'Literal[-1]', got 'int' instead
+          e: int = -1
+      """.trimIndent())
+  }
+
+  @Test
+  @TestFor(issues = ["PY-92769"])
+  fun `union of a literal type and its class form keeps both forms`() = test("""
+    from typing import Literal
+
+    def f(res: Literal[1] | type[Literal[1]]): ...
+    #     └ TYPE Literal[1] | type[Literal[1]]
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-92769"])
+  fun `union of class forms of literal types`() = test("""
+    from typing import Literal
+
+    def f(res: type[Literal[1]] | type[Literal[2]]): ...
+    #     └ TYPE type[Literal[1, 2]]
+    """.trimIndent())
+
+  @Test
+  @TestFor(issues = ["PY-92769"], classes = [PyLiteralType::class])
+  fun `class form of a literal type is not equal to its instance form`() {
+    val file = myFixture.configureByText("a.py", "") as PyFile
+    runReadActionBlocking {
+      val instanceForm = PyLiteralType.intLiteral(file, BigInteger.ONE)!!
+      val classForm = instanceForm.toClass()
+      assertTrue(classForm.isDefinition)
+      assertNotEquals(instanceForm, classForm)
+      assertEquals(instanceForm, classForm.toInstance())
+      assertEquals(instanceForm.hashCode(), classForm.toInstance().hashCode())
+    }
   }
 }

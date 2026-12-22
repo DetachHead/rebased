@@ -28,6 +28,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.Icon;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -59,12 +60,14 @@ public class FileChooserDescriptor {
   private @NlsContexts.Label String myDescription;
   private boolean myHideIgnored = true;
   private final List<VirtualFile> myRoots = new ArrayList<>();
+  private final List<Path> myPathRoots = new ArrayList<>();
   private boolean myShowFileSystemRoots = true;
   private boolean myTreeRootVisible = false;
   private boolean myShowHiddenFiles = false;
   private @Nullable Pair<@Nls String, List<String>> myExtensionFilter = null;
   private @Nullable List<FileType> myFileTypeFilter = null;
   private @Nullable Predicate<? super VirtualFile> myFileFilter = null;
+  private @Nullable Predicate<? super Path> myPathFilter = null;
   private boolean myForcedToUseIdeaFileChooser = false;
   private boolean myEnvironmentRestricted = false;
   private boolean myLocalFileSystem = false;
@@ -110,12 +113,14 @@ public class FileChooserDescriptor {
     myDescription = d.getDescription();
     myHideIgnored = d.isHideIgnored();
     myRoots.addAll(d.getRoots());
+    myPathRoots.addAll(d.getPathRoots());
     myShowFileSystemRoots = d.isShowFileSystemRoots();
     myTreeRootVisible = d.isTreeRootVisible();
     myShowHiddenFiles = d.isShowHiddenFiles();
     myExtensionFilter = d.myExtensionFilter;
     myFileTypeFilter = d.myFileTypeFilter;
     myFileFilter = d.myFileFilter;
+    myPathFilter = d.myPathFilter;
     myForcedToUseIdeaFileChooser = false;
     myEnvironmentRestricted = d.myEnvironmentRestricted;
     myLocalFileSystem = d.myLocalFileSystem;
@@ -200,6 +205,38 @@ public class FileChooserDescriptor {
     return this;
   }
 
+  /**
+   * Returns the roots that {@link #withPathRoots} set.
+   */
+  @ApiStatus.Experimental
+  public @NotNull List<@NotNull Path> getPathRoots() {
+    return Collections.unmodifiableList(myPathRoots);
+  }
+
+  /**
+   * @see #withPathRoots(List)
+   */
+  @ApiStatus.Experimental
+  public FileChooserDescriptor withPathRoots(Path @NotNull ... roots) {
+    return withPathRoots(Arrays.asList(roots));
+  }
+
+  /**
+   * Sets the roots as NIO paths.
+   * <p>
+   * A path root does not need a {@link VirtualFile}. The caller can pass a root
+   * that the VFS has not loaded yet, for example a path in a remote environment.
+   * The IDE file chooser combines these roots with {@link #getRoots()}.
+   * The native choosers ignore them.
+   */
+  @ApiStatus.Experimental
+  public FileChooserDescriptor withPathRoots(@NotNull List<? extends Path> roots) {
+    if (roots.contains(null)) throw new IllegalArgumentException("'null' in roots: " + roots);
+    myPathRoots.clear();
+    myPathRoots.addAll(roots);
+    return this;
+  }
+
   public boolean isShowFileSystemRoots() {
     return myShowFileSystemRoots;
   }
@@ -240,6 +277,21 @@ public class FileChooserDescriptor {
    */
   public FileChooserDescriptor withFileFilter(@Nullable Condition<? super VirtualFile> filter) {
     myFileFilter = filter;
+    return this;
+  }
+
+  /**
+   * Sets a condition for files, like {@link #withFileFilter}, but for an NIO path.
+   * The condition applies to the file visibility and to the selection check.
+   * Not applicable to directories.
+   * <p/>
+   * Only the IDE file chooser applies this condition; the native choosers ignore it
+   * (use {@link #withExtensionFilter} for them). The condition can touch the file system,
+   * so the chooser calls it on a background thread.
+   */
+  @ApiStatus.Experimental
+  public FileChooserDescriptor withPathFilter(@Nullable Condition<? super Path> filter) {
+    myPathFilter = filter;
     return this;
   }
 
@@ -481,6 +533,14 @@ public class FileChooserDescriptor {
   @ApiStatus.Internal
   public @Nullable Pair<@Nls String, List<@NlsSafe String>> getExtensionFilter() {
     return myExtensionFilter;
+  }
+
+  /**
+   * @see #withPathFilter(Condition)
+   */
+  @ApiStatus.Internal
+  public @Nullable Predicate<? super Path> getPathFilter() {
+    return myPathFilter;
   }
 
   public @Nullable Object getUserData(@NotNull String dataId) {

@@ -19,6 +19,8 @@ import com.intellij.openapi.util.Ref
 import com.intellij.openapi.util.StackOverflowPreventedException
 import com.intellij.psi.PsiElement
 import com.intellij.util.ProcessingContext
+import com.jetbrains.python.codeInsight.PyCodeInsightCounters
+import com.jetbrains.python.codeInsight.PyCodeInsightCounters.Counter
 import com.jetbrains.python.codeInsight.typing.isProtocol
 import com.jetbrains.python.psi.AccessDirection
 import com.jetbrains.python.psi.PyCallable
@@ -37,23 +39,29 @@ import com.jetbrains.python.psi.types.SubtypeJudgement.isSubtype
 import com.jetbrains.python.psi.types.SubtypeJudgement.sameTypes
 import org.jetbrains.annotations.ApiStatus
 import java.util.ArrayDeque
-import java.util.Objects
 import java.util.TreeMap
 
 
 @ApiStatus.Experimental
 class CspBuilder(val context: TypeEvalContext) {
-  private val allSubstitutions = HashMap<SubstitutionsIdentifier, PyTypeChecker.GenericSubstitutions>()
+  private val nestedCsps = HashMap<SubstitutionsIdentifier, NestedCsp>()
   private val initialConstraints = LinkedHashSet<TypeConstraint>()
   private val inferenceVars = InferenceVariablePool()
   private lateinit var cp: ConstraintProblem
 
-  fun putSubstitutions(si: SubstitutionsIdentifier, substitutions: PyTypeChecker.GenericSubstitutions) {
-    allSubstitutions[si] = substitutions
+  /**
+   * Builds the nested CSP identified by [si] and caches its result.
+   * Returns the return type of the nested CSP.
+   */
+  internal fun cacheNestedCsp(si: SubstitutionsIdentifier, build: () -> NestedCsp): PyType? {
+    nestedCsps[si]?.let { return it.returnType }
+    val result = build()
+    nestedCsps[si] = result
+    return result.returnType
   }
 
-  fun getAllSubstitutions() : Set<MutableMap.MutableEntry<SubstitutionsIdentifier, PyTypeChecker.GenericSubstitutions>> {
-    return allSubstitutions.entries
+  fun getAllSubstitutions(): Map<SubstitutionsIdentifier, PyTypeChecker.GenericSubstitutions> {
+    return nestedCsps.mapValues { it.value.substitutions }
   }
 
   fun addConstraint(left: PyType?, right: PyType?, variance: PyVariance, priority: ConstraintPriority, isBinding: Boolean = true) {
@@ -135,6 +143,7 @@ class CspBuilder(val context: TypeEvalContext) {
    */
   fun addInferenceVariable(typeVariable: PyTypeVarType, si: SubstitutionsIdentifier) : PyInferenceVariable {
     if (typeVariable.isDefinition) throw NotSupportedException()
+    PyCodeInsightCounters.inc(Counter.CSP_INFERENCE_VARIABLES)
     return inferenceVars.add(typeVariable, si)
   }
 
@@ -152,25 +161,24 @@ class CspBuilder(val context: TypeEvalContext) {
   }
 
   private fun discardUnboundConstraints(constraints: Set<TypeConstraint>) : Pair<List<TypeConstraint>, Set<PyInferenceVariable>> {
-    val resultConstraints = constraints.toMutableList()
     val unboundIVs = HashSet<PyInferenceVariable>()
     val ivToConstraintMap = HashMultimap.create<PyInferenceVariable, TypeConstraint>()
-    for (iv in inferenceVars.values()) {
-      for (constraint in constraints) {
-        if (constraint.left.containsType(iv, context)) {
-          ivToConstraintMap.put(iv, constraint)
-        }
-      }
+    val poolSize = inferenceVars.values().size
+    if (poolSize == 0) return Pair(constraints.toList(), emptySet())
+    for (constraint in constraints) {
+      val found = collectInferenceVariables(constraint.left, context, poolSize)
+      found.forEach { ivToConstraintMap.put(it, constraint) }
     }
+    val discardedConstraints = HashSet<TypeConstraint>()
     for (iv in inferenceVars.values()) {
       val ivConstraints = ivToConstraintMap.get(iv)
       val boundIV = ivConstraints.any { c -> c.isBinding == true }
       if (!boundIV) {
         unboundIVs.add(iv)
-        resultConstraints.removeAll(ivConstraints)
+        discardedConstraints.addAll(ivConstraints)
       }
     }
-    return Pair(resultConstraints, unboundIVs)
+    return Pair(constraints.filter { it !in discardedConstraints }, unboundIVs)
   }
 
   private fun getSortedConstraints(constraints: Collection<TypeConstraint>): Collection<TypeConstraint> {
@@ -225,6 +233,13 @@ class CspBuilder(val context: TypeEvalContext) {
     return PyCspSolution(cp.failed, complete, typeVars2TypeRefs)
   }
 }
+
+
+/**
+ * The result of a nested CSP build: the [substitutions] of its anchor and its [returnType].
+ */
+internal data class NestedCsp(val substitutions: PyTypeChecker.GenericSubstitutions, val returnType: PyType?)
+
 
 enum class ConstraintPriority {
   HIGH,
@@ -295,7 +310,7 @@ class PyInferenceVariable(
   override fun assertValid(message: String?) {}
 
   override fun hashCode(): Int {
-    return Objects.hash(typeVariable.scopeOwner, typeVariable.name)
+    return name.hashCode()
   }
 
   override fun equals(other: Any?): Boolean {
@@ -641,8 +656,8 @@ private object ConstraintReducer {
         if (variance == PyVariance.INVARIANT) {
           val leftMemberElement = leftMember.element
           val rightMemberElement = rightMember.element
-          val leftIsReadOnly = leftMemberElement is PyTargetExpression && PyExpectedVarianceJudgment.isEffectivelyReadOnly(leftMemberElement, cp.context)
-          val rightIsReadOnly = rightMemberElement is PyTargetExpression && PyExpectedVarianceJudgment.isEffectivelyReadOnly(rightMemberElement, cp.context)
+          val leftIsReadOnly = leftMemberElement is PyTargetExpression && PyTypeUtil.isReadOnlyAttribute(leftMemberElement, cp.context)
+          val rightIsReadOnly = rightMemberElement is PyTargetExpression && PyTypeUtil.isReadOnlyAttribute(rightMemberElement, cp.context)
           if (leftIsReadOnly != rightIsReadOnly) continue
         }
         val leftMemberType = PyTypeChecker.substitute(leftMember.type, leftSubstitutions, cp.context)
@@ -1709,26 +1724,62 @@ private object SubtypeJudgement {
     val rightBackSubstitutions: PyTypeChecker.GenericSubstitutions)
 
   fun getReversibleSubstitutionData(left: PyType?, right: PyType?, context: TypeEvalContext): ReversibleSubstitutionData {
-    val leftNoIVs = if (left is PyClassType) PyTypeChecker.findGenericDefinitionType(left.pyClass, left.isDefinition, context) ?: left else left
-    val rightNoIVs = if (right is PyClassType) PyTypeChecker.findGenericDefinitionType(right.pyClass, right.isDefinition, context) ?: right else right
     val leftBackSubstitutions = HashMap<PyTypeParameterType, PyType?>()
     val rightBackSubstitutions = HashMap<PyTypeParameterType, PyType?>()
-    if (left is PyClassType && leftNoIVs is PyClassType && left.typeArguments.size == leftNoIVs.typeArguments.size) {
-      for ((origTypeArg, typeVar) in left.typeArguments.zip(leftNoIVs.typeArguments)) {
-        if (typeVar is PyTypeParameterType) {
-          leftBackSubstitutions[typeVar] = origTypeArg
-        }
-      }
-    }
-    if (right is PyClassType && rightNoIVs is PyClassType && right.typeArguments.size == rightNoIVs.typeArguments.size) {
-      for ((origTypeArg, typeVar) in right.typeArguments.zip(rightNoIVs.typeArguments)) {
-        if (typeVar is PyTypeParameterType) {
-          rightBackSubstitutions[typeVar] = origTypeArg
-        }
-      }
-    }
+    val leftNoIVs = toRawType(left, leftBackSubstitutions, context)
+    val rightNoIVs = toRawType(right, rightBackSubstitutions, context)
 
     return ReversibleSubstitutionData(leftNoIVs, rightNoIVs, PyTypeChecker.GenericSubstitutions(leftBackSubstitutions), PyTypeChecker.GenericSubstitutions(rightBackSubstitutions))
+  }
+
+  /**
+   * Returns a raw version of [type] and records in [backSubstitutions] how to get back to the original type:
+   * - For class types, the generic definition type is returned, and its type parameters are mapped back to the original type arguments.
+   * - For callable types, all inference variables are replaced by their type variables, and these type variables are mapped back
+   *   to the original inference variables.
+   *
+   * Note: [PyClassType] is a [PyCallableType], hence the class type case must be checked first.
+   */
+  private fun toRawType(type: PyType?, backSubstitutions: MutableMap<PyTypeParameterType, PyType?>, context: TypeEvalContext): PyType? {
+    if (type is PyClassType) {
+      val rawType = PyTypeChecker.findGenericDefinitionType(type.pyClass, type.isDefinition, context) ?: type
+      val mapping = PyTypeParameterMapping.mapByShape(rawType.typeArguments, type.typeArguments)
+      if (mapping != null) {
+        for (pair in mapping.mappedTypes) {
+          val typeVar = pair.first
+          if (typeVar is PyTypeParameterType) {
+            backSubstitutions[typeVar] = pair.second
+          }
+        }
+      }
+      return rawType
+    }
+    if (type is PyCallableType) {
+      return replaceInferenceVariablesByTypeVariables(type, backSubstitutions, context)
+    }
+    return type
+  }
+
+  /**
+   * Replaces all inference variables in [type] by their type variables and records the reverse mapping in [backSubstitutions].
+   * Returns [type] itself if it does not reference any inference variables (keeps, e.g., [PyFunctionType] instances intact).
+   */
+  private fun replaceInferenceVariablesByTypeVariables(
+    type: PyType,
+    backSubstitutions: MutableMap<PyTypeParameterType, PyType?>,
+    context: TypeEvalContext,
+  ): PyType? {
+    if (isProper(type, context)) return type
+
+    return PyCloningTypeVisitor.clone(type, object : PyCloningTypeVisitor(context) {
+      override fun visitPyType(type: PyType): PyType? {
+        if (type is PyInferenceVariable) {
+          backSubstitutions.putIfAbsent(type.typeVariable, type)
+          return type.typeVariable
+        }
+        return super.visitPyType(type)
+      }
+    })
   }
 
   /**
@@ -1811,7 +1862,10 @@ private fun isStructural(type: PyType?, context: TypeEvalContext): Boolean {
   return type is PyClassType && type.isProtocol(context)
 }
 
-private fun collectInferenceVariables(root: PyType?, context: TypeEvalContext): Set<PyInferenceVariable> {
+/**
+ * Collects all inference variables in [root] up to [maxSize]. Use [maxSize] for early termination and performance optimization.
+ */
+private fun collectInferenceVariables(root: PyType?, context: TypeEvalContext, maxSize: Int = Int.MAX_VALUE): Set<PyInferenceVariable> {
   val result = HashSet<PyInferenceVariable>()
   if (root is PyInferenceVariable) {
     result.add(root)
@@ -1821,6 +1875,7 @@ private fun collectInferenceVariables(root: PyType?, context: TypeEvalContext): 
       override fun visitPyType(type: PyType): PyRecursiveTypeVisitor.Traversal {
         if (type is PyInferenceVariable) {
           result.add(type)
+          if (result.size >= maxSize) return PyRecursiveTypeVisitor.Traversal.TERMINATE
         }
         return PyRecursiveTypeVisitor.Traversal.CONTINUE
       }
@@ -1857,22 +1912,6 @@ internal fun isWidenBoundsCase(typeParam: PyTypeParameterType, context: TypeEval
     PyInferredVarianceJudgment.getDeclaredOrInferredVariance(typeParam, context)
   }
   return variance != PyVariance.COVARIANT
-}
-
-private fun PyType?.containsType(t2: PyType, context: TypeEvalContext): Boolean {
-  if (this == null) return false
-  if (this == t2) return true
-  var found = false
-  PyRecursiveTypeVisitor.traverse(this, context, object : PyTypeTraverser() {
-    override fun visitPyType(type: PyType): PyRecursiveTypeVisitor.Traversal {
-      if (type == t2) {
-        found = true
-        return PyRecursiveTypeVisitor.Traversal.TERMINATE
-      }
-      return PyRecursiveTypeVisitor.Traversal.CONTINUE
-    }
-  })
-  return found
 }
 
 /** Returns true iff this type is Any or object */

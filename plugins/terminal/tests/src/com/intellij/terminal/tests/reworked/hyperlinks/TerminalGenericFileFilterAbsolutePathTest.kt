@@ -118,13 +118,40 @@ internal class TerminalGenericFileFilterAbsolutePathTest {
   }
 
   @Test
-  fun `URL followed by prose is looked up a bounded number of times`() {
+  fun `URL is not looked up`() {
     val run = getFilterResultAndCheckHighlightPositions(
       "see https://example.com/docs/setup for more information about the setup", emptyList(), checkHighlights = false
     )
     run.checkFileLinks()
-    Assertions.assertThat(run.lookedUpPaths).containsExactly(run.path("//example.com/docs/setup"), run.path("//example.com/docs"))
+    Assertions.assertThat(run.lookedUpPaths).isEmpty()
   }
+
+  @Test
+  fun `text starting with double slash is not looked up`() {
+    fun check(windows: Boolean, filePath: String) {
+      val run = getFilterResultAndCheckHighlightPositions(
+        "connect to //127.0.0.1 or //server/share, then open $filePath", listOf(filePath), checkHighlights = false, windows = windows
+      )
+      run.checkFileLinks(filePath)
+      Assertions.assertThat(run.lookedUpPaths).containsExactly(run.path(filePath))
+    }
+    check(false, "/path/to/file")
+    check(true, "C:\\path\\to\\file")
+  }
+
+  @Test
+  fun `pseudo file systems are not linked`() =
+    getFilterResultAndCheckHighlightPositions(
+      "echo /dev /dev/fd /dev/monotonic /proc/cpuinfo /sys/class/net /development/notes.txt /tmp",
+      listOf("/dev/fd", "/dev/monotonic", "/proc/cpuinfo", "/sys/class/net", "/development/notes.txt", "/tmp"),
+      checkHighlights = false,
+    ).checkFileLinks("/development/notes.txt", "/tmp")
+
+  @Test
+  fun `pseudo file system names on a Windows drive are linked`() =
+    getFilterResultAndCheckHighlightPositions(
+      "see C:\\dev\\file and C:\\proc\\file", listOf("C:\\dev\\file", "C:\\proc\\file"), checkHighlights = false, windows = true
+    ).checkFileLinks("C:\\dev\\file", "C:\\proc\\file")
 
   @Test
   fun `path with space in the first segment is not cancelled early`() =
@@ -336,6 +363,38 @@ internal class TerminalGenericFileFilterAbsolutePathTest {
       ^^^^^^^^^^^^^^^
   """.trimIndent(), listOf("""C:\path\to\file"""), windows = true)
     .checkFileLinks("""C:\path\to\file""", """C:\path\to\file""", """C:\path\to\file""")
+
+  @Test
+  fun `trailing dot of a Windows path is dropped even if the file system finds it`() {
+    // Windows opens `a.txt.` as `a.txt`, so a file system lookup finds both
+    val run = getFilterResultAndCheckHighlightPositions("""
+      | see C:\temp\ht-q\a.txt.
+            ^^^^^^^^^^^^^^^^^^
+    """.trimIndent(), listOf("""C:\temp\ht-q\a.txt""", """C:\temp\ht-q\a.txt."""), windows = true)
+    run.checkFileLinks("""C:\temp\ht-q\a.txt""")
+    Assertions.assertThat(run.lookedUpPaths).containsExactly(run.path("""C:\temp\ht-q\a.txt"""))
+  }
+
+  @Test
+  fun `trailing dots and spaces of a Windows path are dropped even if the file system finds them`() {
+    val file = """C:\temp\ht-q\a.txt"""
+    getFilterResultAndCheckHighlightPositions("""
+      | see C:\temp\ht-q\a.txt...
+            ^^^^^^^^^^^^^^^^^^
+      | see C:\temp\ht-q\a.txt  next
+            ^^^^^^^^^^^^^^^^^^
+    """.trimIndent(), listOf(file, "$file.", "$file..", "$file...", "$file "), windows = true)
+      .checkFileLinks(file, file)
+  }
+
+  @Test
+  fun `Windows path that ends with a parent directory reference keeps it`() {
+    getFilterResultAndCheckHighlightPositions("""
+      | see C:\temp\ht-q\..
+            ^^^^^^^^^^^^^^^
+    """.trimIndent(), listOf("""C:\temp\ht-q\.."""), windows = true)
+      .checkFileLinks("""C:\temp\ht-q\..""")
+  }
 
   @Test
   fun `path with a position in brackets`() = getFilterResultAndCheckHighlightPositions("""

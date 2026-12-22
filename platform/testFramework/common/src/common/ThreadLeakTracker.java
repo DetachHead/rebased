@@ -72,11 +72,19 @@ public final class ThreadLeakTracker {
     return map;
   }
 
+  // The name of the single-file Rider backend host.
+  // The value must match the AssemblyName in the project of the backend host.
+  private static final String RIDER_BACKEND_HOST_NAME = "Rider.BackendHost";
+
   // contains prefixes of the thread names which are known to be long-running (and thus exempted from the leaking threads' detection)
   private static final Set<String> wellKnownOffenders;
 
   static {
     @SuppressWarnings("deprecation") List<String> offenders = List.of(
+      // The app service AirIdeConnectionManager of Air holds one connection until the application ends, and the first test
+      // that reaches it starts the pump thread of that connection. The name is AIR_IDE_APP_PUMP_THREAD_NAME of
+      // AirIdeConnectionImpl.kt. The pump of each other air-ide connection has another name, so its leak still counts.
+      "air-ide connection of the application",
       "ApplicationImpl pooled thread ", // com.intellij.util.concurrency.AppScheduledExecutorService.POOLED_THREAD_PREFIX
       "AWT-EventQueue-",
       "AWT-Shutdown",
@@ -139,12 +147,12 @@ public final class ThreadLeakTracker {
       "Reference Handler",
       "Rider.Backend", // ignore process + io threads because backend follows application lifecycle and can be started during the test
       "Rider.LightweightBackend", // same as Rider.Backend, but for the lightweight backend process
-      "RiderStub", // same as Rider.Backend, but for the single-file backend host, whose command line has no "Rider.Backend" in it
       "RMI GC Daemon",
       "RMI TCP ",
       "Save classpath indexes for file loader",
       "Shared Index Hash Index Flushing Queue",
       "Signal Dispatcher",
+      "StatisticsFileEventLogger", // com.intellij.internal.statistic.eventLog.StatisticsFileEventLogger.logExecutor
       "SystemPropertyWatcher", //started by sun.awt.UNIXToolkit.initSystemPropertyWatcher
       "tc-okhttp-stream", // Dockers "com.github.dockerjava.okhttp.UnixDomainSocket.recv"
       "testcontainers",
@@ -159,6 +167,8 @@ public final class ThreadLeakTracker {
     );
     validateWhitelistedThreads(offenders);
     wellKnownOffenders = new HashSet<>(offenders);
+    // The value of RIDER_BACKEND_HOST_NAME can change, so the sorted list of literals does not contain it.
+    wellKnownOffenders.add(RIDER_BACKEND_HOST_NAME);
 
     try {
       // init zillions of timers in e.g., MacOSXPreferencesFile

@@ -1,5 +1,5 @@
 // Copyright 2000-2022 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
-@file:ApiStatus.Internal
+@file:ApiStatus.Experimental
 
 package com.intellij.codeInsight.highlighting
 
@@ -32,6 +32,7 @@ import com.intellij.psi.search.SearchScope
 import com.intellij.psi.search.searches.ReferencesSearch
 import org.jetbrains.annotations.ApiStatus
 
+@ApiStatus.Internal
 fun highlightUsages(project: Project, editor: Editor, file: PsiFile): Boolean {
   val allTargets = targetSymbols(file, editor.caretModel.offset)
   if (allTargets.isEmpty()) {
@@ -58,7 +59,7 @@ private fun highlightSymbolUsages(project: Project, editor: Editor, file: PsiFil
   HighlightUsagesHandler.setStatusText(project, null, readRanges.size + writeRanges.size, clearHighlights)
 }
 
-@ApiStatus.Internal
+@ApiStatus.Experimental
 fun getUsageRanges(file: PsiFile, symbol: Symbol): UsageRanges? {
   val psiTarget: PsiElement? = PsiSymbolService.getInstance().extractElementFromSymbol(symbol)
   val hostFile = InjectedLanguageManager.getInstance(file.project).getTopLevelFile(file) ?: file
@@ -85,6 +86,7 @@ private fun getPsiUsageRanges(hostFile: PsiFile, psiTarget: PsiElement): UsageRa
   val refs = oldHandler?.findReferencesToHighlight(psiTarget, searchScope)
              ?: ReferencesSearch.search(psiTarget, searchScope).findAll()
   for (ref: PsiReference in refs) {
+    if (!ref.element.belongsToFile(hostFile)) continue
     val write: Boolean = detector != null && detector.getReferenceAccess(psiTarget, ref) != ReadWriteAccessDetector.Access.Read
     HighlightUsagesHandler.collectHighlightRanges(ref, if (write) writeRanges else readRanges)
   }
@@ -103,6 +105,11 @@ private fun getPsiUsageRanges(hostFile: PsiFile, psiTarget: PsiElement): UsageRa
   return UsageRanges(readRanges, writeRanges, readDeclarationRanges, writeDeclarationRanges)
 }
 
+private fun PsiElement.belongsToFile(hostFile: PsiFile): Boolean {
+  val topLevelFile = InjectedLanguageManager.getInstance(project).getTopLevelFile(this)
+  return topLevelFile.viewProvider == hostFile.viewProvider
+}
+
 private fun getSymbolUsageRanges(hostFile: PsiFile, symbol: Symbol): UsageRanges? {
   val project: Project = hostFile.project
   val searchTarget = symbolSearchTarget(project, symbol) ?: return null
@@ -116,7 +123,7 @@ private fun getSymbolUsageRanges(hostFile: PsiFile, symbol: Symbol): UsageRanges
   val writeRanges = ArrayList<TextRange>()
   val writeDeclarationRanges = ArrayList<TextRange>()
   for (usage in usages) {
-    if (usage !is PsiUsage) {
+    if (usage !is PsiUsage || !usage.file.belongsToFile(hostFile)) {
       continue
     }
     val collector: ArrayList<TextRange> = when (Pair(usageAccess(usage) ?: UsageAccess.Read, usage.declaration)) {

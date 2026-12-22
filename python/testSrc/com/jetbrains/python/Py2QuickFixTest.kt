@@ -49,6 +49,7 @@ import com.jetbrains.python.inspections.PyUnboundLocalVariableInspection
 import com.jetbrains.python.inspections.PyUnnecessaryBackslashInspection
 import com.jetbrains.python.inspections.unresolvedReference.PyUnresolvedReferencesInspection
 import com.jetbrains.python.packaging.cache.impl.InMemorySearchPage
+import com.jetbrains.python.packaging.management.TestPythonPackageManagerService
 import com.jetbrains.python.packaging.pip.PyPiPackageCache
 import com.jetbrains.python.psi.LanguageLevel
 import com.jetbrains.python.quickFixes.PyRenameElementQuickFixTest
@@ -113,25 +114,89 @@ class Py2QuickFixTest : PyTestCase() {
 
   // PY-42307
   fun testInstallAndImportPackageByNameAlias(): Unit = timeoutRunBlocking {
-    val mock = Mockito.mock(PyPiPackageCache::class.java)
-    Mockito.`when`(mock.reloadCache(anyBoolean())).thenReturn(Result.success(Unit))
-    Mockito.`when`(mock.search(anyString(), anyInt())).thenReturn(
-      InMemorySearchPage.resultFromMatches(listOf("pandas"), 1)
-    )
-    Mockito.`when`(mock.contains(anyString())).thenReturn(true)
-
-    ApplicationManager
-      .getApplication()
-      .replaceService(
-        PyPiPackageCache::class.java,
-        mock,
-        testRootDisposable,
-      )
+    TestPythonPackageManagerService.replacePythonPackageManagerServiceWithTestInstance(myFixture.project, availablePackageNames = listOf("pandas"))
 
     myFixture.enableInspections(PyUnresolvedReferencesInspection::class.java)
     myFixture.configureByText(PythonFileType.INSTANCE, "pd<caret>.array()")
     myFixture.findSingleIntention("Import 'turtle.pd'") // standard library
     myFixture.findSingleIntention("Install and import package 'pandas'") // 'pd' is a common import alias for 'pandas' from PyPI
+  }
+
+  @TestFor(issues = ["PY-55983"])
+  fun testInstallAndImportNotOfferedForCapitalizedNameOfLowercaseModule(): Unit = timeoutRunBlocking {
+    TestPythonPackageManagerService.replacePythonPackageManagerServiceWithTestInstance(myFixture.project, availablePackageNames = listOf("starlette"))
+
+    myFixture.enableInspections(PyUnresolvedReferencesInspection::class.java)
+    myFixture.configureByText(PythonFileType.INSTANCE, "app = Starlette<caret>()")
+    assertTrue(myFixture.filterAvailableIntentions("Ignore unresolved reference").isNotEmpty())
+    assertEquals(emptyList<String>(), myFixture.filterAvailableIntentions("Install").map { it.text })
+  }
+
+  @TestFor(issues = ["PY-55983"])
+  fun testInstallAndImportOfferedForLowercaseModule(): Unit = timeoutRunBlocking {
+    TestPythonPackageManagerService.replacePythonPackageManagerServiceWithTestInstance(myFixture.project, availablePackageNames = listOf("starlette"))
+
+    myFixture.enableInspections(PyUnresolvedReferencesInspection::class.java)
+    myFixture.configureByText(PythonFileType.INSTANCE, "app = starlette<caret>.Starlette()")
+    myFixture.findSingleIntention("Install and import package 'starlette'")
+  }
+
+  @TestFor(issues = ["PY-55983"])
+  fun testInstallAndImportOfferedForCapitalizedModuleFromAliasTable(): Unit = timeoutRunBlocking {
+    TestPythonPackageManagerService.replacePythonPackageManagerServiceWithTestInstance(myFixture.project, availablePackageNames = listOf("ipython"))
+
+    myFixture.enableInspections(PyUnresolvedReferencesInspection::class.java)
+    myFixture.configureByText(PythonFileType.INSTANCE, "IPython<caret>.embed()")
+    myFixture.findSingleIntention("Install and import package 'IPython'")
+  }
+
+  @TestFor(issues = ["PY-55983"])
+  fun testInstallAndImportNotOfferedForClassNameThatRareProjectShipsAsModule(): Unit = timeoutRunBlocking {
+    TestPythonPackageManagerService.replacePythonPackageManagerServiceWithTestInstance(myFixture.project, availablePackageNames = listOf("pyrq", "mock"))
+
+    myFixture.enableInspections(PyUnresolvedReferencesInspection::class.java)
+    myFixture.configureByText(PythonFileType.INSTANCE, "m = Mock<caret>()")
+    assertTrue(myFixture.filterAvailableIntentions("Ignore unresolved reference").isNotEmpty())
+    assertEquals(emptyList<String>(), myFixture.filterAvailableIntentions("Install").map { it.text })
+  }
+
+  @TestFor(issues = ["PY-55983"])
+  fun testInstallAndImportNotOfferedForStandardLibraryClassName(): Unit = timeoutRunBlocking {
+    TestPythonPackageManagerService.replacePythonPackageManagerServiceWithTestInstance(myFixture.project, availablePackageNames = listOf("htmlparser"))
+
+    myFixture.enableInspections(PyUnresolvedReferencesInspection::class.java)
+    myFixture.configureByText(PythonFileType.INSTANCE, "parser = HTMLParser<caret>()")
+    assertTrue(myFixture.filterAvailableIntentions("Ignore unresolved reference").isNotEmpty())
+    assertEquals(emptyList<String>(), myFixture.filterAvailableIntentions("Install").map { it.text })
+  }
+
+  @TestFor(issues = ["PY-93886"])
+  fun testInstallAndImportNotOfferedWhenInspectionDoesNotSuggestInstallingPackages(): Unit = timeoutRunBlocking {
+    TestPythonPackageManagerService.replacePythonPackageManagerServiceWithTestInstance(myFixture.project, availablePackageNames = listOf("pandas"))
+
+    myFixture.enableInspections(PyUnresolvedReferencesInspection().apply { suggestInstallingPackages = false })
+    myFixture.configureByText(PythonFileType.INSTANCE, "pd<caret>.array()")
+    myFixture.findSingleIntention("Import 'turtle.pd'")
+    assertEquals(emptyList<String>(), myFixture.filterAvailableIntentions("Install").map { it.text })
+  }
+
+  @TestFor(issues = ["PY-93886"])
+  fun testInstallPackageOfferedForImport(): Unit = timeoutRunBlocking {
+    TestPythonPackageManagerService.replacePythonPackageManagerServiceWithTestInstance(myFixture.project, availablePackageNames = listOf("pandas"))
+
+    myFixture.enableInspections(PyUnresolvedReferencesInspection::class.java)
+    myFixture.configureByText(PythonFileType.INSTANCE, "import pandas<caret>")
+    assertEquals(listOf("Install package pandas"), myFixture.filterAvailableIntentions("Install").map { it.text })
+  }
+
+  @TestFor(issues = ["PY-93886"])
+  fun testInstallPackageNotOfferedForImportWhenInspectionDoesNotSuggestInstallingPackages(): Unit = timeoutRunBlocking {
+    TestPythonPackageManagerService.replacePythonPackageManagerServiceWithTestInstance(myFixture.project, availablePackageNames = listOf("pandas"))
+
+    myFixture.enableInspections(PyUnresolvedReferencesInspection().apply { suggestInstallingPackages = false })
+    myFixture.configureByText(PythonFileType.INSTANCE, "import pandas<caret>")
+    assertTrue(myFixture.filterAvailableIntentions("Ignore unresolved reference").isNotEmpty())
+    assertEquals(emptyList<String>(), myFixture.filterAvailableIntentions("Install").map { it.text })
   }
 
   fun testImportFromModule() {
@@ -1404,7 +1469,7 @@ class Py2QuickFixTest : PyTestCase() {
   @NonNls
   override fun getTestDataPath(): String = PythonTestUtil.getTestDataPath() + "/inspections/"
 
-  private inline fun <reified TLocalInspectionTool: LocalInspectionTool> doInspectionTest(
+  private inline fun <reified TLocalInspectionTool : LocalInspectionTool> doInspectionTest(
     quickFixName: String,
     applyFix: Boolean,
     available: Boolean,

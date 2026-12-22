@@ -98,6 +98,7 @@ import org.jetbrains.kotlin.analysis.api.contracts.description.KaContractInvocat
 import org.jetbrains.kotlin.analysis.api.evaluation.evaluate
 import org.jetbrains.kotlin.analysis.api.expressions.functionType
 import org.jetbrains.kotlin.analysis.api.javaInterop.asPsiField
+import org.jetbrains.kotlin.analysis.api.resolution.KaCompoundAccessCall
 import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
 import org.jetbrains.kotlin.analysis.api.resolution.KaImplicitReceiverValue
 import org.jetbrains.kotlin.analysis.api.resolution.function
@@ -189,6 +190,7 @@ import org.jetbrains.kotlin.psi.KtQualifiedExpression
 import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtSafeQualifiedExpression
 import org.jetbrains.kotlin.psi.KtSimpleNameExpression
+import org.jetbrains.kotlin.psi.KtStringTemplateEntry
 import org.jetbrains.kotlin.psi.KtStringTemplateEntryWithExpression
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import org.jetbrains.kotlin.psi.KtSuperExpression
@@ -206,6 +208,7 @@ import org.jetbrains.kotlin.psi.KtWhenExpression
 import org.jetbrains.kotlin.psi.KtWhileExpression
 import org.jetbrains.kotlin.psi.psiUtil.parents
 import org.jetbrains.kotlin.resolution.KtResolvable
+import org.jetbrains.kotlin.resolution.KtResolvableCall
 import org.jetbrains.kotlin.utils.addToStdlib.firstIsInstanceOrNull
 import java.util.concurrent.ConcurrentHashMap
 
@@ -342,14 +345,13 @@ class KtControlFlowBuilder(val factory: DfaValueFactory, val context: KtExpressi
 
     context(_: KaSession)
     private fun processStringTemplate(expr: KtStringTemplateExpression) {
-        var first = true
         val entries = expr.entries
         if (entries.isEmpty()) {
             addInstruction(PushValueInstruction(DfTypes.referenceConstant("", stringType)))
             return
         }
         val lastEntry = entries.last()
-        for (entry in entries) {
+        for ((index, entry) in entries.withIndex()) {
             when (entry) {
                 is KtEscapeStringTemplateEntry ->
                     addInstruction(PushValueInstruction(DfTypes.referenceConstant(entry.unescapedValue, stringType)))
@@ -363,17 +365,38 @@ class KtControlFlowBuilder(val factory: DfaValueFactory, val context: KtExpressi
                 else ->
                     pushUnknown()
             }
-            if (!first) {
+            if (index > 0) {
                 val anchor = if (entry == lastEntry) KotlinExpressionAnchor(expr) else null
-                addInstruction(StringConcatInstruction(anchor, stringType))
+                val leftChar = index == 1 && entries[0].isCharEntry()
+                addInstruction(StringConcatInstruction(anchor, stringType, leftChar, entry.isCharEntry()))
             }
-            first = false
         }
         if (entries.size == 1 && entries[0] !is KtLiteralStringTemplateEntry) {
             // Implicit toString conversion for "$myVar" string
             addInstruction(PushValueInstruction(DfTypes.referenceConstant("", stringType)))
-            addInstruction(StringConcatInstruction(KotlinExpressionAnchor(expr), stringType))
+            addInstruction(StringConcatInstruction(KotlinExpressionAnchor(expr), stringType, entries[0].isCharEntry(), false))
         }
+    }
+
+    /**
+     * @return true if the operator of this call resolves to a function in the `kotlin` package.
+     * A custom operator, like `operator fun Char.times(other: Char)`, gives false.
+     */
+    context(_: KaSession)
+    private fun KtResolvableCall.isBuiltInOperatorCall(): Boolean {
+        val call = tryResolveCall()?.single ?: return false
+        val functionCall = (call as? KaCompoundAccessCall)?.operationCall ?: call.function ?: return false
+        return functionCall.symbol.callableId?.packageName == StandardNames.BUILT_INS_PACKAGE_FQ_NAME
+    }
+
+    context(_: KaSession)
+    private fun KtStringTemplateEntry.isCharEntry(): Boolean =
+        this is KtStringTemplateEntryWithExpression && expression.isNotNullChar()
+
+    context(_: KaSession)
+    private fun KtExpression?.isNotNullChar(): Boolean {
+        val type = this?.getKotlinType() ?: return false
+        return type.classId == KaStandardTypeClassIds.CHAR && !type.isMarkedNullable
     }
 
     context(_: KaSession)
@@ -553,12 +576,12 @@ class KtControlFlowBuilder(val factory: DfaValueFactory, val context: KtExpressi
         if (token === KtTokens.PLUS && (leftKtType?.classId == KaStandardTypeClassIds.STRING || expr.right?.getKotlinType()?.classId == KaStandardTypeClassIds.STRING)) {
             processExpression(expr.left)
             processExpression(expr.right)
-            addInstruction(StringConcatInstruction(KotlinExpressionAnchor(expr), stringType))
+            addInstruction(StringConcatInstruction(KotlinExpressionAnchor(expr), stringType, expr.left.isNotNullChar(), expr.right.isNotNullChar()))
             return
         }
         if (leftKtType?.toDfType() is DfIntegralType) {
             val mathOp = mathOpFromToken(expr.operationReference)
-            if (mathOp != null) {
+            if (mathOp != null && expr.isBuiltInOperatorCall()) {
                 processMathExpression(expr, mathOp)
                 return
             }
@@ -724,7 +747,13 @@ class KtControlFlowBuilder(val factory: DfaValueFactory, val context: KtExpressi
             return
         }
         val mathOp = mathOpFromAssignmentToken(token)
-        if (mathOp != null) {
+        if (mathOp != null && !expr.isBuiltInOperatorCall()) {
+            // Custom operator: the result is unknown
+            processExpression(left)
+            processExpression(right)
+            addInstruction(EvalUnknownInstruction(null, 2, leftType?.toDfType() ?: DfType.TOP))
+            addInstruction(FlushFieldsInstruction())
+        } else if (mathOp != null) {
             val resultType = balanceType(leftType, rightType)
             processExpression(left)
             addImplicitConversion(left, resultType)
@@ -869,7 +898,6 @@ class KtControlFlowBuilder(val factory: DfaValueFactory, val context: KtExpressi
         addInstruction(ResultOfInstruction(anchor))
     }
 
-    context(_: KaSession)
     private fun KtExpressionWithLabel.targetLoop(): KtLoopExpression? {
         val label = getTargetLabel() as? KtLabelReferenceExpression
         return if (label == null) {
@@ -1380,7 +1408,6 @@ class KtControlFlowBuilder(val factory: DfaValueFactory, val context: KtExpressi
         return { pushUnknown() }
     }
 
-    context(_: KaSession)
     private fun rangeFunction(
         expr: KtForExpression,
         parameterVar: DfaVariableValue,
@@ -1405,7 +1432,6 @@ class KtControlFlowBuilder(val factory: DfaValueFactory, val context: KtExpressi
         setOffset(finalOffset)
     }
 
-    context(_: KaSession)
     private inline fun inlinedBlock(element: KtElement, fn: () -> Unit) {
         // Transfer value is pushed to avoid emptying stack beyond this point
         trapTracker.pushTrap(InsideInlinedBlockTrap(element))
@@ -1892,11 +1918,11 @@ class KtControlFlowBuilder(val factory: DfaValueFactory, val context: KtExpressi
                         }
                     }
 
-                    "+" -> {
+                    "+" -> if (expr.isBuiltInOperatorCall()) {
                         return
                     }
 
-                    "-" -> {
+                    "-" -> if (expr.isBuiltInOperatorCall()) {
                         addInstruction(PushValueInstruction(dfType.meetRange(LongRangeSet.point(0))))
                         addInstruction(SwapInstruction())
                         addInstruction(NumericBinaryInstruction(LongRangeBinOp.MINUS, anchor))

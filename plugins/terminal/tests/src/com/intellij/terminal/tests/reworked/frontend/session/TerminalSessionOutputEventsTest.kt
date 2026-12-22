@@ -36,10 +36,13 @@ import org.jetbrains.plugins.terminal.session.impl.TerminalResizeEvent
 import org.jetbrains.plugins.terminal.session.impl.TerminalSession
 import org.jetbrains.plugins.terminal.session.impl.TerminalShellIntegrationEvent
 import org.jetbrains.plugins.terminal.session.impl.TerminalStateChangedEvent
+import org.jetbrains.plugins.terminal.session.impl.dto.CellPixelSizeDto
+import org.jetbrains.plugins.terminal.session.impl.dto.TerminalGridGeometryDto
 import org.jetbrains.plugins.terminal.session.impl.dto.MouseFormatDto
 import org.jetbrains.plugins.terminal.session.impl.dto.MouseModeDto
 import org.jetbrains.plugins.terminal.session.impl.dto.CursorShapeDto
 import org.jetbrains.plugins.terminal.session.impl.dto.TextStyleOptionDto
+import org.jetbrains.plugins.terminal.startup.TerminalProcessType
 import org.junit.Test
 
 /**
@@ -320,6 +323,26 @@ internal class TerminalSessionOutputEventsTest(emulatorType: TerminalEmulatorTyp
     assertThat(collector.awaitEvent<TerminalCompletionFinishedEvent>().result).isEqualTo(COMPLETION_RESULT)
   }
 
+  @Test
+  fun `a shell session starts without a current directory`() = runSessionTest { _, connector, collector ->
+    // The title change makes both emulators report the state.
+    connector.feed("${ESC}]0;My Title${BEL}")
+    val event = collector.awaitEvent<TerminalStateChangedEvent> { it.state.windowTitle == "My Title" }
+    assertThat(event.state.currentDirectory)
+      .describedAs("a shell can start in another directory than the requested one")
+      .isNull()
+  }
+
+  @Test
+  fun `a non-shell session reports the directory where the process started`() =
+    runSessionTest(processType = TerminalProcessType.NON_SHELL) { _, connector, collector ->
+      connector.feed("${ESC}]0;My Title${BEL}")
+      val event = collector.awaitEvent<TerminalStateChangedEvent> { it.state.windowTitle == "My Title" }
+      assertThat(event.state.currentDirectory)
+        .describedAs("the loopback process starts in the user home directory")
+        .isEqualTo(System.getProperty("user.home"))
+    }
+
   // ---------------------------------------------------------------------------
   // Group B: content editing / rendering
   // ---------------------------------------------------------------------------
@@ -486,7 +509,10 @@ internal class TerminalSessionOutputEventsTest(emulatorType: TerminalEmulatorTyp
     // A resize re-reports the (unchanged) buffer content. Skip the events collected before the resize,
     // because that earlier "hello" content event looks identical to the re-reported one.
     val skip = collector.currentEventCount()
-    session.getInputChannel().send(TerminalResizeEvent(TerminalGridSize(columns = 40, rows = 10)))
+    session.getInputChannel().send(TerminalResizeEvent(TerminalGridGeometryDto(
+      TerminalGridSize(columns = 40, rows = 10),
+      CellPixelSizeDto(width = 8, height = 16),
+    )))
 
     val event = collector.awaitEventAfter<TerminalContentUpdatedEvent>(skip) { it.text.contains("hello") }
     assertThat(event.text).contains("hello")
@@ -499,7 +525,10 @@ internal class TerminalSessionOutputEventsTest(emulatorType: TerminalEmulatorTyp
 
     // Resize to a smaller grid; every line must still be present in the re-reported content.
     val skip = collector.currentEventCount()
-    session.getInputChannel().send(TerminalResizeEvent(TerminalGridSize(columns = 20, rows = 10)))
+    session.getInputChannel().send(TerminalResizeEvent(TerminalGridGeometryDto(
+      TerminalGridSize(columns = 20, rows = 10),
+      CellPixelSizeDto(width = 8, height = 16),
+    )))
 
     val event = collector.awaitEventAfter<TerminalContentUpdatedEvent>(skip) { it.text.contains("third") }
     assertThat(event.text).contains("first").contains("second").contains("third")
